@@ -5,9 +5,9 @@ import "./swing.css";
 
 const title = "The Swing | Xavier Wong";
 const description =
-  "A rope swing under a big tree by a lake, drawn entirely in ASCII characters. Push the swing, tap the water for sparkles, and watch it follow the time of day and the seasons: green in summer, falling leaves in autumn, snow in winter.";
+  "A rope swing under a big tree by a lake, drawn entirely in small coloured dots, like an old LED screen. Push the swing, tap the water for sparkles, and watch it follow the time of day and the seasons: pink blossom in spring, green in summer, falling leaves in autumn, snow in winter.";
 // an autumn afternoon shot of the swing, shown when the /swing link is shared
-const image = { url: "/swing-og.png", width: 1200, height: 630, alt: "The Swing: a rope swing under an autumn tree beside a lake, drawn in ASCII characters" };
+const image = { url: "/swing-og.png", width: 1200, height: 630, alt: "The Swing: a rope swing under an autumn tree beside a lake, drawn in small coloured dots" };
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

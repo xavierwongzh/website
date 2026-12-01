@@ -259,7 +259,7 @@ body {
   }
 }
 
-/* A quiet line of numbers in the corner, in the spirit of the ASCII sketches the page is drawn after. */
+/* A quiet line of numbers in the corner, in the spirit of the dot sketches the page is drawn after. */
 .sw-status {
   position: fixed;
   left: 20px;

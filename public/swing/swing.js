@@ -1,4 +1,4 @@
-/* The Swing: a rope swing under a big tree by a lake, painted small and then drawn as shaded ASCII characters. */
+/* The Swing: a rope swing under a big tree by a lake, painted small and then shown as a screen of coloured dots, one per cell. */
 (function () {
   "use strict";
 
@@ -78,7 +78,7 @@
   }
   let season = SEASONS.includes(params.get("season")) ? params.get("season") : seasonFromDate(new Date());
   const PAL = {
-    spring: { leaf: [[118, 176, 70], [150, 198, 88], [96, 150, 60], [186, 214, 110]], strand: [168, 206, 100], grass: [104, 158, 66], grass2: [78, 126, 52], water: [44, 118, 128], hill: [92, 128, 104] },
+    spring: { leaf: [[240, 164, 194], [252, 200, 218], [216, 118, 160], [255, 226, 236]], strand: [214, 120, 160], grass: [104, 158, 66], grass2: [78, 126, 52], water: [44, 118, 128], hill: [92, 128, 104] },
     summer: { leaf: [[58, 112, 40], [92, 146, 50], [40, 86, 34], [150, 186, 64]], strand: [156, 190, 70], grass: [108, 150, 48], grass2: [62, 104, 36], water: [38, 122, 132], hill: [76, 112, 86] },
     autumn: { leaf: [[206, 92, 30], [236, 146, 48], [150, 54, 24], [246, 184, 70]], strand: [232, 140, 50], grass: [176, 156, 70], grass2: [120, 112, 52], water: [40, 112, 142], hill: [120, 112, 98] },
     winter: { leaf: [], strand: [150, 126, 88], grass: [222, 228, 238], grass2: [176, 190, 214], water: [66, 80, 108], hill: [150, 160, 182] },
@@ -129,7 +129,7 @@
     for (let k = 0; k < 12; k++) clump((k + R()) / 12 * W * 1.1 - W * 0.05, -H * 0.03 + R() * H * 0.05, M * (0.07 + R() * 0.06));
     leaves.sort((p, q) => p.sh - q.sh);
     const strands = [];
-    const nS = Math.round(W / 12);
+    const nS = Math.round(W / (portrait ? 11 : 24));
     for (let k = 0; k < nS; k++) {
       const x = R() < 0.6 ? R() * W * 0.38 : R() * W * 1.05 - W * 0.03;
       // leave the window around the swing open, like the gap in the leaves in a photo of a swing
@@ -173,8 +173,10 @@
     swing.a = clamp(swing.a, -1.1, 1.1);
   }
   function seatEnds() {
+    // the seat stays level however the branch slopes: it swings about the point between the two knots
     const s = Math.sin(swing.a), c = Math.cos(swing.a), { p1, p2 } = S;
-    return [[p1[0] + s * swing.len, p1[1] + c * swing.len], [p2[0] + s * swing.len, p2[1] + c * swing.len]];
+    const mx = (p1[0] + p2[0]) / 2 + s * swing.len, my = (p1[1] + p2[1]) / 2 + c * swing.len, hw = (p2[0] - p1[0]) / 2;
+    return [[mx - hw, my], [mx + hw, my]];
   }
 
   /* ── living things on top of the scene ─────────────────────────────── */
@@ -329,7 +331,7 @@
     }
   }
 
-  /* ── stamps: single characters on top of the painted scene ─────────── */
+  /* ── stamps: single dots on top of the painted scene ─────────────────── */
 
   function stamp(x, y, glyph, col, a) {
     const q = Math.floor(x / cw), r = Math.floor(y / ch);
@@ -352,7 +354,7 @@
 
   function stampThings(t, dt) {
     stA.fill(0);
-    // hanging strands that move in the breeze, a dotted line of characters each
+    // hanging strands that move in the breeze, a line of dots each
     {
       const P0 = PAL[season], wind = reduced.matches ? 0 : noise1(t * 0.00012, 9);
       for (const s of S.strands) {
@@ -393,7 +395,8 @@
       s.age += dt;
       if (s.age > s.life) { sparkles.splice(k, 1); continue; }
       const a = Math.sin((s.age / s.life) * Math.PI);
-      stamp(s.x, s.y, a > 0.75 ? "*" : a > 0.4 ? "+" : ".", L.night ? [214, 226, 255] : [255, 252, 236], a);
+      // only on open water, never on the trunk or a strand in front of it
+      if (kind[Math.floor(s.y / ch) * cols + Math.floor(s.x / cw)] === 2) stamp(s.x, s.y, a > 0.75 ? "*" : a > 0.4 ? "+" : ".", L.night ? [214, 226, 255] : [255, 252, 236], a);
     }
     // falling leaves, flakes or fluff
     const P = PAL[season];
@@ -411,7 +414,7 @@
       const fade = f.rest > 0 ? Math.min(1, f.rest / 2) : 1;
       if (season === "winter") stamp(f.x, f.y, f.s > 1.1 ? "*" : ".", L.night ? [220, 228, 250] : [255, 255, 255], 0.9 * fade);
       else if (season === "autumn") stamp(f.x, f.y, f.g, shade(P.leaf[f.c], 1.25), 0.95 * fade);
-      else if (season === "spring") stamp(f.x, f.y, ".", shade([255, 252, 230], 1.2), 0.8 * fade);
+      else if (season === "spring") stamp(f.x, f.y, ".", shade(P.leaf[f.c], 1.2), 0.9 * fade);
       else stamp(f.x, f.y, f.g, shade(P.leaf[f.c], 1.2), 0.9 * fade);
     }
     // fireflies drift
@@ -424,54 +427,41 @@
     }
   }
 
-  /* ── turning the painted cells into characters ─────────────────────── */
+  /* ── turning the painted cells into dots ───────────────────────────── */
 
-  const RAMP = " .,:;=+*o%#@";
-  const SKY_RAMP = " ..::-";
-  const WATER_RAMP = " .-~~=";
-  const GROUND_RAMP = " .,:;;+*";
-  const styles = new Map();
-    function present() {
+  function present() {
     const d = pc.getImageData(0, 0, cols, rows).data;
     const td = tileImg.data;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    // the tile behind each character is the cell's own colour, dimmed, so the picture holds together between glyphs
-    for (let i = 0, n = cols * rows; i < n; i++) {
-      const k = kind[i] === 1 || kind[i] === 2 ? 0.62 : kind[i] === 3 ? (season === "winter" ? 0.72 : 0.55) : 0.45; td[i * 4] = d[i * 4] * k; td[i * 4 + 1] = d[i * 4 + 1] * k; td[i * 4 + 2] = d[i * 4 + 2] * k; td[i * 4 + 3] = 255;
-    }
-    tc.putImageData(tileImg, 0, 0);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(tile, 0, 0, cols * cw * DPR, rows * ch * DPR);
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    ctx.font = `600 ${Math.round(ch * 0.82)}px ${FONT}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    let last = "";
-    for (let r = 0; r < rows; r++) {
-      for (let q = 0; q < cols; q++) {
-        const i = r * cols + q;
-        let R0, G0, B0, g;
-        if (stA[i] > 0) {
-          const a = stA[i], c = stC[i];
-          R0 = mix(d[i * 4], c[0], a); G0 = mix(d[i * 4 + 1], c[1], a); B0 = mix(d[i * 4 + 2], c[2], a);
-          g = stG[i];
-        } else {
-          R0 = d[i * 4]; G0 = d[i * 4 + 1]; B0 = d[i * 4 + 2];
-          const l = (R0 * 0.3 + G0 * 0.55 + B0 * 0.15) / 255;
-          // a little grain, like the dots in a printed picture
-          const n = l + (((q * 73856093) ^ (r * 19349663)) % 97) / 97 * 0.08 - 0.04;
-          const k = kind[i], ramp = k === 1 ? SKY_RAMP : k === 2 ? WATER_RAMP : k === 3 ? GROUND_RAMP : RAMP;
-          g = ramp[clamp(Math.floor(Math.pow(clamp(n, 0, 1), k ? 1.4 : 0.9) * ramp.length), 0, ramp.length - 1)];
-          if (g === " ") continue;
-          R0 = R0 * 1.12 + 8; G0 = G0 * 1.12 + 8; B0 = B0 * 1.12 + 8;
-        }
-        const key = ((clamp(R0, 0, 255) >> 3) << 10) | ((clamp(G0, 0, 255) >> 3) << 5) | (clamp(B0, 0, 255) >> 3);
-        let st = styles.get(key);
-        if (!st) { st = `rgb(${(key >> 10) << 3},${((key >> 5) & 31) << 3},${(key & 31) << 3})`; styles.set(key, st); }
-        if (st !== last) { ctx.fillStyle = st; last = st; }
-        ctx.fillText(g, q * cw + cw / 2, r * ch + ch / 2 + 0.5);
+    // each cell becomes one dot of its own colour; stamps (ropes, sparkles, leaves, snow) replace a dot's colour
+    for (let r = 0, i = 0; r < rows; r++) {
+      for (let q = 0; q < cols; q++, i++) {
+        let R0 = d[i * 4], G0 = d[i * 4 + 1], B0 = d[i * 4 + 2];
+        if (stA[i] > 0) { const a = stA[i], c = stC[i]; R0 = mix(R0, c[0], a); G0 = mix(G0, c[1], a); B0 = mix(B0, c[2], a); }
+        // a little grain from dot to dot, like a printed picture
+        const k = 1.08 + ((((q * 73856093) ^ (r * 19349663)) >>> 0) % 97) / 97 * 0.1 - 0.05;
+        td[i * 4] = R0 * k; td[i * 4 + 1] = G0 * k; td[i * 4 + 2] = B0 * k; td[i * 4 + 3] = 255;
       }
     }
+    tc.putImageData(tileImg, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(tile, 0, 0, cols * cw * DPR, rows * ch * DPR);
+    // the dot screen on top: dark between the dots, clear inside them
+    ctx.drawImage(dots, 0, 0);
+  }
+
+  // A sheet the size of the screen, dark everywhere except a round hole for every dot.
+  const dots = document.createElement("canvas");
+  function buildDots() {
+    dots.width = canvas.width; dots.height = canvas.height;
+    const g = dots.getContext("2d");
+    const cp = cw * DPR;
+    g.fillStyle = "rgba(6,8,14,0.8)";
+    g.fillRect(0, 0, dots.width, dots.height);
+    g.globalCompositeOperation = "destination-out";
+    g.beginPath();
+    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) { const x = (q + 0.5) * cp, y = (r + 0.5) * cp; g.moveTo(x + cp * 0.4, y); g.arc(x, y, cp * 0.4, 0, TAU); }
+    g.fill();
   }
 
   // Which cells are open sky and which are open water, so each gets its own kind of character
@@ -512,7 +502,7 @@
     present();
     if (statusEl && (statusT += dt) > 0.25) {
       statusT = 0;
-      const deg = (swing.a * 180) / Math.PI, what = season === "winter" ? "flakes" : season === "summer" ? (L.night ? "fireflies" : "leaves") : season === "spring" ? "fluff" : "leaves";
+      const deg = (swing.a * 180) / Math.PI, what = season === "winter" ? "flakes" : season === "summer" ? (L.night ? "fireflies" : "leaves") : season === "spring" ? "petals" : "leaves";
       const n = season === "summer" && L.night ? flies.length : fall.length;
       statusEl.textContent = `${season}    sparkles ${sparkles.length}    ${what} ${n}    swing ${deg >= 0 ? "+" : "-"}${Math.abs(deg).toFixed(1)}°`;
     }
@@ -592,8 +582,8 @@
     DPR = Math.min(2, window.devicePixelRatio || 1);
     W = window.innerWidth;
     H = window.innerHeight;
-    cw = clamp(Math.round(Math.min(W, H * 1.4) / 120), 6, 10);
-    ch = Math.round(cw * 1.45);
+    // square cells, one dot each: about a hundred dots across a phone
+    cw = ch = clamp(Math.round(Math.min(W, H * 1.4) / 170), 4, 8);
     cols = Math.ceil(W / cw);
     rows = Math.ceil(H / ch);
     canvas.width = Math.round(W * DPR);
@@ -605,6 +595,7 @@
     tileImg = tc.createImageData(cols, rows);
     stG = new Array(cols * rows); stC = new Array(cols * rows); stA = new Float32Array(cols * rows);
     layout();
+    buildDots();
     buildKinds();
     placeFall();
     sparkles.length = 0;
@@ -645,7 +636,7 @@
   canvas.addEventListener("pointerup", release);
   canvas.addEventListener("pointercancel", release);
 
-  // Let the mono font arrive before the first characters are drawn.
+  // Let the mono font arrive before the page starts (the status line uses it).
   const start = () => requestAnimationFrame(frame);
   if (document.fonts && document.fonts.load) document.fonts.load('600 14px "IBM Plex Mono"').then(start, start);
   else start();

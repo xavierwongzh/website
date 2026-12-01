@@ -5,7 +5,7 @@ import Script from "next/script";
 export default function Swing() {
   return (
     <>
-      <canvas id="swing" aria-label="A rope swing hanging from a big tree beside a lake, drawn in ASCII characters" role="img" />
+      <canvas id="swing" aria-label="A rope swing hanging from a big tree beside a lake, drawn as a screen of small coloured dots" role="img" />
       <header className="sw-head">
         <h1>The Swing</h1>
         <p>By the water</p>
