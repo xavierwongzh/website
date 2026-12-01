@@ -237,16 +237,20 @@
     g.beginPath(); g.arc(sunX, sunY, sr, 0, TAU); g.fill();
     // Far hills and a snow-capped peak across the water, hazed by the sky
     const hillC = mixc(shade(P.hill), L.hor, 0.45);
+    const hy = (x) => S.yH - H * (0.03 + 0.02 * noise1(x / (W * 0.18), 2)) - H * 0.11 * (0.6 * Math.exp(-Math.abs(x - W * 0.3) / (W * 0.08)) + 0.4 * Math.exp(-(((x - W * 0.3) / (W * 0.12)) ** 2)));
+    const hill = () => { g.beginPath(); g.moveTo(0, S.yH + 1); for (let x = 0; x <= W + 8; x += 4) g.lineTo(x, hy(x)); g.lineTo(W, S.yH + 1); g.closePath(); };
     g.fillStyle = rgba(hillC);
-    g.beginPath(); g.moveTo(0, S.yH + 1);
-    for (let x = 0; x <= W + 8; x += 8) g.lineTo(x, S.yH - H * (0.03 + 0.02 * noise1(x / (W * 0.18), 2)) - H * 0.11 * Math.exp(-(((x - W * 0.3) / (W * 0.12)) ** 2)));
-    g.lineTo(W, S.yH + 1); g.closePath(); g.fill();
-    // snow on the peak
+    hill(); g.fill();
+    // snow on the peak: kept inside the mountain's own outline, so it caps the very top
+    // and runs down in a ragged line, lower along the gullies
+    let top = S.yH;
+    for (let x = W * 0.18; x <= W * 0.42; x += 2) top = Math.min(top, hy(x));
+    g.save(); hill(); g.clip();
     g.fillStyle = rgba(mixc(shade([240, 244, 250]), L.hor, 0.3));
-    g.beginPath();
-    const pk = W * 0.3, pt = S.yH - H * 0.14;
-    g.moveTo(pk - W * 0.07, pt + H * 0.06); g.lineTo(pk - W * 0.02, pt + H * 0.025); g.lineTo(pk, pt - H * 0.002); g.lineTo(pk + W * 0.025, pt + H * 0.03); g.lineTo(pk + W * 0.07, pt + H * 0.065);
-    g.lineTo(pk + W * 0.03, pt + H * 0.05); g.lineTo(pk, pt + H * 0.065); g.lineTo(pk - W * 0.035, pt + H * 0.048); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(W * 0.1, top - 4);
+    for (let x = W * 0.1; x <= W * 0.5; x += 3) g.lineTo(x, top + H * (0.035 + 0.012 * noise1(x / (W * 0.012), 5) + 0.01 * Math.sin(x / (W * 0.02))));
+    g.lineTo(W * 0.5, top - 4); g.closePath(); g.fill();
+    g.restore();
     // Water: sky colour near the far shore, deeper toward us, with slow bands of light
     const wc = shade(P.water);
     gr = g.createLinearGradient(0, S.yH, 0, S.yB);
@@ -375,18 +379,21 @@
       for (let ci = 0; ci < 4; ci++) { const base = win ? P0.strand : mixc(P0.strand, P0.leaf[ci], 0.55), row = []; for (let k = 0; k < 16; k++) row.push(shade(base, 0.4 + k * 0.077)); LUT.push(row); }
       const hash = (a, b, c) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453; return v - Math.floor(v); };
       for (const s of S.strands) {
-        const n = Math.max(2, Math.round(s.len / ch));
+        // one row per line of dots, and a little over, so no row of a frond is ever skipped
+        const n = Math.max(2, Math.ceil(s.len / ch * 1.25));
         const wd = Math.max(1, Math.round(((win ? 0.3 : 1) * s.w * W * 0.016) / cw));
         const sway0 = (wind * 0.6 + 0.4 * Math.sin(t * 0.0007 + s.ph)) * H * 0.018;
         for (let q = 0; q <= n; q++) {
           const v = q / n, sway = sway0 * v * v;
-          // a narrower tip, and the odd gap where the leaves part
-          const wq = Math.max(1, Math.round(wd * (1 - v * 0.5) * (0.75 + 0.5 * hash(s.seed, q >> 2, 3))));
-          const dx = (hash(s.seed, q >> 3, 5) - 0.5) * cw * 1.5;
-          if (v > 0.15 && hash(s.seed, q >> 1, 7) < 0.06) continue;
+          // a narrower tip; the width and the slight wander change smoothly down the frond, with no breaks
+          const yy = (s.len * v) / ch, rowi = Math.floor(yy);
+          const wq = Math.max(1, Math.round(wd * (1 - v * 0.5) * (1 + 0.22 * noise1(yy / 5, s.seed % 97))));
+          const dx = noise1(yy / 9, (s.seed % 89) + 3) * cw * 0.9;
           for (let u = 0; u < wq; u++) {
-            const r = hash(s.seed, q, u);
-            if (v > 0.65 && r < (v - 0.65) * 1.4) continue;
+            const r = hash(s.seed, rowi, u);
+            // only the edges fray, and the last few rows thin out to a ragged tip
+            if ((u === 0 || u === wq - 1) && wq > 2 && r < 0.18 + v * 0.25) continue;
+            if (v > 0.85 && r < (v - 0.85) * 3.5) continue;
             const f = wq > 1 ? u / (wq - 1) : 0.4;
             const sh = clamp((1.3 - f * 0.6) * (0.72 + v * 0.38) + (r - 0.5) * 0.35, 0.4, 1.55);
             const col = LUT[(s.c + (r * 2.4 | 0)) % 4][Math.min(15, Math.round((sh - 0.4) / 0.077))];
