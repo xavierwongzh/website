@@ -95,7 +95,7 @@
   function layout() {
     litterKey = "";
     const portrait = H > W;
-    const R = rng(7);
+    let R = rng(7);
     const yH = H * (portrait ? 0.46 : 0.5);   // far shore
     const yB = H * (portrait ? 0.73 : 0.76);  // near bank
     const tw = portrait ? Math.min(W * 0.16, H * 0.11) : Math.min(W * 0.11, H * 0.16);  // trunk width
@@ -106,6 +106,10 @@
     const B0 = [tx - tw * 0.2, H * 0.25], B1 = [W * 0.45, H * 0.03], B2 = [-W * 0.08, H * 0.3];
     const bez = (t) => [(1 - t) * (1 - t) * B0[0] + 2 * (1 - t) * t * B1[0] + t * t * B2[0], (1 - t) * (1 - t) * B0[1] + 2 * (1 - t) * t * B1[1] + t * t * B2[1]];
     const branchY = (x) => { let lo = 0, hi = 1; for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; bez(m)[0] > x ? (lo = m) : (hi = m); } return bez((lo + hi) / 2)[1]; };
+    // a second, smaller branch reaching out to the right of the trunk, so the crown carries on past it
+    const C0 = [tx + tw * 0.2, H * 0.3], C1 = [tx + (W - tx) * 0.55 + tw * 0.4, H * 0.13], C2 = [W * 1.08, H * 0.19];
+    const bez2 = (t) => [(1 - t) * (1 - t) * C0[0] + 2 * (1 - t) * t * C1[0] + t * t * C2[0], (1 - t) * (1 - t) * C0[1] + 2 * (1 - t) * t * C1[1] + t * t * C2[1]];
+    const branch2Y = (x) => { let lo = 0, hi = 1; for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; bez2(m)[0] < x ? (lo = m) : (hi = m); } return bez2((lo + hi) / 2)[1]; };
     const p1 = [sx - seatW / 2, branchY(sx - seatW / 2)], p2 = [sx + seatW / 2, branchY(sx + seatW / 2)];
     const seatY = yB - H * 0.035;
     // the canopy: clumps of leaves along the top, and strands hanging down either side of the swing
@@ -133,6 +137,14 @@
     // a heavier hang of leaves on the left, framing the water like the gap in a photograph
     for (let k = 0; k < 6; k++) clump(W * (0.02 + R() * 0.2), H * (0.24 + R() * 0.14), M * (0.06 + R() * 0.05));
     for (let k = 0; k < 12; k++) clump((k + R()) / 12 * W * 1.1 - W * 0.05, -H * 0.03 + R() * H * 0.05, M * (0.07 + R() * 0.06));
+    {
+      const R0 = R; R = rng(11);
+      for (let k = 0; k < 7; k++) {
+        const [bx, by] = bez2(0.15 + (k + R() * 0.6) / 7 * 0.9), r = M * (0.05 + R() * 0.05);
+        clump(bx + (R() - 0.5) * r * 0.6, by - r * (R() * 0.6 - 0.1), r);
+      }
+      R = R0;
+    }
     leaves.sort((p, q) => p.sh - q.sh);
     // Hanging fronds, each a few dots wide and shaded across, in loose curtains of two to four
     // so they read with depth like long leaves, not single lines.
@@ -146,10 +158,23 @@
         // leave the window around the swing open, like the gap in the leaves in a photo of a swing
         if (Math.abs(x - sx) < seatW * 0.95) continue;
         const near = Math.abs(x - sx) < seatW * 1.6;
-        const y0 = Math.max(0, branchY(clamp(x, -W * 0.05, B0[0])) - H * 0.03 + R() * H * 0.04);
+        const y0 = Math.max(0, (x > tx + tw * 0.6 ? branch2Y(x) : branchY(clamp(x, -W * 0.05, B0[0]))) - H * 0.03 + R() * H * 0.04);
         const len = near ? H * (0.05 + R() * 0.09) : lenC * (0.55 + R() * 0.6);
         strands.push({ x, y0, len, ph: R() * TAU, k: 0.8 + R() * 0.4, c: (R() * 4) | 0, w: 0.9 + R() * 0.8, seed: (R() * 1e6) | 0 });
       }
+    }
+    // curtains hanging from the right-hand branch, so the space past the trunk is filled like the left
+    {
+      const R0 = R; R = rng(17);
+      const nR = Math.max(2, Math.round((W - tx) / (portrait ? 30 : 46)));
+      for (let k = 0; k < nR; k++) {
+        const cx = tx + tw * 0.7 + (k + R() * 0.8) / nR * (W - tx), m = 2 + ((R() * 3) | 0), lenC = H * (0.12 + R() * 0.22);
+        for (let j = 0; j < m; j++) {
+          const x = cx + (j - (m - 1) / 2) * W * 0.018 * (0.9 + R() * 0.5);
+          strands.push({ x, y0: Math.max(0, branch2Y(x) - H * 0.03 + R() * H * 0.04), len: lenC * (0.55 + R() * 0.6), ph: R() * TAU, k: 0.8 + R() * 0.4, c: (R() * 4) | 0, w: 0.9 + R() * 0.8, seed: (R() * 1e6) | 0 });
+        }
+      }
+      R = R0;
     }
     strands.sort((a, b) => b.len - a.len);
     // bare twigs for winter, reaching up from the branch
@@ -162,6 +187,11 @@
     for (let k = 0; k < 14; k++) {
       const [bx, by] = bez(0.04 + (k + R()) / 14 * 0.92);
       twig(bx, by, -Math.PI / 2 + (R() - 0.5) * 1.5, H * (0.08 + R() * 0.08), 0);
+    }
+    {
+      const R0 = R; R = rng(13);
+      for (let k = 0; k < 6; k++) { const [bx, by] = bez2(0.12 + (k + R()) / 6 * 0.85); twig(bx, by, -Math.PI / 2 + (R() - 0.3) * 1.3, H * (0.06 + R() * 0.06), 0); }
+      R = R0;
     }
     // patches of shade and light on the grass
     const patches = [];
@@ -207,7 +237,7 @@
     }
     const stars = [];
     for (let k = 0; k < 90; k++) stars.push({ x: R() * W, y: R() * yH * 0.95, ph: R() * TAU, b: R() });
-    S = { litter, steps, ice, drifts, crackLine, portrait, yH, yB, tw, tx, sx, seatW, B0, B1, B2, bez, branchY, p1, p2, seatY, blobs, leaves, strands, twigs, patches, stars };
+    S = { litter, steps, ice, drifts, crackLine, portrait, yH, yB, tw, tx, sx, seatW, B0, B1, B2, bez, branchY, bez2, p1, p2, seatY, blobs, leaves, strands, twigs, patches, stars };
     swing.len = seatY - (p1[1] + p2[1]) / 2;
   }
 
@@ -829,16 +859,19 @@
     const passes = [[bark, 1, 0, 1], [barkDk, 0.35, 0.3, 0.7]];
     if (!winter) passes.push([barkLit, 0.22, -0.28, 0.6]);
     g.lineCap = "round";
-    for (const [col, wk, off, al] of passes) {
-      g.strokeStyle = rgba(col, al);
-      for (let k = 0; k < 40; k++) {
-        const a = S.bez(k / 40), b = S.bez((k + 1) / 40), w = mix(H * 0.045, H * 0.016, k / 40);
-        g.lineWidth = w * wk; g.beginPath(); g.moveTo(a[0], a[1] + w * off); g.lineTo(b[0], b[1] + w * off); g.stroke();
+    // the big branch to the left, and the smaller one reaching out to the right
+    for (const [bz, w0, w1] of [[S.bez, H * 0.045, H * 0.016], [S.bez2, H * 0.032, H * 0.012]]) {
+      for (const [col, wk, off, al] of passes) {
+        g.strokeStyle = rgba(col, al);
+        for (let k = 0; k < 40; k++) {
+          const a = bz(k / 40), b = bz((k + 1) / 40), w = mix(w0, w1, k / 40);
+          g.lineWidth = w * wk; g.beginPath(); g.moveTo(a[0], a[1] + w * off); g.lineTo(b[0], b[1] + w * off); g.stroke();
+        }
       }
-    }
-    if (winter) for (let k = 0; k < 40; k++) {
-      const a = S.bez(k / 40), b = S.bez((k + 1) / 40), w = mix(H * 0.045, H * 0.016, k / 40);
-      g.strokeStyle = rgba(shade([236, 240, 248])); g.lineWidth = w * 0.3; g.beginPath(); g.moveTo(a[0], a[1] - w * 0.45); g.lineTo(b[0], b[1] - w * 0.45); g.stroke();
+      if (winter) for (let k = 0; k < 40; k++) {
+        const a = bz(k / 40), b = bz((k + 1) / 40), w = mix(w0, w1, k / 40);
+        g.strokeStyle = rgba(shade([236, 240, 248])); g.lineWidth = w * 0.3; g.beginPath(); g.moveTo(a[0], a[1] - w * 0.45); g.lineTo(b[0], b[1] - w * 0.45); g.stroke();
+      }
     }
     const wind = reduced.matches ? 0 : noise1(t * 0.00012, 9);
     if (winter) {
@@ -1132,6 +1165,7 @@
     if (season !== "winter") for (const l of S.leaves) { const z = LU * l.s; g.fillRect(l.x - z / 2 - LU * 0.8, l.y - z * 0.4, z + LU * 1.6, z * 0.8); }
     else for (const [bx, by, mx, my, ex, ey] of S.twigs) { g.lineWidth = LU * 1.2; g.strokeStyle = "#000"; g.beginPath(); g.moveTo(bx, by); g.lineTo(ex, ey); g.stroke(); }
     for (let k = 0; k <= 40; k++) { const p = S.bez(k / 40); g.beginPath(); g.arc(p[0], p[1], H * 0.03, 0, TAU); g.fill(); }
+    for (let k = 0; k <= 30; k++) { const p = S.bez2(k / 30); g.beginPath(); g.arc(p[0], p[1], H * 0.022, 0, TAU); g.fill(); }
     g.fillRect(S.tx - S.tw * 0.4, 0, S.tw * 0.95, S.yB + H * 0.08);
     const d = g.getImageData(0, 0, cols, rows).data;
     kind = new Uint8Array(cols * rows);
