@@ -50,6 +50,18 @@ body {
   pointer-events: none;
   color: #fff;
 }
+.sw-head::before {
+  /* a soft shade behind the name, so it reads over bright leaves and sky */
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: -60px;
+  top: -70px;
+  width: calc(100% + 160px);
+  height: calc(100% + 120px);
+  background: radial-gradient(ellipse at 30% 45%, rgba(6, 10, 18, 0.62), rgba(6, 10, 18, 0.32) 45%, rgba(6, 10, 18, 0) 72%);
+  pointer-events: none;
+}
 .sw-head h1 {
   font-family: var(--display);
   font-weight: 800;
@@ -57,15 +69,15 @@ body {
   line-height: 1.02;
   margin: 0;
   letter-spacing: 0.01em;
-  text-shadow: 0 1px 18px rgba(0, 0, 0, 0.25);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55), 0 2px 20px rgba(0, 0, 0, 0.45);
 }
 .sw-head p {
   margin: 8px 0 0;
   font-size: 13px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.82);
-  text-shadow: 0 1px 8px rgba(0, 20, 30, 0.5);
+  color: rgba(255, 255, 255, 0.95);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7), 0 1px 10px rgba(0, 0, 0, 0.55);
 }
 .sw-head p.tagline {
   margin-top: 6px;
@@ -256,23 +268,5 @@ body {
   }
   .sw-panel.open .row .phase {
     margin-left: auto;
-  }
-}
-
-/* A quiet line of numbers in the corner, in the spirit of the dot sketches the page is drawn after. */
-.sw-status {
-  position: fixed;
-  left: 20px;
-  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  font: 500 11px/1.4 var(--mono);
-  letter-spacing: 0.04em;
-  color: rgba(255, 255, 255, 0.62);
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
-  pointer-events: none;
-  white-space: pre;
-}
-@media (max-width: 600px) {
-  .sw-status {
-    display: none;
   }
 }

@@ -35,7 +35,6 @@ export default function Swing() {
         </div>
       </nav>
       <div id="sw-caption" aria-live="polite" />
-      <div className="sw-status" id="sw-status" aria-hidden="true" />
       <Script src="/swing/swing.js" strategy="afterInteractive" />
     </>
   );

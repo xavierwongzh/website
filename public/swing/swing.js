@@ -30,7 +30,7 @@
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   // Screen size, cell size and the small canvas the scene is painted into, one pixel per character cell.
-  let W = 0, H = 0, DPR = 1, cw = 8, ch = 12, cols = 0, rows = 0;
+  let W = 0, H = 0, DPR = 1, cw = 8, ch = 12, cols = 0, rows = 0, LU = 8; // LU: size of a leaf, a strand, a rope, apart from the dot size
   const paint = document.createElement("canvas"), pc = paint.getContext("2d", { willReadFrequently: true });
   const tile = document.createElement("canvas"), tc = tile.getContext("2d");
   let tileImg = null;
@@ -109,7 +109,7 @@
     const clump = (x, y, r) => {
       const b = { x, y, r, c: (R() * 4) | 0 };
       blobs.push(b);
-      const n = Math.min(260, Math.round((r * r * 3.1) / (cw * ch) * 1.1));
+      const n = Math.min(260, Math.round((r * r * 3.1) / (LU * LU) * 1.1));
       for (let k = 0; k < n; k++) {
         const a = R() * TAU, d = Math.sqrt(R()), lx = x + Math.cos(a) * d * r, ly = y + Math.sin(a) * d * r * 0.8;
         // brighter on the top and the sunny left of each clump, darker underneath and inside
@@ -128,17 +128,24 @@
     for (let k = 0; k < 6; k++) clump(W * (0.02 + R() * 0.2), H * (0.24 + R() * 0.14), M * (0.06 + R() * 0.05));
     for (let k = 0; k < 12; k++) clump((k + R()) / 12 * W * 1.1 - W * 0.05, -H * 0.03 + R() * H * 0.05, M * (0.07 + R() * 0.06));
     leaves.sort((p, q) => p.sh - q.sh);
+    // Hanging fronds, each a few dots wide and shaded across, in loose curtains of two to four
+    // so they read with depth like long leaves, not single lines.
     const strands = [];
-    const nS = Math.round(W / (portrait ? 11 : 24));
-    for (let k = 0; k < nS; k++) {
-      const x = R() < 0.6 ? R() * W * 0.38 : R() * W * 1.05 - W * 0.03;
-      // leave the window around the swing open, like the gap in the leaves in a photo of a swing
-      if (Math.abs(x - sx) < seatW * 0.95) continue;
-      const near = Math.abs(x - sx) < seatW * 1.6;
-      const y0 = Math.max(0, branchY(clamp(x, -W * 0.05, B0[0])) - H * 0.02 + R() * H * 0.04);
-      const len = H * (near ? 0.06 + R() * 0.1 : 0.08 + R() * (portrait ? 0.3 : 0.26));
-      strands.push({ x, y0, len, ph: R() * TAU, k: 0.8 + R() * 0.4, c: (R() * 4) | 0 });
+    const nC = Math.round(W / (portrait ? 26 : 52));
+    for (let k = 0; k < nC; k++) {
+      const cx = R() < 0.6 ? R() * W * 0.38 : R() * W * 1.05 - W * 0.03;
+      const m = 2 + ((R() * 3) | 0), lenC = H * (0.08 + R() * (portrait ? 0.28 : 0.24));
+      for (let j = 0; j < m; j++) {
+        const x = cx + (j - (m - 1) / 2) * W * 0.02 * (0.9 + R() * 0.5) + (R() - 0.5) * LU;
+        // leave the window around the swing open, like the gap in the leaves in a photo of a swing
+        if (Math.abs(x - sx) < seatW * 0.95) continue;
+        const near = Math.abs(x - sx) < seatW * 1.6;
+        const y0 = Math.max(0, branchY(clamp(x, -W * 0.05, B0[0])) - H * 0.03 + R() * H * 0.04);
+        const len = near ? H * (0.05 + R() * 0.09) : lenC * (0.55 + R() * 0.6);
+        strands.push({ x, y0, len, ph: R() * TAU, k: 0.8 + R() * 0.4, c: (R() * 4) | 0, w: 0.9 + R() * 0.8, seed: (R() * 1e6) | 0 });
+      }
     }
+    strands.sort((a, b) => b.len - a.len);
     // bare twigs for winter, reaching up from the branch
     const twigs = [];
     const twig = (x, y, a, len, depth) => {
@@ -253,9 +260,9 @@
     const bands = Math.ceil((S.yB - S.yH) / ch);
     for (let k = 0; k < bands; k++) {
       const y = S.yH + k * ch;
-      for (let x = 0; x < W; x += cw * 3) {
+      for (let x = 0; x < W; x += LU * 3) {
         const n = noise1(x / (W * 0.08) + t * 0.00006 * (1 + k * 0.05) + k * 7.3, k);
-        if (n > 0.35) { g.fillStyle = rgba(mixc(wc, [255, 255, 255], winter ? 0.12 : 0.22), (n - 0.35) * 0.9); g.fillRect(x, y, cw * 3, ch); }
+        if (n > 0.35) { g.fillStyle = rgba(mixc(wc, [255, 255, 255], winter ? 0.12 : 0.22), (n - 0.35) * 0.9); g.fillRect(x, y, LU * 3, ch); }
       }
     }
     // a path of light under the sun or moon
@@ -310,13 +317,13 @@
       }
     } else {
       // the leaves, drawn darkest first so the lit ones sit on top
-      const sw = wind * cw * 0.8, cache = new Map();
+      const sw = wind * LU * 0.8, cache = new Map();
       for (const l of S.leaves) {
         const key = l.c * 64 + Math.round(l.sh * 20);
         let st = cache.get(key);
         if (!st) { st = rgba(shade(P.leaf[l.c], l.sh)); cache.set(key, st); }
         g.fillStyle = st;
-        const z = cw * l.s;
+        const z = LU * l.s;
         g.fillRect(l.x - z / 2 + sw * l.sway, l.y - z * 0.4, z, z * 0.8);
       }
     }
@@ -324,15 +331,20 @@
     if (flies.length && L.night) {
       for (const f of flies) {
         const a = 0.5 + 0.5 * Math.sin(t * 0.002 + f.ph);
-        const fg = g.createRadialGradient(f.x, f.y, 0, f.x, f.y, cw * 1.4);
+        const fg = g.createRadialGradient(f.x, f.y, 0, f.x, f.y, LU * 1.4);
         fg.addColorStop(0, `rgba(220,255,150,${0.22 * a})`); fg.addColorStop(1, "rgba(220,255,150,0)");
-        g.fillStyle = fg; g.fillRect(f.x - cw * 1.4, f.y - cw * 1.4, cw * 2.8, cw * 2.8);
+        g.fillStyle = fg; g.fillRect(f.x - LU * 1.4, f.y - LU * 1.4, LU * 2.8, LU * 2.8);
       }
     }
   }
 
   /* ── stamps: single dots on top of the painted scene ─────────────────── */
 
+  // a stamp is one dot, or a small square of dots (w) so ropes, leaves and flakes keep their size whatever the dot size
+  function stampW(x, y, col, a, w) {
+    const n = Math.max(1, Math.round((w * LU) / cw));
+    for (let u = 0; u < n; u++) for (let v = 0; v < n; v++) stamp(x + (u - (n - 1) / 2) * cw, y + (v - (n - 1) / 2) * ch, "", col, a);
+  }
   function stamp(x, y, glyph, col, a) {
     const q = Math.floor(x / cw), r = Math.floor(y / ch);
     if (q < 0 || r < 0 || q >= cols || r >= rows) return;
@@ -347,23 +359,39 @@
     return dx * dy > 0 ? "\\" : "/";
   }
   function stampLine(x0, y0, x1, y1, glyph, col) {
-    const n = Math.ceil(Math.max(Math.abs(x1 - x0) / cw, Math.abs(y1 - y0) / ch) * 1.5) + 1;
+    const n = Math.ceil(Math.max(Math.abs(x1 - x0) / cw, Math.abs(y1 - y0) / ch) * 1.2) + 1;
     const g = glyph || lineGlyph(x1 - x0, y1 - y0);
-    for (let k = 0; k <= n; k++) stamp(mix(x0, x1, k / n), mix(y0, y1, k / n), g, col, 1);
+    for (let k = 0; k <= n; k++) stampW(mix(x0, x1, k / n), mix(y0, y1, k / n), col, 1, 1);
   }
 
   function stampThings(t, dt) {
     stA.fill(0);
-    // hanging strands that move in the breeze, a line of dots each
+    // hanging fronds that move in the breeze: lit on the sunny left edge, in shade on the right,
+    // speckled with the season's leaf colours, narrowing and fraying toward the tip
     {
-      const P0 = PAL[season], wind = reduced.matches ? 0 : noise1(t * 0.00012, 9);
+      const P0 = PAL[season], wind = reduced.matches ? 0 : noise1(t * 0.00012, 9), win = season === "winter";
+      // the few colours a frond uses, worked out once a frame rather than for every dot
+      const LUT = [];
+      for (let ci = 0; ci < 4; ci++) { const base = win ? P0.strand : mixc(P0.strand, P0.leaf[ci], 0.55), row = []; for (let k = 0; k < 16; k++) row.push(shade(base, 0.4 + k * 0.077)); LUT.push(row); }
+      const hash = (a, b, c) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453; return v - Math.floor(v); };
       for (const s of S.strands) {
-        const c = shade(season === "winter" ? P0.strand : mixc(P0.strand, P0.leaf[s.c] || P0.strand, 0.4), 1.4);
         const n = Math.max(2, Math.round(s.len / ch));
+        const wd = Math.max(1, Math.round(((win ? 0.3 : 1) * s.w * W * 0.016) / cw));
+        const sway0 = (wind * 0.6 + 0.4 * Math.sin(t * 0.0007 + s.ph)) * H * 0.018;
         for (let q = 0; q <= n; q++) {
-          const v = q / n, sway = (wind * 0.6 + 0.4 * Math.sin(t * 0.0007 + s.ph)) * H * 0.018 * v * v;
-          const gl = season === "winter" ? (q % 3 === 2 ? "." : "|") : "|;:!"[(q + (s.ph * 10 | 0)) % 4];
-          stamp(s.x + sway, s.y0 + s.len * v, gl, c, q === n ? 0.6 : 0.9);
+          const v = q / n, sway = sway0 * v * v;
+          // a narrower tip, and the odd gap where the leaves part
+          const wq = Math.max(1, Math.round(wd * (1 - v * 0.5) * (0.75 + 0.5 * hash(s.seed, q >> 2, 3))));
+          const dx = (hash(s.seed, q >> 3, 5) - 0.5) * cw * 1.5;
+          if (v > 0.15 && hash(s.seed, q >> 1, 7) < 0.06) continue;
+          for (let u = 0; u < wq; u++) {
+            const r = hash(s.seed, q, u);
+            if (v > 0.65 && r < (v - 0.65) * 1.4) continue;
+            const f = wq > 1 ? u / (wq - 1) : 0.4;
+            const sh = clamp((1.3 - f * 0.6) * (0.72 + v * 0.38) + (r - 0.5) * 0.35, 0.4, 1.55);
+            const col = LUT[(s.c + (r * 2.4 | 0)) % 4][Math.min(15, Math.round((sh - 0.4) / 0.077))];
+            stamp(s.x + sway + dx + (u - (wq - 1) / 2) * cw, s.y0 + s.len * v, "", col, q === n ? 0.6 : 0.92);
+          }
         }
       }
     }
@@ -373,11 +401,11 @@
     stampLine(S.p1[0], S.p1[1], e1[0], e1[1], null, rope);
     stampLine(S.p2[0], S.p2[1], e2[0], e2[1], null, rope);
     const wood = shade([196, 150, 98], 1.1), woodD = shade([120, 84, 52], 1.1);
-    stampLine(e1[0] - cw * 0.5, e1[1], e2[0] + cw * 0.5, e2[1], "=", wood);
-    stampLine(e1[0], e1[1] + ch, e2[0], e2[1] + ch, "-", woodD);
-    if (season === "winter") stampLine(e1[0] + cw, e1[1] - ch, e2[0] - cw, e2[1] - ch, "_", shade([240, 244, 250], 1.1));
+    stampLine(e1[0] - LU * 0.5, e1[1], e2[0] + LU * 0.5, e2[1], "=", wood);
+    stampLine(e1[0], e1[1] + LU, e2[0], e2[1] + LU, "-", woodD);
+    if (season === "winter") stampLine(e1[0] + LU, e1[1] - LU, e2[0] - LU, e2[1] - LU, "_", shade([240, 244, 250], 1.1));
     // the knots where the ropes meet the branch
-    stamp(S.p1[0], S.p1[1], "o", rope, 1); stamp(S.p2[0], S.p2[1], "o", rope, 1);
+    stampW(S.p1[0], S.p1[1], rope, 1, 1.4); stampW(S.p2[0], S.p2[1], rope, 1, 1.4);
     // stars between the leaves at night
     if (L.night) for (const s of S.stars) {
       const tw = 0.5 + 0.5 * Math.sin(t * 0.0012 + s.ph);
@@ -396,7 +424,7 @@
       if (s.age > s.life) { sparkles.splice(k, 1); continue; }
       const a = Math.sin((s.age / s.life) * Math.PI);
       // only on open water, never on the trunk or a strand in front of it
-      if (kind[Math.floor(s.y / ch) * cols + Math.floor(s.x / cw)] === 2) stamp(s.x, s.y, a > 0.75 ? "*" : a > 0.4 ? "+" : ".", L.night ? [214, 226, 255] : [255, 252, 236], a);
+      if (kind[Math.floor(s.y / ch) * cols + Math.floor(s.x / cw)] === 2) stampW(s.x, s.y, L.night ? [214, 226, 255] : [255, 252, 236], a, a > 0.75 ? 1 : 0.5);
     }
     // falling leaves, flakes or fluff
     const P = PAL[season];
@@ -412,10 +440,10 @@
         if (f.y > H + 10 || f.x < -20 || f.x > W + 20) Object.assign(f, newFall(false));
       }
       const fade = f.rest > 0 ? Math.min(1, f.rest / 2) : 1;
-      if (season === "winter") stamp(f.x, f.y, f.s > 1.1 ? "*" : ".", L.night ? [220, 228, 250] : [255, 255, 255], 0.9 * fade);
-      else if (season === "autumn") stamp(f.x, f.y, f.g, shade(P.leaf[f.c], 1.25), 0.95 * fade);
-      else if (season === "spring") stamp(f.x, f.y, ".", shade(P.leaf[f.c], 1.2), 0.9 * fade);
-      else stamp(f.x, f.y, f.g, shade(P.leaf[f.c], 1.2), 0.9 * fade);
+      if (season === "winter") stampW(f.x, f.y, L.night ? [220, 228, 250] : [255, 255, 255], 0.9 * fade, f.s > 1.1 ? 1 : 0.5);
+      else if (season === "autumn") stampW(f.x, f.y, shade(P.leaf[f.c], 1.25), 0.95 * fade, 1);
+      else if (season === "spring") stampW(f.x, f.y, shade(P.leaf[f.c], 1.2), 0.9 * fade, 1);
+      else stampW(f.x, f.y, shade(P.leaf[f.c], 1.2), 0.9 * fade, 1);
     }
     // fireflies drift
     for (const f of flies) {
@@ -423,7 +451,7 @@
       f.y += noise1(t * 0.0003 + f.s + 9, 2) * 8 * dt;
       if (f.x < 0) f.x = W; if (f.x > W) f.x = 0;
       f.y = clamp(f.y, H * 0.35, H * 0.95);
-      if (L.night) stamp(f.x, f.y, "*", [226, 255, 160], 0.4 + 0.5 * Math.max(0, Math.sin(t * 0.002 + f.ph)));
+      if (L.night) stampW(f.x, f.y, [226, 255, 160], 1, 1);
     }
   }
 
@@ -476,8 +504,8 @@
     g.fillStyle = "#0f0"; g.fillRect(0, S.yH, W, S.yB - S.yH - H * 0.008);
     g.fillStyle = "#00f"; g.fillRect(0, S.yB + H * 0.015, W, H);
     g.fillStyle = "#000";
-    if (season !== "winter") for (const l of S.leaves) { const z = cw * l.s; g.fillRect(l.x - z / 2 - cw * 0.8, l.y - z * 0.4, z + cw * 1.6, z * 0.8); }
-    else for (const [bx, by, mx, my, ex, ey] of S.twigs) { g.lineWidth = cw * 1.2; g.strokeStyle = "#000"; g.beginPath(); g.moveTo(bx, by); g.lineTo(ex, ey); g.stroke(); }
+    if (season !== "winter") for (const l of S.leaves) { const z = LU * l.s; g.fillRect(l.x - z / 2 - LU * 0.8, l.y - z * 0.4, z + LU * 1.6, z * 0.8); }
+    else for (const [bx, by, mx, my, ex, ey] of S.twigs) { g.lineWidth = LU * 1.2; g.strokeStyle = "#000"; g.beginPath(); g.moveTo(bx, by); g.lineTo(ex, ey); g.stroke(); }
     for (let k = 0; k <= 40; k++) { const p = S.bez(k / 40); g.beginPath(); g.arc(p[0], p[1], H * 0.03, 0, TAU); g.fill(); }
     g.fillRect(S.tx - S.tw * 0.4, 0, S.tw * 0.95, S.yB + H * 0.08);
     const d = g.getImageData(0, 0, cols, rows).data;
@@ -488,8 +516,6 @@
   /* ── frame ────────────────────────────────────────────────────────── */
 
   let last = performance.now();
-  const statusEl = document.getElementById("sw-status");
-  let statusT = 0;
   function frame(t) {
     const dt = Math.min(0.05, (t - last) / 1000);
     last = t;
@@ -500,12 +526,6 @@
     paintScene(t);
     stampThings(t, dt);
     present();
-    if (statusEl && (statusT += dt) > 0.25) {
-      statusT = 0;
-      const deg = (swing.a * 180) / Math.PI, what = season === "winter" ? "flakes" : season === "summer" ? (L.night ? "fireflies" : "leaves") : season === "spring" ? "petals" : "leaves";
-      const n = season === "summer" && L.night ? flies.length : fall.length;
-      statusEl.textContent = `${season}    sparkles ${sparkles.length}    ${what} ${n}    swing ${deg >= 0 ? "+" : "-"}${Math.abs(deg).toFixed(1)}°`;
-    }
     requestAnimationFrame(frame);
   }
 
@@ -582,8 +602,9 @@
     DPR = Math.min(2, window.devicePixelRatio || 1);
     W = window.innerWidth;
     H = window.innerHeight;
-    // square cells, one dot each: about a hundred dots across a phone
-    cw = ch = clamp(Math.round(Math.min(W, H * 1.4) / 170), 4, 8);
+    // square cells, one dot each: about two hundred dots across a phone
+    LU = clamp(Math.round(Math.min(W, H * 1.4) / 170), 4, 8);
+    cw = ch = LU / 2;
     cols = Math.ceil(W / cw);
     rows = Math.ceil(H / ch);
     canvas.width = Math.round(W * DPR);
@@ -618,7 +639,7 @@
       return;
     }
     if (y > S.yH && y < S.yB) {
-      ripples.push({ x, y, r0: cw, age: 0 });
+      ripples.push({ x, y, r0: LU, age: 0 });
       for (let k = 0; k < 10; k++) sparkles.push({ x: x + (Math.random() - 0.5) * W * 0.08, y: clamp(y + (Math.random() - 0.5) * H * 0.04, S.yH + ch, S.yB - ch), age: 0, life: 0.6 + Math.random() * 1.2 });
       return;
     }
