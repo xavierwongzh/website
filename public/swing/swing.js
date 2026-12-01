@@ -88,6 +88,7 @@
 
   let S = null; // layout, rebuilt on resize
   function layout() {
+    litterKey = "";
     const portrait = H > W;
     const R = rng(7);
     const yH = H * (portrait ? 0.46 : 0.5);   // far shore
@@ -339,6 +340,7 @@
       g.fillRect(d.x - z / 2, d.y - z / 2, z, z);
     }
   }
+  const litterC = document.createElement("canvas"); let litterKey = "";
   function paintScene(t) {
     const g = pc;
     g.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
@@ -469,16 +471,25 @@
       g.fillStyle = rgba(p.d ? shade(P.grass2, 0.85) : shade(mixc(P.grass, [255, 250, 220], 0.2)), (p.d ? 0.55 : 0.35) * (winter ? 0.5 : 1));
       g.beginPath(); g.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, TAU); g.fill();
     }
-    // fallen maple leaves on the grass in autumn: little five-pointed stars, lit and shaded
-    if (season === "autumn") for (const l of S.litter) {
-      g.fillStyle = rgba(shade(P.leaf[l.c], l.sh));
-      g.beginPath();
-      for (let q = 0; q <= 20; q++) {
-        const th = l.a + (q / 20) * TAU, r = l.sz * (0.45 + 0.55 * Math.abs(Math.cos(2.5 * (th - l.a))));
-        const px = l.x + Math.cos(th) * r, py = l.y + Math.sin(th) * r * 0.5;
-        q ? g.lineTo(px, py) : g.moveTo(px, py);
+    // fallen maple leaves on the grass in autumn: little five-pointed stars, lit and shaded.
+    // There are hundreds, so they are drawn once into their own layer and redrawn only as the light changes.
+    if (season === "autumn") {
+      const key = Math.round(L.light * 60) + ":" + cols + "x" + rows + ":" + (L.night ? 1 : 0);
+      if (litterKey !== key) {
+        litterKey = key; litterC.width = cols; litterC.height = rows;
+        const lg = litterC.getContext("2d"); lg.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
+        for (const l of S.litter) {
+          lg.fillStyle = rgba(shade(P.leaf[l.c], l.sh));
+          lg.beginPath();
+          for (let q = 0; q <= 20; q++) {
+            const th = l.a + (q / 20) * TAU, r = l.sz * (0.45 + 0.55 * Math.abs(Math.cos(2.5 * (th - l.a))));
+            const px = l.x + Math.cos(th) * r, py = l.y + Math.sin(th) * r * 0.5;
+            q ? lg.lineTo(px, py) : lg.moveTo(px, py);
+          }
+          lg.fill();
+        }
       }
-      g.fill();
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(litterC, 0, 0); g.restore();
     }
     // footprints in the winter snow: each a small hollow, shaded on the side away from the light
     if (winter) for (const f of S.steps) {
