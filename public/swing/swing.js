@@ -174,24 +174,50 @@
     }
     const drifts = [];
     for (let k = 0; k < 10; k++) drifts.push({ x: R() * W, y: mix(yH, yB, 0.1 + R() * 0.9), rx: W * (0.05 + R() * 0.12), ry: (yB - yH) * (0.02 + R() * 0.03) });
+    // autumn: maple leaves lying on the grass, thickest under the tree and along the bank
+    const litter = [];
+    const nL = Math.round(W * (H - yB) / (LU * LU * 9));
+    for (let k = 0; k < nL; k++) {
+      const under = R() < 0.45;
+      const x = under ? tx + (R() + R() - 1) * tw * 3.2 : R() * W;
+      const v = under ? Math.pow(R(), 1.6) * 0.5 : R();
+      const y = yB + H * 0.012 + v * (H - yB);
+      // nearer leaves look bigger
+      const sz = LU * (0.9 + R() * 0.7) * (0.8 + v * 0.9);
+      litter.push({ x, y, sz, a: R() * TAU, c: (R() * 4) | 0, sh: 0.75 + R() * 0.45 });
+    }
+    litter.sort((a, b) => a.y - b.y);
+    // winter: footprints in the snow, from under the swing, wandering off toward us and out of the picture
+    const steps = [];
+    {
+      let x = sx + seatW * 0.15, y = yB + H * 0.045, a = Math.PI * 0.62, k = 0;
+      while (y < H + H * 0.05 && k < 60) {
+        const v = (y - yB) / (H - yB), stride = H * (0.02 + v * 0.04), side = k % 2 ? 1 : -1;
+        const nx = -Math.sin(a), ny = Math.cos(a) * 0.35;
+        steps.push({ x: x + nx * side * stride * 0.28 / 0.35 * 0.35, y: y + ny * side * stride * 0.1, rx: LU * (0.7 + v * 1.6), ry: LU * (0.4 + v * 0.8), rot: a - Math.PI / 2 });
+        x += Math.cos(a) * stride * 0.9; y += Math.sin(a) * stride * 0.55;
+        a += (R() - 0.5) * 0.12 + 0.012; k++;
+      }
+    }
     const stars = [];
     for (let k = 0; k < 90; k++) stars.push({ x: R() * W, y: R() * yH * 0.95, ph: R() * TAU, b: R() });
-    S = { ice, drifts, crackLine, portrait, yH, yB, tw, tx, sx, seatW, B0, B1, B2, bez, branchY, p1, p2, seatY, blobs, leaves, strands, twigs, patches, stars };
+    S = { litter, steps, ice, drifts, crackLine, portrait, yH, yB, tw, tx, sx, seatW, B0, B1, B2, bez, branchY, p1, p2, seatY, blobs, leaves, strands, twigs, patches, stars };
     swing.len = seatY - (p1[1] + p2[1]) / 2;
   }
 
   /* ── the swing: a pendulum the breeze keeps moving a little ──────────── */
 
-  const swing = { a: 0.03, w: 0, len: 100, grab: null };
+  const swing = { a: 0.03, w: 0, len: 100, grab: null, loops: 0 };
   const W0 = TAU / 3.6;
   function stepSwing(t, dt) {
     if (swing.grab) return;
     // A gentle push in time with the swing keeps it moving a few degrees, more when the breeze picks up.
     const breeze = reduced.matches ? 0 : 0.012 * (1 + 0.5 * noise1(t * 0.00008, 4));
     const acc = -W0 * W0 * Math.sin(swing.a) - 0.16 * swing.w + breeze * W0 * Math.cos(W0 * t * 0.001);
-    swing.w += acc * dt;
+    swing.w = clamp(swing.w + acc * dt, -7, 7);
     swing.a += swing.w * dt;
-    swing.a = clamp(swing.a, -1.1, 1.1);
+    // pushed hard enough, it goes right over the branch and comes round again; keep the angle in one turn
+    if (swing.a > Math.PI) { swing.a -= TAU; swing.loops++; } else if (swing.a < -Math.PI) { swing.a += TAU; swing.loops++; }
   }
   function seatEnds() {
     // the seat stays level however the branch slopes: it swings about the point between the two knots
@@ -222,6 +248,97 @@
 
   /* ── painting ─────────────────────────────────────────────────────── */
 
+  // Now and then in spring and summer a whale shows itself out on the lake: its tail comes up, waves
+  // and slaps down, or it leaps clear and lands flat on its belly with a big splash.
+  let whale = null, nextWhale = performance.now() + 7000 + Math.random() * 8000, lastWT = 0;
+  const drops = [];
+  function spawnWhale(kind, t) {
+    const fy = 0.22 + Math.random() * 0.3, y = mix(S.yH, S.yB, fy);
+    const x = mix(W * 0.08, Math.max(W * 0.3, S.tx - S.tw * 1.6), Math.random());
+    const dir = x < W * 0.4 ? 1 : x > W * 0.6 ? -1 : (Math.random() < 0.5 ? 1 : -1);
+    const sz = Math.min(W, H * 1.3) * (0.13 + Math.random() * 0.05) * (0.6 + fy);
+    whale = { kind: kind || (Math.random() < 0.5 ? "tail" : "breach"), x, y, dir, sz, t0: t, splashed: 0 };
+    whale.dur = whale.kind === "tail" ? 5200 : 3400;
+  }
+  window.__whale = (k) => spawnWhale(k, performance.now());
+  function splash(x, y, n, sp, up) {
+    for (let k = 0; k < n; k++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.9;
+      drops.push({ x: x + (Math.random() - 0.5) * sp * 0.6, y, vx: Math.cos(a) * sp * (0.6 + Math.random()), vy: Math.sin(a) * up * (0.6 + Math.random() * 0.8), age: 0, life: 0.8 + Math.random() * 0.6 });
+    }
+    ripples.push({ x, y, r0: sp * 0.3, age: 0 });
+  }
+  function drawWhale(g, t) {
+    const w = whale, p = (t - w.t0) / w.dur, sz = w.sz;
+    if (p >= 1) { whale = null; return; }
+    const body = shade([52, 68, 90]), belly = shade([188, 198, 206]), wl = w.y;
+    g.save(); g.beginPath(); g.rect(0, -H, W, wl + H); g.clip();
+    const fluke = (cx, cy, ang, span) => {
+      // a whale's tail: two wide swept lobes either side of a notch
+      g.save(); g.translate(cx, cy); g.rotate(ang);
+      g.fillStyle = rgba(body);
+      g.beginPath(); g.moveTo(0, 0);
+      g.quadraticCurveTo(-span * 0.35, -span * 0.05, -span * 0.55, -span * 0.32); g.quadraticCurveTo(-span * 0.25, -span * 0.2, -span * 0.04, -span * 0.24);
+      g.lineTo(0, -span * 0.16); g.lineTo(span * 0.04, -span * 0.24);
+      g.quadraticCurveTo(span * 0.25, -span * 0.2, span * 0.55, -span * 0.32); g.quadraticCurveTo(span * 0.35, -span * 0.05, 0, 0);
+      g.fill();
+      g.fillStyle = rgba(belly, 0.55);
+      g.beginPath(); g.moveTo(0, -span * 0.04); g.quadraticCurveTo(-span * 0.3, -span * 0.1, -span * 0.48, -span * 0.29); g.quadraticCurveTo(-span * 0.22, -span * 0.16, 0, -span * 0.12); g.fill();
+      g.restore();
+    };
+    if (w.kind === "tail") {
+      // the tail rises on its stalk, sways once or twice, then slaps down
+      const up = smooth(0, 0.28, p) * (1 - smooth(0.72, 0.84, p)), hT = sz * 0.42 * up;
+      const ang = Math.sin(p * Math.PI * 4) * 0.12 * up + (p > 0.72 ? (p - 0.72) * 3 * w.dir : 0);
+      g.fillStyle = rgba(body);
+      g.beginPath(); g.moveTo(w.x - sz * 0.05, wl + 2); g.quadraticCurveTo(w.x - sz * 0.02, wl - hT * 0.5, w.x + Math.sin(ang) * hT * 0.2 - sz * 0.025, wl - hT);
+      g.lineTo(w.x + Math.sin(ang) * hT * 0.2 + sz * 0.025, wl - hT); g.quadraticCurveTo(w.x + sz * 0.03, wl - hT * 0.5, w.x + sz * 0.06, wl + 2); g.fill();
+      if (up > 0.05) fluke(w.x + Math.sin(ang) * hT * 0.2, wl - hT + sz * 0.02, ang, sz * 0.5 * up);
+      // water running off the tail while it is up
+      if (up > 0.6 && Math.random() < 0.5) drops.push({ x: w.x + (Math.random() - 0.5) * sz * 0.4, y: wl - hT, vx: 0, vy: 0, age: 0, life: 0.6 });
+      if (p > 0.82 && !w.splashed) { w.splashed = 1; splash(w.x + w.dir * sz * 0.1, wl, 40, sz * 1.0, sz * 3.2); }
+    } else {
+      // a breach: up out of the water in an arc, rolling flat to land on its belly
+      const D = sz * 0.9, cx = w.x + w.dir * D * p, hgt = sz * 0.7 * Math.sin(Math.PI * p), cy = wl - hgt + sz * 0.12;
+      const slope = -sz * 0.7 * Math.PI * Math.cos(Math.PI * p);
+      let th = Math.atan2(slope, D) * w.dir;
+      th = mix(th, 0, smooth(0.5, 0.82, p));
+      const ux = Math.cos(th) * w.dir, uy = Math.sin(th);
+      const ax = ux, ay = uy * w.dir;  // along the body, tail to head
+      const nx = -ay * w.dir, ny = ax * w.dir;  // across it, toward the belly
+      const pt = (u, o) => [cx + ax * u * sz + nx * o, cy + ay * u * sz + ny * o];
+      // body outline from tail to head along the back, and back along the belly
+      // thickest a third of the way back from a round head, tapering to a slim tail
+      const prof = (u) => { const q = clamp(u + 0.5, 0, 1); return sz * 0.17 * Math.sqrt(q * Math.max(0, 1 - q ** 6)) + sz * 0.012; };
+      g.fillStyle = rgba(body); g.beginPath();
+      for (let k = 0; k <= 16; k++) { const u = -0.5 + k / 16, [x, y] = pt(u, -prof(u)); k ? g.lineTo(x, y) : g.moveTo(x, y); }
+      for (let k = 16; k >= 0; k--) { const u = -0.5 + k / 16, [x, y] = pt(u, prof(u) * 0.8); g.lineTo(x, y); }
+      g.fill();
+      // pale throat and belly with grooves, and a long flipper
+      g.fillStyle = rgba(belly, 0.85); g.beginPath();
+      for (let k = 4; k <= 16; k++) { const u = -0.5 + k / 16, [x, y] = pt(u, prof(u) * 0.15); k > 4 ? g.lineTo(x, y) : g.moveTo(x, y); }
+      for (let k = 16; k >= 4; k--) { const u = -0.5 + k / 16, [x, y] = pt(u, prof(u) * 0.8); g.lineTo(x, y); }
+      g.fill();
+      const [fx, fy] = pt(0.18, prof(0.18) * 0.5), [fx2, fy2] = pt(-0.05, prof(0.18) * 2.2 + sz * 0.04 * Math.sin(p * 9));
+      g.strokeStyle = rgba(mixc(body, belly, 0.4)); g.lineWidth = sz * 0.05; g.lineCap = "round";
+      g.beginPath(); g.moveTo(fx, fy); g.lineTo(fx2, fy2); g.stroke();
+      const [tx0, ty0] = pt(-0.5, 0);
+      fluke(tx0, ty0, Math.atan2(-ay, -ax) + Math.PI / 2, sz * 0.34);
+      if (p > 0.04 && w.splashed === 0) { w.splashed = 1; splash(w.x + w.dir * sz * 0.15, wl, 14, sz * 0.5, sz * 1.6); }
+      if (p > 0.86 && w.splashed === 1) { w.splashed = 2; splash(cx, wl, 46, sz * 1.3, sz * 3.2); }
+    }
+    g.restore();
+  }
+  function stepDrops(g, dt) {
+    g.fillStyle = rgba(L.night ? [200, 214, 236] : [246, 250, 255], 0.95);
+    for (let k = drops.length - 1; k >= 0; k--) {
+      const d = drops[k];
+      d.age += dt; d.vy += H * 0.9 * dt; d.x += d.vx * dt; d.y += d.vy * dt;
+      if (d.age > d.life) { drops.splice(k, 1); continue; }
+      const z = Math.max(cw, LU * 0.55);
+      g.fillRect(d.x - z / 2, d.y - z / 2, z, z);
+    }
+  }
   function paintScene(t) {
     const g = pc;
     g.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
@@ -335,6 +452,11 @@
         g.lineWidth = ch * 0.6;
         g.beginPath(); g.ellipse(r.x, r.y, R, R * 0.28, 0, 0, TAU); g.stroke();
       }
+      // now and then, a whale
+      const wdt = lastWT ? Math.min(0.05, (t - lastWT) / 1000) : 0; lastWT = t;
+      if (!whale && !reduced.matches && (season === "spring" || season === "summer") && t > nextWhale) { spawnWhale(null, t); nextWhale = t + 22000 + Math.random() * 26000; }
+      if (whale) drawWhale(g, t);
+      stepDrops(g, wdt);
     }
     // Near bank and grass, with patches of shade
     g.fillStyle = rgba(shade(P.grass));
@@ -344,8 +466,27 @@
     // where the snowy bank meets the ice, a thin shadow line so the frozen lake keeps its edge
     if (winter) { g.strokeStyle = rgba(shade([70, 92, 124]), 0.5); g.lineWidth = ch * 1.2; g.beginPath(); for (let x = 0; x <= W + 8; x += 8) { const y = S.yB + H * 0.008 * noise1(x / (W * 0.05), 3) - ch * 0.4; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
     for (const p of S.patches) {
-      g.fillStyle = rgba(p.d ? shade(P.grass2, 0.85) : shade(mixc(P.grass, [255, 250, 220], 0.2)), p.d ? 0.55 : 0.35);
+      g.fillStyle = rgba(p.d ? shade(P.grass2, 0.85) : shade(mixc(P.grass, [255, 250, 220], 0.2)), (p.d ? 0.55 : 0.35) * (winter ? 0.5 : 1));
       g.beginPath(); g.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, TAU); g.fill();
+    }
+    // fallen maple leaves on the grass in autumn: little five-pointed stars, lit and shaded
+    if (season === "autumn") for (const l of S.litter) {
+      g.fillStyle = rgba(shade(P.leaf[l.c], l.sh));
+      g.beginPath();
+      for (let q = 0; q <= 20; q++) {
+        const th = l.a + (q / 20) * TAU, r = l.sz * (0.45 + 0.55 * Math.abs(Math.cos(2.5 * (th - l.a))));
+        const px = l.x + Math.cos(th) * r, py = l.y + Math.sin(th) * r * 0.5;
+        q ? g.lineTo(px, py) : g.moveTo(px, py);
+      }
+      g.fill();
+    }
+    // footprints in the winter snow: each a small hollow, shaded on the side away from the light
+    if (winter) for (const f of S.steps) {
+      g.save(); g.translate(f.x, f.y); g.rotate(f.rot * 0.25);
+      g.fillStyle = rgba(shade([104, 124, 160]), 0.8); g.beginPath(); g.ellipse(0, 0, f.rx, f.ry, 0, 0, TAU); g.fill();
+      g.fillStyle = rgba(shade([70, 88, 122]), 0.7); g.beginPath(); g.ellipse(f.rx * 0.15, f.ry * 0.2, f.rx * 0.7, f.ry * 0.6, 0, 0, TAU); g.fill();
+      g.fillStyle = rgba(shade([255, 255, 255]), 0.75); g.beginPath(); g.ellipse(-f.rx * 0.1, f.ry * 0.8, f.rx * 0.8, f.ry * 0.25, 0, 0, TAU); g.fill();
+      g.restore();
     }
     // the swing's shadow on the grass, under the seat
     const [e1, e2] = seatEnds();
@@ -774,16 +915,20 @@
       return;
     }
     // anywhere else gives the swing a push away from the tap
-    swing.w += (x < pivotX() ? 1 : -1) * 0.45;
+    // a push in the direction it is already going adds up, so quick taps can send it right over the top
+    const dir = Math.abs(swing.w) > 0.3 ? Math.sign(swing.w) : (x < pivotX() ? 1 : -1);
+    swing.w += dir * 0.5;
   });
   canvas.addEventListener("pointermove", (e) => {
     if (!swing.grab || e.pointerId !== swing.grab.id) return;
-    const a = clamp(Math.atan2(e.clientX - pivotX(), Math.max(10, e.clientY - pivotY())), -0.8, 0.8);
+    // the seat follows the finger all the way round the branch if you like
+    const a = Math.atan2(e.clientX - pivotX(), e.clientY - pivotY());
     const now = performance.now(), dts = Math.max(0.008, (now - swing.grab.t) / 1000);
-    swing.w = mix(swing.w, (a - swing.a) / dts, 0.5);
+    let da = a - swing.a; if (da > Math.PI) da -= TAU; else if (da < -Math.PI) da += TAU;
+    swing.w = mix(swing.w, da / dts, 0.5);
     swing.a = a; swing.grab.t = now;
   });
-  const release = (e) => { if (swing.grab && e.pointerId === swing.grab.id) { swing.grab = null; swing.w = clamp(swing.w, -2.5, 2.5); } };
+  const release = (e) => { if (swing.grab && e.pointerId === swing.grab.id) { swing.grab = null; swing.w = clamp(swing.w, -6, 6); } };
   canvas.addEventListener("pointerup", release);
   canvas.addEventListener("pointercancel", release);
 
