@@ -88,7 +88,7 @@
 
   let S = null; // layout, rebuilt on resize
   function layout() {
-    litterKey = "";
+    litterKey = ""; shadowKey = "";
     const portrait = H > W;
     const R = rng(7);
     const yH = H * (portrait ? 0.46 : 0.5);   // far shore
@@ -404,6 +404,7 @@
     }
   }
   const litterC = document.createElement("canvas"); let litterKey = "";
+  const shadowC = document.createElement("canvas"); let shadowKey = "";
   function paintScene(t) {
     const g = pc;
     g.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
@@ -530,11 +531,6 @@
     g.lineTo(W, H + 2); g.closePath(); g.fill();
     // where the snowy bank meets the ice, a thin shadow line so the frozen lake keeps its edge
     if (winter) { g.strokeStyle = rgba(shade([70, 92, 124]), 0.5); g.lineWidth = ch * 1.2; g.beginPath(); for (let x = 0; x <= W + 8; x += 8) { const y = S.yB + H * 0.008 * noise1(x / (W * 0.05), 3) - ch * 0.4; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
-    // patches of leaf shade and sun on the grass; bare winter branches cast none
-    if (!winter) for (const p of S.patches) {
-      g.fillStyle = rgba(p.d ? shade(P.grass2, 0.85) : shade(mixc(P.grass, [255, 250, 220], 0.2)), (p.d ? 0.55 : 0.35) * (winter ? 0.5 : 1));
-      g.beginPath(); g.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, TAU); g.fill();
-    }
     // fallen maple leaves on the grass in autumn: little five-pointed stars, lit and shaded.
     // There are hundreds, so they are drawn once into their own layer and redrawn only as the light changes.
     if (season === "autumn") {
@@ -563,17 +559,59 @@
       g.fillStyle = rgba(shade([255, 255, 255]), 0.75); g.beginPath(); g.ellipse(-f.rx * 0.1, f.ry * 0.8, f.rx * 0.8, f.ry * 0.25, 0, 0, TAU); g.fill();
       g.restore();
     }
+    // Shade on the grass cast by the tree itself. Each clump of leaves, each hanging frond, the branch
+    // (and in winter the bare twigs) is laid down on the ground away from the sun, so the shadow is
+    // dappled with sunlit gaps and moves as the sun crosses the sky. It lives in its own layer and is
+    // only redrawn when the sun has moved a little.
+    const off = clamp((W * 0.5 - sunX) / W, -0.5, 0.5) * W * 0.5;
+    const proj = (x, y) => { const k = clamp(1 - y / (S.yH * 1.02), 0, 1); return [x + off * (0.25 + k), S.yB + H * 0.03 + (H - S.yB) * k * 1.05, k]; };
+    const shCol = mixc(shade(P.grass2, 0.5), [8, 16, 26], 0.3), shA = (winter ? 0.3 : 0.45) * clamp(L.light * 1.3, 0.2, 1);
+    const skey = season + ":" + Math.round(off / (LU * 2)) + ":" + Math.round(L.light * 20) + ":" + cols + "x" + rows;
+    if (shadowKey !== skey) {
+      shadowKey = skey; shadowC.width = cols; shadowC.height = rows;
+      const sg = shadowC.getContext("2d"); sg.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
+      sg.fillStyle = sg.strokeStyle = rgba(shCol); sg.lineCap = "round";
+      if (!winter) for (const l of S.leaves) {
+        const [gx, gy, k] = proj(l.x, l.y), r = LU * l.s * (0.8 + k * 1.3);
+        sg.beginPath(); sg.ellipse(gx, gy, r * 1.25, r * 0.5, 0, 0, TAU); sg.fill();
+      }
+      for (const st of S.strands) {
+        const [ax, ay, k] = proj(st.x, st.y0), [bx, by] = proj(st.x, st.y0 + st.len);
+        sg.lineWidth = (winter ? 0.35 : 1) * st.w * W * 0.012 * (0.8 + k);
+        sg.beginPath(); sg.moveTo(ax, ay); sg.lineTo(bx, by); sg.stroke();
+      }
+      sg.beginPath();
+      for (let k = 0; k <= 30; k++) { const [bx, by] = S.bez(k / 30), [gx, gy] = proj(bx, by); k ? sg.lineTo(gx, gy) : sg.moveTo(gx, gy); }
+      sg.lineWidth = H * 0.022; sg.stroke();
+      if (winter) for (const [bx, by, mx, my, ex, ey, , depth] of S.twigs) {
+        const A = proj(bx, by), M = proj(mx, my), E = proj(ex, ey);
+        sg.lineWidth = H * (0.008 - depth * 0.002) * (0.8 + A[2]);
+        sg.beginPath(); sg.moveTo(A[0], A[1]); sg.quadraticCurveTo(M[0], M[1], E[0], E[1]); sg.stroke();
+      }
+      // the trunk's own shadow, running out from its foot
+      const tl0 = S.tx - S.tw / 2, ft = S.yB + H * 0.07;
+      sg.beginPath(); sg.moveTo(tl0 + S.tw * 0.05, ft); sg.lineTo(tl0 + S.tw * 0.95, ft);
+      sg.lineTo(tl0 + S.tw * 0.9 + off * 1.1, H + 10); sg.lineTo(tl0 + S.tw * 0.1 + off * 1.1, H + 10); sg.closePath(); sg.fill();
+      // keep it on the grass
+      sg.globalCompositeOperation = "destination-out"; sg.fillRect(-10, -10, W + 20, S.yB + H * 0.006 + 10); sg.globalCompositeOperation = "source-over";
+    }
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = shA; g.drawImage(shadowC, 0, 0); g.restore();
     // the swing's shadow on the grass, under the seat
+    // the ropes and seat laid down on the grass, moving as the swing moves
     const [e1, e2] = seatEnds();
-    g.fillStyle = rgba([0, 0, 0], 0.18 * L.light);
-    g.beginPath(); g.ellipse((e1[0] + e2[0]) / 2, S.yB + H * 0.04, S.seatW * 0.55, H * 0.012, 0, 0, TAU); g.fill();
+    g.strokeStyle = rgba(shCol, shA * 0.9); g.lineCap = "round";
+    const P1 = proj(S.p1[0], S.p1[1]), P2 = proj(S.p2[0], S.p2[1]), Q1 = proj(e1[0], Math.max(e1[1], S.yH)), Q2 = proj(e2[0], Math.max(e2[1], S.yH));
+    g.lineWidth = Math.max(cw, LU * 0.5);
+    g.beginPath(); g.moveTo(P1[0], P1[1]); g.lineTo(Q1[0], Q1[1]); g.moveTo(P2[0], P2[1]); g.lineTo(Q2[0], Q2[1]); g.stroke();
+    g.lineWidth = Math.max(ch * 1.5, H * 0.012);
+    g.beginPath(); g.moveTo(Q1[0], Q1[1]); g.lineTo(Q2[0], Q2[1]); g.stroke();
     // The tree: a round trunk on the right, lit from the left and in shade on the right,
     // with furrowed bark, a knot, and roots spreading into the grass
     const bark = shade([66, 44, 30]), barkLit = shade([128, 94, 64]), barkDk = shade([30, 20, 14]);
     const tl = S.tx - S.tw / 2, tr = S.tx + S.tw / 2, foot = S.yB + H * 0.07, tw = S.tw;
-    // its shadow on the grass, falling away from the light
-    g.fillStyle = rgba([0, 0, 0], 0.22 * L.light);
-    g.beginPath(); g.ellipse(S.tx + tw * 0.1, foot - H * 0.005, tw * 1.25, H * 0.022, 0, 0, TAU); g.fill();
+    // a little contact shade right at its foot
+    g.fillStyle = rgba([0, 0, 0], 0.16 * L.light);
+    g.beginPath(); g.ellipse(S.tx, foot, tw * 0.75, H * 0.008, 0, 0, TAU); g.fill();
     // roots: low wedges that flare out from the foot and sink into the grass
     const root = (x0, dir, len, hgt) => {
       const gx = g.createLinearGradient(0, foot - hgt, 0, foot);
@@ -596,10 +634,10 @@
     g.save(); trunkPath(); g.clip();
     // furrows in the bark: long wavy dark lines, each with a lit ridge on its sunny side
     g.lineCap = "round";
-    for (let k = 0; k < 9; k++) {
-      const fx = tl + tw * (0.06 + k * 0.115), y0 = -10 + H * 0.06 * noise1(k * 3.1, 21) ** 2, y1 = foot - H * (0.01 + 0.05 * Math.abs(noise1(k * 1.7, 22)));
-      const lit = clamp(1 - k / 8, 0, 1);
-      for (const [off, col, a, wd] of [[-tw * 0.03, barkLit, 0.5 * lit + 0.08, 0.026], [0, barkDk, 0.85, 0.045]]) {
+    for (let k = 0; k < 5; k++) {
+      const fx = tl + tw * (0.12 + k * 0.19), y0 = -10 + H * 0.06 * noise1(k * 3.1, 21) ** 2, y1 = foot - H * (0.01 + 0.05 * Math.abs(noise1(k * 1.7, 22)));
+      const lit = clamp(1 - k / 4, 0, 1);
+      for (const [off, col, a, wd] of [[-tw * 0.03, barkLit, 0.35 * lit + 0.05, 0.024], [0, barkDk, 0.6, 0.04]]) {
         g.strokeStyle = rgba(col, a); g.lineWidth = Math.max(1, tw * wd);
         g.beginPath();
         for (let y = y0; y <= y1; y += 6) {
@@ -610,8 +648,8 @@
       }
     }
     // short cracks between the furrows, so the bark reads as plates
-    g.strokeStyle = rgba(barkDk, 0.55); g.lineWidth = Math.max(1, tw * 0.018);
-    for (let k = 0; k < 70; k++) {
+    g.strokeStyle = rgba(barkDk, 0.4); g.lineWidth = Math.max(1, tw * 0.016);
+    for (let k = 0; k < 18; k++) {
       const cx = tl + tw * (0.05 + 1.0 * Math.abs(noise1(k * 2.37, 31))), cy = (foot + 10) * Math.abs(noise1(k * 1.91, 32)) - 10;
       g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + tw * 0.02, cy + H * 0.012); g.stroke();
     }
