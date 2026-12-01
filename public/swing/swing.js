@@ -250,7 +250,8 @@
     const fromTree = season !== "winter";
     let x = Math.random() * W, y = any ? Math.random() * H : -10;
     if (fromTree && !any) { const b = S.blobs[(Math.random() * S.blobs.length) | 0]; x = b.x; y = b.y + b.r * 0.5; }
-    return { x, y, v: (season === "winter" ? 18 : 12) + Math.random() * 16, ph: Math.random() * TAU, s: 0.6 + Math.random() * 0.8, g: "%&*"[(Math.random() * 3) | 0], c: (Math.random() * 4) | 0, rest: 0 };
+    // leaves and petals drop at a steady pace and flutter from side to side; snow drifts down a little slower
+    return { x, y, v: H * (season === "winter" ? 0.03 : 0.045) * (1 + Math.random() * 0.8), ph: Math.random() * TAU, s: 0.6 + Math.random() * 0.8, g: "%&*"[(Math.random() * 3) | 0], c: (Math.random() * 4) | 0, rest: 0 };
   }
 
   /* ── painting ─────────────────────────────────────────────────────── */
@@ -969,7 +970,8 @@
         if (f.rest <= 0) Object.assign(f, newFall(false));
       } else {
         f.y += f.v * dt * f.s;
-        f.x += (Math.sin(t * 0.0011 + f.ph) * 14 + noise1(t * 0.00012, 9) * 10 + gust.v * gust.dir * W * 0.12) * dt;
+        const flut = season === "winter" ? 14 : H * 0.05;
+        f.x += (Math.sin(t * 0.0022 + f.ph) * flut + noise1(t * 0.00012, 9) * 10 + gust.v * gust.dir * W * 0.12) * dt;
         // leaves settle on the grass or float on the water a while, then the tree lets go of another
         if (f.y > S.yB + (H - S.yB) * 0.1 && Math.random() < dt * 0.8) f.rest = 4 + Math.random() * 6;
         if (f.y > H + 10 || f.x < -20 || f.x > W + 20) Object.assign(f, newFall(false));
@@ -1069,8 +1071,11 @@
           if (o > 0) { const a = shA * o; R0 = mix(R0, shCol[0], a); G0 = mix(G0, shCol[1], a); B0 = mix(B0, shCol[2], a); }
         }
         if (fd && fd[i * 4 + 3] && (kind[i] === 1 || kind[i] === 2 || (birdBox && q * cw >= birdBox[0] && q * cw <= birdBox[2] && r * ch >= birdBox[1] && r * ch <= birdBox[3]))) { const a = fd[i * 4 + 3] / 255; R0 = mix(R0, fd[i * 4], a); G0 = mix(G0, fd[i * 4 + 1], a); B0 = mix(B0, fd[i * 4 + 2], a); }
+        // the lake only mirrors the tree, fronds and swing: falling leaves, flakes and sparkles are near us,
+        // not out by the far shore, so they are kept out of the picture the reflection is taken from
+        if (stA[i] > 0 && !stO[i]) { fin[i * 3] = R0; fin[i * 3 + 1] = G0; fin[i * 3 + 2] = B0; }
         if (stA[i] > 0) { const a = stA[i], c = stC[i]; R0 = mix(R0, c[0], a); G0 = mix(G0, c[1], a); B0 = mix(B0, c[2], a); }
-        fin[i * 3] = R0; fin[i * 3 + 1] = G0; fin[i * 3 + 2] = B0;
+        if (!(stA[i] > 0 && !stO[i])) { fin[i * 3] = R0; fin[i * 3 + 1] = G0; fin[i * 3 + 2] = B0; }
         // a little grain from dot to dot, like a printed picture
         const k = 1.08 + ((((q * 73856093) ^ (r * 19349663)) >>> 0) % 97) / 97 * 0.1 - 0.05;
         td[i * 4] = R0 * k; td[i * 4 + 1] = G0 * k; td[i * 4 + 2] = B0 * k; td[i * 4 + 3] = 255;
