@@ -257,11 +257,11 @@
     const fy = 0.22 + Math.random() * 0.3, y = mix(S.yH, S.yB, fy);
     const x = mix(W * 0.08, Math.max(W * 0.3, S.tx - S.tw * 1.6), Math.random());
     const dir = x < W * 0.4 ? 1 : x > W * 0.6 ? -1 : (Math.random() < 0.5 ? 1 : -1);
-    const sz = Math.min(W, H * 1.3) * (0.13 + Math.random() * 0.05) * (0.6 + fy);
+    const sz = (S.portrait ? Math.max(W, H * 0.55) : Math.min(W, H * 1.3)) * (0.19 + Math.random() * 0.05) * (0.6 + fy);
     whale = { kind: kind || (Math.random() < 0.5 ? "tail" : "breach"), x, y, dir, sz, t0: t, splashed: 0 };
     whale.dur = whale.kind === "tail" ? 5200 : 3400;
   }
-  window.__whale = (k) => spawnWhale(k, performance.now());
+  window.__whale = (k, big, fx, fy) => { spawnWhale(k, performance.now()); if (big) whale.sz *= big; if (fx !== undefined) { whale.x = W * fx; whale.y = mix(S.yH, S.yB, fy); whale.dir = fx < 0.5 ? 1 : -1; } };
   function splash(x, y, n, sp, up) {
     for (let k = 0; k < n; k++) {
       const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.9;
@@ -269,66 +269,129 @@
     }
     ripples.push({ x, y, r0: sp * 0.3, age: 0 });
   }
+  // A humpback drawn side on, in its own frame: x runs from the tail (-0.5) to the snout (+0.5),
+  // y runs down toward the belly, both in body lengths. Dark back lit along the top, a pale grooved
+  // throat, a knobbly head, an eye, a small fin on the hump and the long white flippers humpbacks have.
+  const BACK = [[0.5, 0.02], [0.47, -0.035], [0.4, -0.075], [0.3, -0.11], [0.18, -0.135], [0.06, -0.15], [-0.04, -0.15], [-0.07, -0.175], [-0.1, -0.185], [-0.12, -0.15], [-0.2, -0.12], [-0.3, -0.085], [-0.4, -0.05], [-0.47, -0.025], [-0.5, -0.012]];
+  const BELLY = [[-0.5, 0.012], [-0.46, 0.03], [-0.36, 0.065], [-0.22, 0.11], [-0.06, 0.145], [0.1, 0.155], [0.26, 0.14], [0.38, 0.11], [0.46, 0.07], [0.5, 0.02]];
+  function humpback(g, L, fin, a, tint) {
+    const col = (c) => rgba(tint ? mixc(shade(c), tint, 0.65) : shade(c), a);
+    g.beginPath(); BACK.forEach(([x, y], i) => (i ? g.lineTo(x * L, y * L) : g.moveTo(x * L, y * L))); BELLY.forEach(([x, y]) => g.lineTo(x * L, y * L)); g.closePath();
+    const gb = g.createLinearGradient(0, -0.16 * L, 0, 0.16 * L);
+    gb.addColorStop(0, col([70, 88, 112])); gb.addColorStop(0.3, col([44, 56, 76])); gb.addColorStop(0.75, col([34, 44, 60])); gb.addColorStop(1, col([60, 72, 90]));
+    g.fillStyle = gb; g.fill();
+    if (tint) return;
+    g.save(); g.clip();
+    // pale throat and belly, with long grooves running back from the jaw
+    g.fillStyle = col([206, 214, 220]);
+    g.beginPath(); g.moveTo(0.49 * L, 0.035 * L);
+    for (const [x, y] of [[0.4, 0.06], [0.26, 0.085], [0.1, 0.1], [-0.08, 0.11], [-0.2, 0.1]]) g.lineTo(x * L, y * L);
+    for (const [x, y] of [[-0.22, 0.13], [-0.06, 0.16], [0.1, 0.17], [0.26, 0.15], [0.38, 0.12], [0.46, 0.08]]) g.lineTo(x * L, y * L);
+    g.closePath(); g.fill();
+    g.strokeStyle = col([120, 132, 146]); g.lineWidth = Math.max(cw * 0.8, L * 0.006);
+    for (let k = 0; k < 4; k++) {
+      const o = 0.095 + k * 0.016;
+      g.beginPath(); g.moveTo(0.44 * L, (0.06 + k * 0.012) * L); g.quadraticCurveTo(0.2 * L, (o + 0.03) * L, -0.08 * L, (o + 0.02) * L); g.stroke();
+    }
+    // a lit line along the back
+    g.strokeStyle = col([150, 170, 196]); g.globalAlpha = 0.5; g.lineWidth = L * 0.018;
+    g.beginPath(); BACK.slice(1, 12).forEach(([x, y], i) => (i ? g.lineTo(x * L, (y + 0.012) * L) : g.moveTo(x * L, (y + 0.012) * L))); g.stroke();
+    g.globalAlpha = 1; g.restore();
+    // knobs on the head and the eye above the corner of the mouth
+    g.fillStyle = col([120, 136, 158]);
+    for (const [x, y] of [[0.44, -0.03], [0.4, -0.052], [0.36, -0.07], [0.42, 0.0], [0.33, -0.045]]) g.fillRect(x * L - L * 0.008, y * L - L * 0.008, L * 0.016, L * 0.016);
+    g.fillStyle = col([96, 110, 128]); g.beginPath(); g.arc(0.3 * L, 0.035 * L, L * 0.013, 0, TAU); g.fill();
+    g.fillStyle = col([14, 18, 26]); g.beginPath(); g.arc(0.3 * L, 0.035 * L, L * 0.008, 0, TAU); g.fill();
+    // the long flipper, white with a scalloped front edge, swinging a little
+    g.save(); g.translate(0.2 * L, 0.1 * L); g.rotate(0.55 + fin);
+    g.fillStyle = col([232, 236, 240]);
+    g.beginPath(); g.moveTo(0, -0.02 * L);
+    for (let k = 0; k <= 6; k++) g.lineTo(-k * 0.055 * L, (-0.02 - 0.012 * Math.sin(k * 1.6) + k * 0.004) * L);
+    g.quadraticCurveTo(-0.36 * L, 0.02 * L, -0.33 * L, 0.03 * L);
+    g.quadraticCurveTo(-0.15 * L, 0.035 * L, 0, 0.03 * L); g.closePath(); g.fill();
+    g.strokeStyle = col([150, 160, 172]); g.lineWidth = Math.max(cw * 0.8, L * 0.006);
+    g.beginPath(); g.moveTo(-0.02 * L, 0.028 * L); g.quadraticCurveTo(-0.17 * L, 0.03 * L, -0.32 * L, 0.025 * L); g.stroke();
+    g.restore();
+    // the flukes: seen a little from above, dark on top with a pale underside and a ragged trailing edge
+    flukeSide(g, -0.5 * L, 0, L, col);
+  }
+  function flukeSide(g, x0, y0, L, col) {
+    g.fillStyle = col([40, 50, 68]);
+    g.beginPath(); g.moveTo(x0 + 0.03 * L, y0 - 0.012 * L);
+    g.quadraticCurveTo(x0 - 0.04 * L, y0 - 0.05 * L, x0 - 0.13 * L, y0 - 0.1 * L);
+    for (let k = 0; k <= 4; k++) g.lineTo(x0 - (0.13 - k * 0.025) * L + (k % 2) * 0.006 * L, y0 - (0.1 - k * 0.022) * L);
+    g.lineTo(x0 - 0.02 * L, y0);
+    for (let k = 0; k <= 4; k++) g.lineTo(x0 - (0.03 + k * 0.025) * L + (k % 2) * 0.006 * L, y0 + (0.012 + k * 0.022) * L);
+    g.quadraticCurveTo(x0 - 0.04 * L, y0 + 0.05 * L, x0 + 0.03 * L, y0 + 0.012 * L);
+    g.closePath(); g.fill();
+    g.fillStyle = col([200, 208, 216]);
+    g.beginPath(); g.moveTo(x0 - 0.03 * L, y0 + 0.02 * L); g.lineTo(x0 - 0.1 * L, y0 + 0.09 * L); g.lineTo(x0 - 0.05 * L, y0 + 0.03 * L); g.closePath(); g.fill();
+  }
+  // The tail seen from behind as it lifts: wide swept lobes, dark above, a white pattern
+  // underneath like a humpback's, a notch in the middle and a ragged trailing edge.
+  function flukeBack(g, span, tilt, col) {
+    g.save(); g.rotate(tilt);
+    const lobe = (sx) => {
+      g.beginPath(); g.moveTo(0, 0);
+      g.bezierCurveTo(sx * span * 0.15, -span * 0.02, sx * span * 0.4, -span * 0.12, sx * span * 0.55, -span * 0.3);
+      for (let k = 1; k <= 7; k++) g.lineTo(sx * span * (0.55 - k * 0.075), -span * (0.3 - k * 0.025) + (k % 2) * span * 0.018);
+      g.lineTo(0, -span * 0.1); g.closePath();
+    };
+    for (const sx of [-1, 1]) {
+      lobe(sx); g.fillStyle = col([42, 52, 70]); g.fill();
+      g.save(); lobe(sx); g.clip();
+      g.fillStyle = col([214, 220, 226]);
+      g.beginPath(); g.ellipse(sx * span * 0.26, -span * 0.16, span * 0.16, span * 0.06, sx * -0.35, 0, TAU); g.fill();
+      g.fillStyle = col([42, 52, 70]);
+      g.beginPath(); g.ellipse(sx * span * 0.3, -span * 0.17, span * 0.05, span * 0.025, 0, 0, TAU); g.fill();
+      g.restore();
+    }
+    g.restore();
+  }
   function drawWhale(g, t) {
     const w = whale, p = (t - w.t0) / w.dur, sz = w.sz;
     if (p >= 1) { whale = null; return; }
-    const body = shade([52, 68, 90]), belly = shade([188, 198, 206]), wl = w.y;
-    g.save(); g.beginPath(); g.rect(0, -H, W, wl + H); g.clip();
-    const fluke = (cx, cy, ang, span) => {
-      // a whale's tail: two wide swept lobes either side of a notch
-      g.save(); g.translate(cx, cy); g.rotate(ang);
-      g.fillStyle = rgba(body);
-      g.beginPath(); g.moveTo(0, 0);
-      g.quadraticCurveTo(-span * 0.35, -span * 0.05, -span * 0.55, -span * 0.32); g.quadraticCurveTo(-span * 0.25, -span * 0.2, -span * 0.04, -span * 0.24);
-      g.lineTo(0, -span * 0.16); g.lineTo(span * 0.04, -span * 0.24);
-      g.quadraticCurveTo(span * 0.25, -span * 0.2, span * 0.55, -span * 0.32); g.quadraticCurveTo(span * 0.35, -span * 0.05, 0, 0);
-      g.fill();
-      g.fillStyle = rgba(belly, 0.55);
-      g.beginPath(); g.moveTo(0, -span * 0.04); g.quadraticCurveTo(-span * 0.3, -span * 0.1, -span * 0.48, -span * 0.29); g.quadraticCurveTo(-span * 0.22, -span * 0.16, 0, -span * 0.12); g.fill();
-      g.restore();
-    };
+    const wl = w.y, waterTint = mixc(shade(PAL[season].water), L.hor, 0.2);
+    const colF = (a) => (c) => rgba(shade(c), a);
     if (w.kind === "tail") {
       // the tail rises on its stalk, sways once or twice, then slaps down
-      const up = smooth(0, 0.28, p) * (1 - smooth(0.72, 0.84, p)), hT = sz * 0.42 * up;
-      const ang = Math.sin(p * Math.PI * 4) * 0.12 * up + (p > 0.72 ? (p - 0.72) * 3 * w.dir : 0);
-      g.fillStyle = rgba(body);
-      g.beginPath(); g.moveTo(w.x - sz * 0.05, wl + 2); g.quadraticCurveTo(w.x - sz * 0.02, wl - hT * 0.5, w.x + Math.sin(ang) * hT * 0.2 - sz * 0.025, wl - hT);
-      g.lineTo(w.x + Math.sin(ang) * hT * 0.2 + sz * 0.025, wl - hT); g.quadraticCurveTo(w.x + sz * 0.03, wl - hT * 0.5, w.x + sz * 0.06, wl + 2); g.fill();
-      if (up > 0.05) fluke(w.x + Math.sin(ang) * hT * 0.2, wl - hT + sz * 0.02, ang, sz * 0.5 * up);
-      // water running off the tail while it is up
-      if (up > 0.6 && Math.random() < 0.5) drops.push({ x: w.x + (Math.random() - 0.5) * sz * 0.4, y: wl - hT, vx: 0, vy: 0, age: 0, life: 0.6 });
-      if (p > 0.82 && !w.splashed) { w.splashed = 1; splash(w.x + w.dir * sz * 0.1, wl, 40, sz * 1.0, sz * 3.2); }
+      const up = smooth(0, 0.28, p) * (1 - smooth(0.72, 0.84, p)), hT = sz * 0.5 * up;
+      const tilt = Math.sin(p * Math.PI * 4) * 0.1 * up + (p > 0.72 ? (p - 0.72) * 2.5 * w.dir : 0);
+      const topX = w.x + Math.sin(tilt) * hT * 0.4;
+      g.save(); g.beginPath(); g.rect(0, -H, W, wl + H); g.clip();
+      // the tail stock, thick at the water and narrowing, shaded across
+      const gs = g.createLinearGradient(w.x - sz * 0.06, 0, w.x + sz * 0.06, 0);
+      gs.addColorStop(0, rgba(shade([70, 86, 110]))); gs.addColorStop(0.6, rgba(shade([40, 50, 68]))); gs.addColorStop(1, rgba(shade([30, 38, 52])));
+      g.fillStyle = gs;
+      g.beginPath(); g.moveTo(w.x - sz * 0.075, wl + 2); g.quadraticCurveTo(w.x - sz * 0.03, wl - hT * 0.55, topX - sz * 0.022, wl - hT);
+      g.lineTo(topX + sz * 0.022, wl - hT); g.quadraticCurveTo(w.x + sz * 0.035, wl - hT * 0.55, w.x + sz * 0.08, wl + 2); g.fill();
+      if (up > 0.05) { g.save(); g.translate(topX, wl - hT + sz * 0.02); flukeBack(g, sz * 0.62 * (0.6 + 0.4 * up), tilt, colF(1)); g.restore(); }
+      g.restore();
+      // water streaming off the trailing edge while it is up
+      if (up > 0.5) for (let k = 0; k < 2; k++) drops.push({ x: topX + (Math.random() - 0.5) * sz * 0.55, y: wl - hT - sz * 0.08, vx: 0, vy: 0, age: 0, life: 0.5 + Math.random() * 0.3 });
+      if (p > 0.82 && !w.splashed) { w.splashed = 1; splash(w.x + w.dir * sz * 0.1, wl, 60, sz * 1.1, sz * 3.4); }
     } else {
-      // a breach: up out of the water in an arc, rolling flat to land on its belly
-      const D = sz * 0.9, cx = w.x + w.dir * D * p, hgt = sz * 0.7 * Math.sin(Math.PI * p), cy = wl - hgt + sz * 0.12;
-      const slope = -sz * 0.7 * Math.PI * Math.cos(Math.PI * p);
-      let th = Math.atan2(slope, D) * w.dir;
-      th = mix(th, 0, smooth(0.5, 0.82, p));
-      const ux = Math.cos(th) * w.dir, uy = Math.sin(th);
-      const ax = ux, ay = uy * w.dir;  // along the body, tail to head
-      const nx = -ay * w.dir, ny = ax * w.dir;  // across it, toward the belly
-      const pt = (u, o) => [cx + ax * u * sz + nx * o, cy + ay * u * sz + ny * o];
-      // body outline from tail to head along the back, and back along the belly
-      // thickest a third of the way back from a round head, tapering to a slim tail
-      const prof = (u) => { const q = clamp(u + 0.5, 0, 1); return sz * 0.17 * Math.sqrt(q * Math.max(0, 1 - q ** 6)) + sz * 0.012; };
-      g.fillStyle = rgba(body); g.beginPath();
-      for (let k = 0; k <= 16; k++) { const u = -0.5 + k / 16, [x, y] = pt(u, -prof(u)); k ? g.lineTo(x, y) : g.moveTo(x, y); }
-      for (let k = 16; k >= 0; k--) { const u = -0.5 + k / 16, [x, y] = pt(u, prof(u) * 0.8); g.lineTo(x, y); }
-      g.fill();
-      // pale throat and belly with grooves, and a long flipper
-      g.fillStyle = rgba(belly, 0.85); g.beginPath();
-      for (let k = 4; k <= 16; k++) { const u = -0.5 + k / 16, [x, y] = pt(u, prof(u) * 0.15); k > 4 ? g.lineTo(x, y) : g.moveTo(x, y); }
-      for (let k = 16; k >= 4; k--) { const u = -0.5 + k / 16, [x, y] = pt(u, prof(u) * 0.8); g.lineTo(x, y); }
-      g.fill();
-      const [fx, fy] = pt(0.18, prof(0.18) * 0.5), [fx2, fy2] = pt(-0.05, prof(0.18) * 2.2 + sz * 0.04 * Math.sin(p * 9));
-      g.strokeStyle = rgba(mixc(body, belly, 0.4)); g.lineWidth = sz * 0.05; g.lineCap = "round";
-      g.beginPath(); g.moveTo(fx, fy); g.lineTo(fx2, fy2); g.stroke();
-      const [tx0, ty0] = pt(-0.5, 0);
-      fluke(tx0, ty0, Math.atan2(-ay, -ax) + Math.PI / 2, sz * 0.34);
-      if (p > 0.04 && w.splashed === 0) { w.splashed = 1; splash(w.x + w.dir * sz * 0.15, wl, 14, sz * 0.5, sz * 1.6); }
-      if (p > 0.86 && w.splashed === 1) { w.splashed = 2; splash(cx, wl, 46, sz * 1.3, sz * 3.2); }
+      // a breach: up out of the water in an arc, levelling out to land flat on its belly
+      const D = sz * 0.9, cx = w.x + w.dir * D * p, hgt = sz * 0.75 * Math.sin(Math.PI * p), cy = wl - hgt + sz * 0.1;
+      const vy = -sz * 0.75 * Math.PI * Math.cos(Math.PI * p);
+      let phi = Math.atan2(vy, w.dir * D);
+      const flat = w.dir > 0 ? 0 : Math.PI;
+      let dphi = flat - phi; if (dphi > Math.PI) dphi -= TAU; else if (dphi < -Math.PI) dphi += TAU;
+      phi += dphi * smooth(0.5, 0.82, p);
+      const fin = Math.sin(p * 7) * 0.25;
+      const place = () => { g.translate(cx, cy); g.rotate(phi); if (w.dir < 0) g.scale(1, -1); };
+      // the part still under water shows faintly through it
+      g.save(); g.beginPath(); g.rect(0, wl, W, H); g.clip(); place(); humpback(g, sz, fin, 0.35, waterTint); g.restore();
+      g.save(); g.beginPath(); g.rect(0, -H, W, wl + H); g.clip(); place(); humpback(g, sz, fin, 1, null); g.restore();
+      // water pouring off the body as it rises
+      if (p > 0.12 && p < 0.55 && Math.random() < 0.6) {
+        // from the tail end, streaming down behind it
+        const c = Math.cos(phi), s2 = Math.sin(phi), u = -0.5 + Math.random() * 0.25;
+        drops.push({ x: cx + c * u * sz, y: cy + s2 * u * sz, vx: (Math.random() - 0.5) * sz * 0.2, vy: 0, age: 0, life: 0.4 + Math.random() * 0.3 });
+      }
+      if (p > 0.04 && w.splashed === 0) { w.splashed = 1; splash(w.x + w.dir * sz * 0.15, wl, 30, sz * 0.6, sz * 2.0); }
+      if (p > 0.86 && w.splashed === 1) { w.splashed = 2; splash(cx, wl, 80, sz * 1.4, sz * 3.6); }
     }
-    g.restore();
   }
   function stepDrops(g, dt) {
     g.fillStyle = rgba(L.night ? [200, 214, 236] : [246, 250, 255], 0.95);
@@ -467,7 +530,8 @@
     g.lineTo(W, H + 2); g.closePath(); g.fill();
     // where the snowy bank meets the ice, a thin shadow line so the frozen lake keeps its edge
     if (winter) { g.strokeStyle = rgba(shade([70, 92, 124]), 0.5); g.lineWidth = ch * 1.2; g.beginPath(); for (let x = 0; x <= W + 8; x += 8) { const y = S.yB + H * 0.008 * noise1(x / (W * 0.05), 3) - ch * 0.4; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
-    for (const p of S.patches) {
+    // patches of leaf shade and sun on the grass; bare winter branches cast none
+    if (!winter) for (const p of S.patches) {
       g.fillStyle = rgba(p.d ? shade(P.grass2, 0.85) : shade(mixc(P.grass, [255, 250, 220], 0.2)), (p.d ? 0.55 : 0.35) * (winter ? 0.5 : 1));
       g.beginPath(); g.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, TAU); g.fill();
     }
