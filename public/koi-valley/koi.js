@@ -630,6 +630,19 @@ function applyTreeSeason() {
 }
 applyTreeSeason();
 
+// A rope swing on the big maple at the front of the pond, hanging from a low branch that reaches toward the water.
+// Its tree is picked by place, not made new, so the rest of the wood keeps its shape.
+const SWING = (() => {
+  const t = trees.reduce((a, b) => (Math.hypot(b.i - 11.34, b.j - 15.38) < Math.hypot(a.i - 11.34, a.j - 15.38) ? b : a));
+  const k = t.s * 2.78, d0 = [LAKE.cx - t.i, LAKE.cy - t.j], dl = Math.hypot(...d0), dir = [d0[0] / dl, d0[1] / dl];
+  const L = 0.62, zb = t.h + 0.27 * k, ax = t.i + dir[0] * L, ay = t.j + dir[1] * L, az = zb + 0.05;
+  const seatZ = Math.max(hf(ax, ay), WATER_H) + 0.24;
+  const sw = { t, dir, n: [-dir[1], dir[0]], L, zb, x: ax, y: ay, z: az, rope: az - seatZ, ang: 0, push: 0 };
+  t.swing = sw;
+  // the birch that stood where the swing hangs steps aside, so nothing stands in front of it
+  for (const o of trees) if (o !== t && Math.hypot(o.i - ax, o.j - ay) < 0.9) o.gone = true;
+  return sw;
+})();
 // the stream as a smooth ribbon laid into the carved channel
 const RIBBON = (() => {
   const out = [];
@@ -883,7 +896,7 @@ function drawTree(t) {
     for (; q < pts.length; q++) leaf(pts[q]);
   };
   const crown = (z, col, w) => blobs(() => trunk(z, col, w));
-  if (t.kind === "maple") crown(0.36, C.bark, 0.07);
+  if (t.kind === "maple") blobs(() => { const top = trunk(0.36, C.bark, 0.07); if (t.swing) drawSwingBranch(t.swing); return top; });
   else if (t.kind === "ginkgo") crown(0.42, C.bark, 0.055);
   else if (t.kind === "birch") {
     blobs(() => {
@@ -1134,6 +1147,54 @@ function drawMiniPond(t) {
   }
 }
 // The Pond works out the same season and the live hour on its own, so the URL only carries a hand-picked season or a scrubbed hour.
+// The swing's branch: two tapered four-sided pieces out of the trunk, rising a little toward the tip.
+function drawSwingBranch(sw) {
+  const { t, dir, L, zb } = sw, pts = [[t.i, t.j, zb - 0.06], [t.i + dir[0] * L * 0.55, t.j + dir[1] * L * 0.55, zb + 0.03], [t.i + dir[0] * (L + 0.1), t.j + dir[1] * (L + 0.1), zb + 0.06]];
+  const rad = [0.055, 0.04, 0.028];
+  for (let q = 0; q < 2; q++) {
+    const A = pts[q], B = pts[q + 1], ra = rad[q], rb = rad[q + 1];
+    const ring = (c, r) => [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([a, b]) => [c[0] + sw.n[0] * a * r, c[1] + sw.n[1] * a * r, c[2] + b * r / ZU]);
+    const RA = ring(A, ra), RB = ring(B, rb), tris = [];
+    for (let m = 0; m < 4; m++) { const m1 = (m + 1) % 4; tris.push([RA[m], RA[m1], RB[m1]], [RA[m], RB[m1], RB[m]]); }
+    tris.push([RB[0], RB[1], RB[2]], [RB[0], RB[2], RB[3]]);
+    solid(tris, [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2], C.bark, 1);
+  }
+  // in winter a line of snow rests along the top of the branch
+  if (SEASON === "winter") {
+    ctx.strokeStyle = rgb(lit([240, 243, 248])); ctx.lineCap = "round"; ctx.lineWidth = Math.max(1, TW * cam.zoom * 0.03);
+    const a = P(pts[0][0], pts[0][1], pts[0][2] + 0.06 / ZU), b = P(pts[1][0], pts[1][1], pts[1][2] + 0.045 / ZU), c = P(pts[2][0], pts[2][1], pts[2][2] + 0.03 / ZU);
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.stroke();
+  }
+}
+// It sways a little on its own, as if the breeze moves it; a tap gives it a push before the page opens.
+function stepSwing(t, dt) {
+  const sw = SWING;
+  sw.push = Math.max(0, sw.push - dt * 0.12);
+  const amp = reduceMotion ? 0 : 0.07 + 0.025 * Math.sin(t * 0.00013) + sw.push;
+  sw.ang = amp * Math.sin(t * 0.0019);
+}
+function drawSwing() {
+  const sw = SWING, { dir, n, rope, x, y, z } = sw, s = Math.sin(sw.ang), c = Math.cos(sw.ang);
+  const sx = x + n[0] * s * rope * ZU, sy = y + n[1] * s * rope * ZU, sz = z - c * rope;
+  // two ropes from the branch to the ends of the seat
+  ctx.strokeStyle = rgb(lit([206, 182, 132], 0.9)); ctx.lineCap = "round"; ctx.lineWidth = Math.max(1, TW * cam.zoom * 0.016);
+  for (const u of [-0.15, 0.15]) {
+    const A = P(x + dir[0] * u, y + dir[1] * u, z - 0.02), B = P(sx + dir[0] * u, sy + dir[1] * u, sz + 0.03);
+    ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
+  }
+  // the seat: a small plank
+  rbox(sx, sy, dir[0], dir[1], sz, -0.19, 0.19, -0.075, 0.075, -0.012, 0.03, [150, 104, 64]);
+  if (SEASON === "winter") rbox(sx, sy, dir[0], dir[1], sz, -0.17, 0.17, -0.06, 0.06, 0.03, 0.045, [240, 243, 248]);
+  const p = P(sx, sy, sz); sw.sx = p[0]; sw.sy = p[1];
+}
+function swingAt(x, y) { return SWING.sx !== undefined && Math.hypot(SWING.sx - x, SWING.sy - y) < TW * cam.zoom * 0.45 && !occluded(SWING.x, SWING.y, SWING.z - SWING.rope); }
+// The Swing is its own page too, with the same season and hour.
+function goSwing() {
+  const q = [];
+  if (SEASON !== seasonFromDate()) q.push("season=" + SEASON);
+  if (!live) q.push("hour=" + hourNow.toFixed(2));
+  location.href = "/swing" + (q.length ? "?" + q.join("&") : "");
+}
 function goPond() {
   const q = [];
   if (SEASON !== seasonFromDate()) q.push("season=" + SEASON);
@@ -1266,7 +1327,7 @@ function drawSleeper(a, u, o) {
   a.sx = x; a.sy = y - u * 0.3;
 }
 // foxes
-function foxOk(x, y) { const h = hf(x, y); return insideIsland(x, y, 0.9) && lakeD(x, y) > 1.3 && h > WATER_H + 0.35 && h < 4.3 && riverInfo(x, y)[0] > 0.3 && runwayD(x, y) > 0.3 && !MARKS.some(m => Math.hypot(m.i + 0.5 - x, m.j + 0.5 - y) < 1.05) && Math.hypot(x - CAVE.x, y - CAVE.y) > 1.1 && zenD(x, y) > 0.35; }
+function foxOk(x, y) { const h = hf(x, y); return insideIsland(x, y, 0.9) && lakeD(x, y) > 1.3 && h > WATER_H + 0.35 && h < 4.3 && riverInfo(x, y)[0] > 0.3 && runwayD(x, y) > 0.3 && !MARKS.some(m => Math.hypot(m.i + 0.5 - x, m.j + 0.5 - y) < 1.05) && Math.hypot(x - CAVE.x, y - CAVE.y) > 1.1 && zenD(x, y) > 0.35 && Math.hypot(x - (SWING.t.i + SWING.x) / 2, y - (SWING.t.j + SWING.y) / 2) > 1.15; }
 function foxPath(x0, y0, x1, y1) { for (let q = 1; q <= 10; q++) if (!foxOk(lerp(x0, x1, q / 10), lerp(y0, y1, q / 10))) return false; return true; }
 function foxTarget(f, far, away) {
   for (let n = 0; n < 40; n++) {
@@ -1771,7 +1832,7 @@ function drawWater(t) {
 
 // ---------- leaves & fireflies (world space, so they turn with the island) ----------
 const leaves = [];
-const maples = trees.filter(t => t.blobs.length);
+const maples = trees.filter(t => t.blobs.length && !t.gone);
 let windX = 0;
 function spawnLeaf(t) {
   t = t || maples[(Math.random() * maples.length) | 0]; if (!t) return;
@@ -1863,7 +1924,7 @@ function renderScene(t) {
   drawLakeSurface();
   drawWater(t);
   const bias = 0.35;
-  for (const tr of trees) items.push([depthKey(tr.i, tr.j, tr.h) + bias, () => drawTreeCached(tr)]);
+  for (const tr of trees) if (!tr.gone) items.push([depthKey(tr.i, tr.j, tr.h) + bias, () => drawTreeCached(tr)]);
   for (const m of MARKS) items.push([depthKey(m.i + 0.5, m.j + 0.5, m.h) + bias + 0.1, () => drawMark(m)]);
   for (const f of koi) items.push([depthKey(f.x, f.y, WATER_H) + 0.05, () => { if (SEASON === "winter") ctx.globalAlpha = 0.45; drawKoi(f); ctx.globalAlpha = 1; }]);
   for (let k = 0; k < RIBBON.length - 1; k++) { const a = RIBBON[k], b = RIBBON[k + 1]; items.push([depthKey((a.x + b.x) / 2, (a.y + b.y) / 2, (a.h + b.h) / 2) + 0.3, () => drawRibbonSeg(k, t)]); }
@@ -1876,6 +1937,7 @@ function renderScene(t) {
   items.push([Math.max(depthKey(TOWER[0], TOWER[1], RUNWAY.h) + bias, rk + 0.01), drawTower]); // stands beside the runway, so never under it
   items.push([frontKey([[-0.6, -0.55], [0.8, -0.55], [0.8, 0.55], [-0.6, 0.55]].map(([u, v]) => CW([u, v, 0])), CAVE.h) + 0.05, () => drawMe(t)]);
   items.push([frontKey(MINI_RIM, MINI.h) + 0.05, () => drawMiniPond(t)]);
+  items.push([depthKey(SWING.x, SWING.y, SWING.z - SWING.rope) + 0.35, drawSwing]);
   for (const s2 of STONES) items.push([depthKey(s2.x, s2.y, s2.h) + 0.25, () => drawStone(s2)]);
   items.push([depthKey(DOCK.x + DOCK.ax * 0.4, DOCK.y + DOCK.ay * 0.4, WATER_H) + 0.35, drawDockParts]);
   const zk = frontKey([[ZEN.x0 - 0.1, ZEN.y0 - 0.1], [ZEN.x1 + 0.1, ZEN.y0 - 0.1], [ZEN.x1 + 0.1, ZEN.y1 + 0.1], [ZEN.x0 - 0.1, ZEN.y1 + 0.1]], ZEN.h) + 0.05;
@@ -1896,11 +1958,11 @@ function renderScene(t) {
 
 // ---------- tags (HTML buttons over the scene) ----------
 const tagsEl = document.getElementById("tags");
-const TAGS = [...MARKS.map(m => ({ key: m.key, label: m.label, m })), { key: "projects", label: "Projects", pond: true }, { key: "pond", label: "The Pond", mini: true }, { key: "forest", label: "The Forest", grove: true }];
+const TAGS = [...MARKS.map(m => ({ key: m.key, label: m.label, m })), { key: "projects", label: "Projects", pond: true }, { key: "pond", label: "The Pond", mini: true }, { key: "forest", label: "The Forest", grove: true }, { key: "swing", label: "The Swing", swing: true }];
 for (const t of TAGS) {
   const b = document.createElement("button"); b.className = "tag-btn"; b.textContent = t.label; b.type = "button";
   // The Pond is its own page with its own root layout, so a full page load
-  b.addEventListener("click", e => { e.stopPropagation(); if (t.mini) goPond(); else if (t.grove) goForest(); else openPlace(t.key); });
+  b.addEventListener("click", e => { e.stopPropagation(); if (t.mini) goPond(); else if (t.grove) goForest(); else if (t.swing) goSwing(); else openPlace(t.key); });
   t.el = b; tagsEl.appendChild(b);
 }
 function occluded(x, y, h) {
@@ -1925,6 +1987,10 @@ function placeTags() {
       // above the thick grove in the wood on the right
       [x, y] = P(GROVE.x, GROVE.y, GROVE.h + 3.3);
       hidden = occluded(GROVE.x, GROVE.y, GROVE.h + 1);
+    } else if (t.swing) {
+      // just above the branch the swing hangs from, so it points straight at the swing
+      [x, y] = P(SWING.x, SWING.y, SWING.t.h + SWING.t.s * 2.78 * 0.62);
+      hidden = occluded(SWING.x, SWING.y, SWING.z);
     } else if (t.m.topW) {
       [x, y] = P(...t.m.topW);
       hidden = occluded(t.m.i + 0.5, t.m.j + 0.5, t.m.h + 1.1);
@@ -2045,6 +2111,7 @@ function tap(x, y) {
   if (caveAt(x, y)) return visitCave();
   if (miniAt(x, y)) return goPond();
   if (groveAt(x, y)) return goForest();
+  if (swingAt(x, y)) { SWING.push = 0.12; return goSwing(); }
   for (const fx of foxes) if (fx.sx && Math.hypot(fx.sx - x, fx.sy - y) < TW * 0.6) { fx.hop = 1; fx.scared = 1.6; foxTarget(fx, true); return; }
   const f = koiAt(x, y); if (f) return openProject(f.p.id);
   const m = markAt(x, y); if (m) return openPlace(m.key);
@@ -2537,7 +2604,7 @@ function frame(now) {
   treeCacheKey();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   drawSky(now);
-  stepKoi(reduceMotion ? dt * 0.4 : dt); stepLeaves(dt); stepFoxes(dt); stepPlane(dt); stepSeasonal(dt);
+  stepKoi(reduceMotion ? dt * 0.4 : dt); stepLeaves(dt); stepFoxes(dt); stepSwing(now, dt); stepPlane(dt); stepSeasonal(dt);
   drawFireworks();
   renderScene(now);
   if (SEASON === "summer") drawBirds(now);

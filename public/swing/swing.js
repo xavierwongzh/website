@@ -1,0 +1,1252 @@
+/* The Swing: a rope swing under a big tree by a lake, painted small and then shown as a screen of coloured dots, one per cell. */
+(function () {
+  "use strict";
+
+  const TAU = Math.PI * 2;
+  const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+  const mix = (a, b, t) => a + (b - a) * t;
+  const mixc = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+  const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+  const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a === undefined ? 1 : a})`;
+  function rng(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = (s + 0x6d2b79f5) | 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function noise1(x, seed) {
+    const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
+    const h = (n) => { const v = Math.sin((n + seed * 131.7) * 127.1) * 43758.5453; return v - Math.floor(v); };
+    return mix(h(i), h(i + 1), u) * 2 - 1;
+  }
+
+  const params = new URLSearchParams(location.search);
+  const canvas = document.getElementById("swing");
+  const ctx = canvas.getContext("2d");
+  const FONT = '"IBM Plex Mono", "DejaVu Sans Mono", ui-monospace, Menlo, monospace';
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  // Screen size, cell size and the small canvas the scene is painted into, one pixel per character cell.
+  let W = 0, H = 0, DPR = 1, cw = 8, ch = 12, cols = 0, rows = 0, LU = 8; // LU: size of a leaf, a strand, a rope, apart from the dot size
+  const paint = document.createElement("canvas"), pc = paint.getContext("2d", { willReadFrequently: true });
+  const tile = document.createElement("canvas"), tc = tile.getContext("2d");
+  const fx = document.createElement("canvas"), fxc = fx.getContext("2d", { willReadFrequently: true });
+  let fxOn = false, fin = new Float32Array(0);
+  let tileImg = null;
+  // Per-cell overrides drawn on top of the painted scene: ropes, the seat, sparkles, snow, leaves.
+  let stG = [], stC = [], stA = null;
+
+  /* ── light through the day ────────────────────────────────────────── */
+
+  // [hour, sky top, sky at the horizon, light]
+  const KEYS = [
+    [0, [8, 12, 30], [22, 32, 60], 0.36],
+    [5, [12, 16, 38], [36, 42, 72], 0.4],
+    [6.2, [58, 66, 118], [236, 150, 120], 0.68],
+    [7.6, [104, 156, 214], [232, 208, 180], 0.9],
+    [12, [84, 150, 218], [196, 222, 238], 1],
+    [17, [96, 146, 208], [236, 206, 160], 0.95],
+    [18.6, [78, 76, 136], [250, 140, 92], 0.74],
+    [19.6, [36, 38, 78], [116, 78, 100], 0.5],
+    [20.6, [10, 14, 34], [28, 38, 66], 0.36],
+    [24, [8, 12, 30], [22, 32, 60], 0.36],
+  ];
+  function lightAt(h) {
+    let i = 0;
+    while (i < KEYS.length - 2 && KEYS[i + 1][0] <= h) i++;
+    const a = KEYS[i], b = KEYS[i + 1], t = smooth(0, 1, (h - a[0]) / (b[0] - a[0]));
+    const light = mix(a[3], b[3], t);
+    return { top: mixc(a[1], b[1], t), hor: mixc(a[2], b[2], t), light, night: light < 0.55 };
+  }
+  const nowHour = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; };
+  const hourParam = parseFloat(params.get("hour"));
+  let live = !(hourParam >= 0 && hourParam < 24);
+  let hour = live ? nowHour() : hourParam;
+  let L = lightAt(hour);
+  // Colour a thing in the scene for the current light: darker and bluer at night, warmer at dawn and dusk.
+  const shade = (c, k) => { const l = L.light * (k === undefined ? 1 : k); return mixc([c[0] * l, c[1] * l, c[2] * l], mixc(L.hor, [20, 30, 60], L.night ? 0.6 : 0), 0.12); };
+
+  /* ── seasons ──────────────────────────────────────────────────────── */
+
+  const SEASONS = ["spring", "summer", "autumn", "winter"];
+  // Seasons follow the visitor's date the same way Koi Valley does (southern-hemisphere time zones are flipped).
+  function seasonFromDate(d) {
+    let m = d.getMonth();
+    try { if (/^(Australia|Pacific\/Auckland|America\/(Argentina|Santiago|Sao_Paulo|Montevideo)|Africa\/Johannesburg)/.test(Intl.DateTimeFormat().resolvedOptions().timeZone)) m = (m + 6) % 12; } catch (e) {}
+    return ["winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "autumn", "autumn", "autumn", "winter"][m];
+  }
+  let season = SEASONS.includes(params.get("season")) ? params.get("season") : seasonFromDate(new Date());
+  const PAL = {
+    spring: { leaf: [[240, 164, 194], [252, 200, 218], [216, 118, 160], [255, 226, 236]], strand: [214, 120, 160], grass: [104, 158, 66], grass2: [78, 126, 52], water: [44, 118, 128], hill: [92, 128, 104] },
+    summer: { leaf: [[58, 112, 40], [92, 146, 50], [40, 86, 34], [150, 186, 64]], strand: [156, 190, 70], grass: [108, 150, 48], grass2: [62, 104, 36], water: [38, 122, 132], hill: [76, 112, 86] },
+    autumn: { leaf: [[206, 92, 30], [236, 146, 48], [150, 54, 24], [246, 184, 70]], strand: [232, 140, 50], grass: [176, 156, 70], grass2: [120, 112, 52], water: [40, 112, 142], hill: [120, 112, 98] },
+    winter: { leaf: [], strand: [150, 126, 88], grass: [222, 228, 238], grass2: [176, 190, 214], water: [66, 80, 108], hill: [150, 160, 182] },
+  };
+
+  /* ── the scene, laid out for the screen ───────────────────────────── */
+
+  let S = null; // layout, rebuilt on resize
+  function layout() {
+    litterKey = ""; shadowKey = "";
+    const portrait = H > W;
+    const R = rng(7);
+    const yH = H * (portrait ? 0.46 : 0.5);   // far shore
+    const yB = H * (portrait ? 0.73 : 0.76);  // near bank
+    const tw = portrait ? Math.min(W * 0.16, H * 0.11) : Math.min(W * 0.11, H * 0.16);  // trunk width
+    const tx = portrait ? W - tw * 0.35 : W * 0.85;
+    const sx = portrait ? W * 0.52 : W * 0.5; // the swing hangs here
+    const seatW = Math.min(W * 0.26, H * 0.16);
+    // the big branch: from the trunk, arching up and over to the left edge
+    const B0 = [tx - tw * 0.2, H * 0.25], B1 = [W * 0.45, H * 0.03], B2 = [-W * 0.08, H * 0.3];
+    const bez = (t) => [(1 - t) * (1 - t) * B0[0] + 2 * (1 - t) * t * B1[0] + t * t * B2[0], (1 - t) * (1 - t) * B0[1] + 2 * (1 - t) * t * B1[1] + t * t * B2[1]];
+    const branchY = (x) => { let lo = 0, hi = 1; for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; bez(m)[0] > x ? (lo = m) : (hi = m); } return bez((lo + hi) / 2)[1]; };
+    const p1 = [sx - seatW / 2, branchY(sx - seatW / 2)], p2 = [sx + seatW / 2, branchY(sx + seatW / 2)];
+    const seatY = yB - H * 0.035;
+    // the canopy: clumps of leaves along the top, and strands hanging down either side of the swing
+    // Clumps of leaves along the branch and across the top, each a cloud of small leaves lit from above.
+    // Gaps are left between them so the sky shows through.
+    const blobs = [], leaves = [], M = Math.min(W, H);
+    const clump = (x, y, r) => {
+      const b = { x, y, r, c: (R() * 4) | 0 };
+      blobs.push(b);
+      const n = Math.min(260, Math.round((r * r * 3.1) / (LU * LU) * 1.1));
+      for (let k = 0; k < n; k++) {
+        const a = R() * TAU, d = Math.sqrt(R()), lx = x + Math.cos(a) * d * r, ly = y + Math.sin(a) * d * r * 0.8;
+        // brighter on the top and the sunny left of each clump, darker underneath and inside
+        const top = (y - ly) / r, side = (x - lx) / r;
+        const sh = clamp(0.78 + top * 0.32 + side * 0.08 + (d - 0.5) * 0.12 + (R() - 0.5) * 0.3, 0.38, 1.25);
+        leaves.push({ x: lx, y: ly, s: (0.8 + R() * 0.9), c: R() < 0.7 ? b.c : (R() * 4) | 0, sh, sway: clamp(1 - Math.abs(lx - tx) / W, 0, 1) });
+      }
+    };
+    for (let k = 0; k < 18; k++) {
+      const t = (k + R() * 0.6) / 18, [bx, by] = bez(t);
+      const r = M * (0.07 + R() * 0.06);
+      clump(bx + (R() - 0.5) * r * 0.8, by - r * (R() * 0.7 - 0.15), r);
+    }
+    for (let k = 0; k < 7; k++) clump(tx + (R() - 0.4) * tw * 2.6, H * (0.03 + R() * 0.14), M * (0.07 + R() * 0.05));
+    // a heavier hang of leaves on the left, framing the water like the gap in a photograph
+    for (let k = 0; k < 6; k++) clump(W * (0.02 + R() * 0.2), H * (0.24 + R() * 0.14), M * (0.06 + R() * 0.05));
+    for (let k = 0; k < 12; k++) clump((k + R()) / 12 * W * 1.1 - W * 0.05, -H * 0.03 + R() * H * 0.05, M * (0.07 + R() * 0.06));
+    leaves.sort((p, q) => p.sh - q.sh);
+    // Hanging fronds, each a few dots wide and shaded across, in loose curtains of two to four
+    // so they read with depth like long leaves, not single lines.
+    const strands = [];
+    const nC = Math.round(W / (portrait ? 26 : 52));
+    for (let k = 0; k < nC; k++) {
+      const cx = R() < 0.6 ? R() * W * 0.38 : R() * W * 1.05 - W * 0.03;
+      const m = 2 + ((R() * 3) | 0), lenC = H * (0.08 + R() * (portrait ? 0.28 : 0.24));
+      for (let j = 0; j < m; j++) {
+        const x = cx + (j - (m - 1) / 2) * W * 0.02 * (0.9 + R() * 0.5) + (R() - 0.5) * LU;
+        // leave the window around the swing open, like the gap in the leaves in a photo of a swing
+        if (Math.abs(x - sx) < seatW * 0.95) continue;
+        const near = Math.abs(x - sx) < seatW * 1.6;
+        const y0 = Math.max(0, branchY(clamp(x, -W * 0.05, B0[0])) - H * 0.03 + R() * H * 0.04);
+        const len = near ? H * (0.05 + R() * 0.09) : lenC * (0.55 + R() * 0.6);
+        strands.push({ x, y0, len, ph: R() * TAU, k: 0.8 + R() * 0.4, c: (R() * 4) | 0, w: 0.9 + R() * 0.8, seed: (R() * 1e6) | 0 });
+      }
+    }
+    strands.sort((a, b) => b.len - a.len);
+    // bare twigs for winter, reaching up from the branch
+    const twigs = [];
+    const twig = (x, y, a, len, depth) => {
+      const ex = x + Math.cos(a) * len, ey = y + Math.sin(a) * len;
+      twigs.push([x, y, (x + ex) / 2 + Math.sin(a) * len * 0.08, (y + ey) / 2, ex, ey, 0, depth]);
+      if (depth < 2) for (const da of [-0.45, 0.4]) if (R() < 0.8) twig(mix(x, ex, 0.5 + R() * 0.3), mix(y, ey, 0.5 + R() * 0.3), a + da + (R() - 0.5) * 0.3, len * (0.5 + R() * 0.2), depth + 1);
+    };
+    for (let k = 0; k < 14; k++) {
+      const [bx, by] = bez(0.04 + (k + R()) / 14 * 0.92);
+      twig(bx, by, -Math.PI / 2 + (R() - 0.5) * 1.5, H * (0.08 + R() * 0.08), 0);
+    }
+    // patches of shade and light on the grass
+    const patches = [];
+    for (let k = 0; k < 18; k++) patches.push({ x: R() * W, y: yB + (H - yB) * (0.15 + R() * 0.9), rx: W * (0.08 + R() * 0.16), ry: H * (0.02 + R() * 0.04), d: R() < 0.6 });
+    // cracks in the winter ice: long thin lines running mostly across, flattened by distance
+    const crackLine = (x, y, a, len, rr) => {
+      const pts = [[x, y]];
+      for (let k = 0; k < 10; k++) { a += (rr() - 0.5) * 0.9; x += Math.cos(a) * len / 10; y += Math.sin(a) * len / 10 * 0.3; pts.push([x, clamp(y, yH + 2, yB - 2)]); }
+      return pts;
+    };
+    const ice = [];
+    for (let k = 0; k < 9; k++) {
+      const x = R() * W, y = mix(yH, yB, 0.15 + R() * 0.8), a = (R() < 0.5 ? 0 : Math.PI) + (R() - 0.5) * 0.8, len = W * (0.12 + R() * 0.2);
+      ice.push(crackLine(x, y, a, len, R));
+      if (R() < 0.6) ice.push(crackLine(x + Math.cos(a) * len * 0.4, y, a + (R() < 0.5 ? 0.9 : -0.9), len * 0.45, R));
+    }
+    const drifts = [];
+    for (let k = 0; k < 10; k++) drifts.push({ x: R() * W, y: mix(yH, yB, 0.1 + R() * 0.9), rx: W * (0.05 + R() * 0.12), ry: (yB - yH) * (0.02 + R() * 0.03) });
+    // autumn: maple leaves lying on the grass, thickest under the tree and along the bank
+    const litter = [];
+    const nL = Math.round(W * (H - yB) / (LU * LU * 9));
+    for (let k = 0; k < nL; k++) {
+      const under = R() < 0.45;
+      const x = under ? tx + (R() + R() - 1) * tw * 3.2 : R() * W;
+      const v = under ? Math.pow(R(), 1.6) * 0.5 : R();
+      const y = yB + H * 0.012 + v * (H - yB);
+      // nearer leaves look bigger
+      const sz = LU * (0.9 + R() * 0.7) * (0.8 + v * 0.9);
+      litter.push({ x, y, sz, a: R() * TAU, c: (R() * 4) | 0, sh: 0.75 + R() * 0.45 });
+    }
+    litter.sort((a, b) => a.y - b.y);
+    // winter: footprints in the snow, from under the swing, wandering off toward us and out of the picture
+    const steps = [];
+    {
+      let x = sx + seatW * 0.15, y = yB + H * 0.045, a = Math.PI * 0.62, k = 0;
+      while (y < H + H * 0.05 && k < 60) {
+        const v = (y - yB) / (H - yB), stride = H * (0.02 + v * 0.04), side = k % 2 ? 1 : -1;
+        const nx = -Math.sin(a), ny = Math.cos(a) * 0.35;
+        steps.push({ x: x + nx * side * stride * 0.28 / 0.35 * 0.35, y: y + ny * side * stride * 0.1, rx: LU * (0.7 + v * 1.6), ry: LU * (0.4 + v * 0.8), rot: a - Math.PI / 2 });
+        x += Math.cos(a) * stride * 0.9; y += Math.sin(a) * stride * 0.55;
+        a += (R() - 0.5) * 0.12 + 0.012; k++;
+      }
+    }
+    const stars = [];
+    for (let k = 0; k < 90; k++) stars.push({ x: R() * W, y: R() * yH * 0.95, ph: R() * TAU, b: R() });
+    S = { litter, steps, ice, drifts, crackLine, portrait, yH, yB, tw, tx, sx, seatW, B0, B1, B2, bez, branchY, p1, p2, seatY, blobs, leaves, strands, twigs, patches, stars };
+    swing.len = seatY - (p1[1] + p2[1]) / 2;
+  }
+
+  /* ── the swing: a pendulum the breeze keeps moving a little ──────────── */
+
+  const swing = { a: 0.03, w: 0, len: 100, grab: null, loops: 0 };
+  const W0 = TAU / 3.6;
+  function stepSwing(t, dt) {
+    if (swing.grab) return;
+    // A gentle push in time with the swing keeps it moving a few degrees, more when the breeze picks up.
+    const breeze = reduced.matches ? 0 : 0.012 * (1 + 0.5 * noise1(t * 0.00008, 4));
+    const acc = -W0 * W0 * Math.sin(swing.a) - 0.16 * swing.w + breeze * W0 * Math.cos(W0 * t * 0.001) + gust.v * gust.dir * 0.4;
+    swing.w = clamp(swing.w + acc * dt, -7, 7);
+    swing.a += swing.w * dt;
+    // pushed hard enough, it goes right over the branch and comes round again; keep the angle in one turn
+    if (swing.a > Math.PI) { swing.a -= TAU; swing.loops++; } else if (swing.a < -Math.PI) { swing.a += TAU; swing.loops++; }
+  }
+  function seatEnds() {
+    // the seat stays level however the branch slopes: it swings about the point between the two knots
+    const s = Math.sin(swing.a), c = Math.cos(swing.a), { p1, p2 } = S;
+    const mx = (p1[0] + p2[0]) / 2 + s * swing.len, my = (p1[1] + p2[1]) / 2 + c * swing.len, hw = (p2[0] - p1[0]) / 2;
+    return [[mx - hw, my], [mx + hw, my]];
+  }
+
+  /* ── living things on top of the scene ─────────────────────────────── */
+
+  const sparkles = [];  // glints on the water
+  const fall = [];      // leaves, flakes or seed fluff
+  const flies = [];     // fireflies on summer nights
+  const ripples = [];
+  function placeFall() {
+    fall.length = 0;
+    const n = season === "summer" ? 4 : season === "winter" ? (W < 700 ? 50 : 80) : season === "autumn" ? (W < 700 ? 24 : 36) : (W < 700 ? 14 : 22);
+    for (let k = 0; k < n; k++) fall.push(newFall(true));
+    flies.length = 0;
+    if (season === "summer") for (let k = 0; k < (W < 700 ? 10 : 18); k++) flies.push({ x: Math.random() * W, y: H * (0.4 + Math.random() * 0.5), ph: Math.random() * TAU, s: Math.random() * 50 });
+  }
+  function newFall(any) {
+    const fromTree = season !== "winter";
+    let x = Math.random() * W, y = any ? Math.random() * H : -10;
+    if (fromTree && !any) { const b = S.blobs[(Math.random() * S.blobs.length) | 0]; x = b.x; y = b.y + b.r * 0.5; }
+    return { x, y, v: (season === "winter" ? 18 : 12) + Math.random() * 16, ph: Math.random() * TAU, s: 0.6 + Math.random() * 0.8, g: "%&*"[(Math.random() * 3) | 0], c: (Math.random() * 4) | 0, rest: 0 };
+  }
+
+  /* ── painting ─────────────────────────────────────────────────────── */
+
+  // Now and then in spring and summer a whale shows itself out on the lake: its tail comes up, waves
+  // and slaps down, or it leaps clear and lands flat on its belly with a big splash.
+  let whale = null, nextWhale = performance.now() + 7000 + Math.random() * 8000, lastWT = 0;
+  const drops = [];
+  function spawnWhale(kind, t) {
+    const fy = 0.22 + Math.random() * 0.3, y = mix(S.yH, S.yB, fy);
+    const x = mix(W * 0.08, Math.max(W * 0.3, S.tx - S.tw * 1.6), Math.random());
+    const dir = x < W * 0.4 ? 1 : x > W * 0.6 ? -1 : (Math.random() < 0.5 ? 1 : -1);
+    const sz = (S.portrait ? Math.max(W, H * 0.55) : Math.min(W, H * 1.3)) * (0.19 + Math.random() * 0.05) * (0.6 + fy);
+    whale = { kind: kind || (Math.random() < 0.5 ? "tail" : "breach"), x, y, dir, sz, t0: t, splashed: 0 };
+    whale.dur = whale.kind === "tail" ? 5200 : 3400;
+  }
+  window.__whale = (k, big, fx, fy) => { spawnWhale(k, performance.now()); if (big) whale.sz *= big; if (fx !== undefined) { whale.x = W * fx; whale.y = mix(S.yH, S.yB, fy); whale.dir = fx < 0.5 ? 1 : -1; } };
+  function splash(x, y, n, sp, up) {
+    for (let k = 0; k < n; k++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.9;
+      drops.push({ x: x + (Math.random() - 0.5) * sp * 0.6, y, vx: Math.cos(a) * sp * (0.6 + Math.random()), vy: Math.sin(a) * up * (0.6 + Math.random() * 0.8), age: 0, life: 0.8 + Math.random() * 0.6 });
+    }
+    ripples.push({ x, y, r0: sp * 0.3, age: 0 });
+  }
+  // A humpback drawn side on, in its own frame: x runs from the tail (-0.5) to the snout (+0.5),
+  // y runs down toward the belly, both in body lengths. Dark back lit along the top, a pale grooved
+  // throat, a knobbly head, an eye, a small fin on the hump and the long white flippers humpbacks have.
+  const BACK = [[0.5, 0.02], [0.47, -0.035], [0.4, -0.075], [0.3, -0.11], [0.18, -0.135], [0.06, -0.15], [-0.04, -0.15], [-0.07, -0.175], [-0.1, -0.185], [-0.12, -0.15], [-0.2, -0.12], [-0.3, -0.085], [-0.4, -0.05], [-0.47, -0.025], [-0.5, -0.012]];
+  const BELLY = [[-0.5, 0.012], [-0.46, 0.03], [-0.36, 0.065], [-0.22, 0.11], [-0.06, 0.145], [0.1, 0.155], [0.26, 0.14], [0.38, 0.11], [0.46, 0.07], [0.5, 0.02]];
+  function humpback(g, L, fin, a, tint) {
+    const col = (c) => rgba(tint ? mixc(shade(c), tint, 0.65) : shade(c), a);
+    g.beginPath(); BACK.forEach(([x, y], i) => (i ? g.lineTo(x * L, y * L) : g.moveTo(x * L, y * L))); BELLY.forEach(([x, y]) => g.lineTo(x * L, y * L)); g.closePath();
+    const gb = g.createLinearGradient(0, -0.16 * L, 0, 0.16 * L);
+    gb.addColorStop(0, col([70, 88, 112])); gb.addColorStop(0.3, col([44, 56, 76])); gb.addColorStop(0.75, col([34, 44, 60])); gb.addColorStop(1, col([60, 72, 90]));
+    g.fillStyle = gb; g.fill();
+    if (tint) return;
+    g.save(); g.clip();
+    // pale throat and belly, with long grooves running back from the jaw
+    g.fillStyle = col([206, 214, 220]);
+    g.beginPath(); g.moveTo(0.49 * L, 0.035 * L);
+    for (const [x, y] of [[0.4, 0.06], [0.26, 0.085], [0.1, 0.1], [-0.08, 0.11], [-0.2, 0.1]]) g.lineTo(x * L, y * L);
+    for (const [x, y] of [[-0.22, 0.13], [-0.06, 0.16], [0.1, 0.17], [0.26, 0.15], [0.38, 0.12], [0.46, 0.08]]) g.lineTo(x * L, y * L);
+    g.closePath(); g.fill();
+    g.strokeStyle = col([120, 132, 146]); g.lineWidth = Math.max(cw * 0.8, L * 0.006);
+    for (let k = 0; k < 4; k++) {
+      const o = 0.095 + k * 0.016;
+      g.beginPath(); g.moveTo(0.44 * L, (0.06 + k * 0.012) * L); g.quadraticCurveTo(0.2 * L, (o + 0.03) * L, -0.08 * L, (o + 0.02) * L); g.stroke();
+    }
+    // a lit line along the back
+    g.strokeStyle = col([150, 170, 196]); g.globalAlpha = 0.5; g.lineWidth = L * 0.018;
+    g.beginPath(); BACK.slice(1, 12).forEach(([x, y], i) => (i ? g.lineTo(x * L, (y + 0.012) * L) : g.moveTo(x * L, (y + 0.012) * L))); g.stroke();
+    g.globalAlpha = 1; g.restore();
+    // knobs on the head and the eye above the corner of the mouth
+    g.fillStyle = col([120, 136, 158]);
+    for (const [x, y] of [[0.44, -0.03], [0.4, -0.052], [0.36, -0.07], [0.42, 0.0], [0.33, -0.045]]) g.fillRect(x * L - L * 0.008, y * L - L * 0.008, L * 0.016, L * 0.016);
+    g.fillStyle = col([96, 110, 128]); g.beginPath(); g.arc(0.3 * L, 0.035 * L, L * 0.013, 0, TAU); g.fill();
+    g.fillStyle = col([14, 18, 26]); g.beginPath(); g.arc(0.3 * L, 0.035 * L, L * 0.008, 0, TAU); g.fill();
+    // the long flipper, white with a scalloped front edge, swinging a little
+    g.save(); g.translate(0.2 * L, 0.1 * L); g.rotate(0.55 + fin);
+    g.fillStyle = col([232, 236, 240]);
+    g.beginPath(); g.moveTo(0, -0.02 * L);
+    for (let k = 0; k <= 6; k++) g.lineTo(-k * 0.055 * L, (-0.02 - 0.012 * Math.sin(k * 1.6) + k * 0.004) * L);
+    g.quadraticCurveTo(-0.36 * L, 0.02 * L, -0.33 * L, 0.03 * L);
+    g.quadraticCurveTo(-0.15 * L, 0.035 * L, 0, 0.03 * L); g.closePath(); g.fill();
+    g.strokeStyle = col([150, 160, 172]); g.lineWidth = Math.max(cw * 0.8, L * 0.006);
+    g.beginPath(); g.moveTo(-0.02 * L, 0.028 * L); g.quadraticCurveTo(-0.17 * L, 0.03 * L, -0.32 * L, 0.025 * L); g.stroke();
+    g.restore();
+    // the flukes: seen a little from above, dark on top with a pale underside and a ragged trailing edge
+    flukeSide(g, -0.5 * L, 0, L, col);
+  }
+  function flukeSide(g, x0, y0, L, col) {
+    g.fillStyle = col([40, 50, 68]);
+    g.beginPath(); g.moveTo(x0 + 0.03 * L, y0 - 0.012 * L);
+    g.quadraticCurveTo(x0 - 0.04 * L, y0 - 0.05 * L, x0 - 0.13 * L, y0 - 0.1 * L);
+    for (let k = 0; k <= 4; k++) g.lineTo(x0 - (0.13 - k * 0.025) * L + (k % 2) * 0.006 * L, y0 - (0.1 - k * 0.022) * L);
+    g.lineTo(x0 - 0.02 * L, y0);
+    for (let k = 0; k <= 4; k++) g.lineTo(x0 - (0.03 + k * 0.025) * L + (k % 2) * 0.006 * L, y0 + (0.012 + k * 0.022) * L);
+    g.quadraticCurveTo(x0 - 0.04 * L, y0 + 0.05 * L, x0 + 0.03 * L, y0 + 0.012 * L);
+    g.closePath(); g.fill();
+    g.fillStyle = col([200, 208, 216]);
+    g.beginPath(); g.moveTo(x0 - 0.03 * L, y0 + 0.02 * L); g.lineTo(x0 - 0.1 * L, y0 + 0.09 * L); g.lineTo(x0 - 0.05 * L, y0 + 0.03 * L); g.closePath(); g.fill();
+  }
+  // The tail seen from behind as it lifts: wide swept lobes, dark above, a white pattern
+  // underneath like a humpback's, a notch in the middle and a ragged trailing edge.
+  function flukeBack(g, span, tilt, col) {
+    g.save(); g.rotate(tilt);
+    const lobe = (sx) => {
+      g.beginPath(); g.moveTo(0, 0);
+      g.bezierCurveTo(sx * span * 0.15, -span * 0.02, sx * span * 0.4, -span * 0.12, sx * span * 0.55, -span * 0.3);
+      for (let k = 1; k <= 7; k++) g.lineTo(sx * span * (0.55 - k * 0.075), -span * (0.3 - k * 0.025) + (k % 2) * span * 0.018);
+      g.lineTo(0, -span * 0.1); g.closePath();
+    };
+    for (const sx of [-1, 1]) {
+      lobe(sx); g.fillStyle = col([42, 52, 70]); g.fill();
+      g.save(); lobe(sx); g.clip();
+      g.fillStyle = col([214, 220, 226]);
+      g.beginPath(); g.ellipse(sx * span * 0.26, -span * 0.16, span * 0.16, span * 0.06, sx * -0.35, 0, TAU); g.fill();
+      g.fillStyle = col([42, 52, 70]);
+      g.beginPath(); g.ellipse(sx * span * 0.3, -span * 0.17, span * 0.05, span * 0.025, 0, 0, TAU); g.fill();
+      g.restore();
+    }
+    g.restore();
+  }
+  function drawWhale(g, t) {
+    const w = whale, p = (t - w.t0) / w.dur, sz = w.sz;
+    if (p >= 1) { whale = null; return; }
+    const wl = w.y, waterTint = mixc(shade(PAL[season].water), L.hor, 0.2);
+    const colF = (a) => (c) => rgba(shade(c), a);
+    if (w.kind === "tail") {
+      // the tail rises on its stalk, sways once or twice, then slaps down
+      const up = smooth(0, 0.28, p) * (1 - smooth(0.72, 0.84, p)), hT = sz * 0.5 * up;
+      const tilt = Math.sin(p * Math.PI * 4) * 0.1 * up + (p > 0.72 ? (p - 0.72) * 2.5 * w.dir : 0);
+      const topX = w.x + Math.sin(tilt) * hT * 0.4;
+      g.save(); g.beginPath(); g.rect(0, -H, W, wl + H); g.clip();
+      // the tail stock, thick at the water and narrowing, shaded across
+      const gs = g.createLinearGradient(w.x - sz * 0.06, 0, w.x + sz * 0.06, 0);
+      gs.addColorStop(0, rgba(shade([70, 86, 110]))); gs.addColorStop(0.6, rgba(shade([40, 50, 68]))); gs.addColorStop(1, rgba(shade([30, 38, 52])));
+      g.fillStyle = gs;
+      g.beginPath(); g.moveTo(w.x - sz * 0.075, wl + 2); g.quadraticCurveTo(w.x - sz * 0.03, wl - hT * 0.55, topX - sz * 0.022, wl - hT);
+      g.lineTo(topX + sz * 0.022, wl - hT); g.quadraticCurveTo(w.x + sz * 0.035, wl - hT * 0.55, w.x + sz * 0.08, wl + 2); g.fill();
+      if (up > 0.05) { g.save(); g.translate(topX, wl - hT + sz * 0.02); flukeBack(g, sz * 0.62 * (0.6 + 0.4 * up), tilt, colF(1)); g.restore(); }
+      g.restore();
+      // water streaming off the trailing edge while it is up
+      if (up > 0.5) for (let k = 0; k < 2; k++) drops.push({ x: topX + (Math.random() - 0.5) * sz * 0.55, y: wl - hT - sz * 0.08, vx: 0, vy: 0, age: 0, life: 0.5 + Math.random() * 0.3 });
+      if (p > 0.82 && !w.splashed) { w.splashed = 1; splash(w.x + w.dir * sz * 0.1, wl, 60, sz * 1.1, sz * 3.4); }
+    } else {
+      // a breach: up out of the water in an arc, levelling out to land flat on its belly
+      const D = sz * 0.9, cx = w.x + w.dir * D * p, hgt = sz * 0.75 * Math.sin(Math.PI * p), cy = wl - hgt + sz * 0.1;
+      const vy = -sz * 0.75 * Math.PI * Math.cos(Math.PI * p);
+      let phi = Math.atan2(vy, w.dir * D);
+      const flat = w.dir > 0 ? 0 : Math.PI;
+      let dphi = flat - phi; if (dphi > Math.PI) dphi -= TAU; else if (dphi < -Math.PI) dphi += TAU;
+      phi += dphi * smooth(0.5, 0.82, p);
+      const fin = Math.sin(p * 7) * 0.25;
+      const place = () => { g.translate(cx, cy); g.rotate(phi); if (w.dir < 0) g.scale(1, -1); };
+      // the part still under water shows faintly through it
+      g.save(); g.beginPath(); g.rect(0, wl, W, H); g.clip(); place(); humpback(g, sz, fin, 0.35, waterTint); g.restore();
+      g.save(); g.beginPath(); g.rect(0, -H, W, wl + H); g.clip(); place(); humpback(g, sz, fin, 1, null); g.restore();
+      // water pouring off the body as it rises
+      if (p > 0.12 && p < 0.55 && Math.random() < 0.6) {
+        // from the tail end, streaming down behind it
+        const c = Math.cos(phi), s2 = Math.sin(phi), u = -0.5 + Math.random() * 0.25;
+        drops.push({ x: cx + c * u * sz, y: cy + s2 * u * sz, vx: (Math.random() - 0.5) * sz * 0.2, vy: 0, age: 0, life: 0.4 + Math.random() * 0.3 });
+      }
+      if (p > 0.04 && w.splashed === 0) { w.splashed = 1; splash(w.x + w.dir * sz * 0.15, wl, 30, sz * 0.6, sz * 2.0); }
+      if (p > 0.86 && w.splashed === 1) { w.splashed = 2; splash(cx, wl, 80, sz * 1.4, sz * 3.6); }
+    }
+  }
+  function stepDrops(g, dt) {
+    g.fillStyle = rgba(L.night ? [200, 214, 236] : [246, 250, 255], 0.95);
+    for (let k = drops.length - 1; k >= 0; k--) {
+      const d = drops[k];
+      d.age += dt; d.vy += H * 0.9 * dt; d.x += d.vx * dt; d.y += d.vy * dt;
+      if (d.age > d.life) { drops.splice(k, 1); continue; }
+      const z = Math.max(cw, LU * 0.55);
+      g.fillRect(d.x - z / 2, d.y - z / 2, z, z);
+    }
+  }
+  /* ── visitors: lanterns at night, a bird, ducks, and gusts of wind ──── */
+
+  // Gusts: every so often the wind picks up for a few seconds, from one side.
+  const gust = { v: 0, dir: 1, t0: -1e9, dur: 1, next: performance.now() + 9000 + Math.random() * 9000 };
+  function stepGust(t) {
+    if (reduced.matches) { gust.v = 0; return; }
+    if (t > gust.next) { gust.t0 = t; gust.dur = 4200 + Math.random() * 2600; gust.dir = Math.random() < 0.5 ? -1 : 1; gust.next = t + gust.dur + 16000 + Math.random() * 22000; }
+    const p = (t - gust.t0) / gust.dur;
+    gust.v = p < 0 || p > 1 ? 0 : smooth(0, 0.22, p) * (1 - smooth(0.55, 1, p));
+  }
+  window.__gust = () => { gust.next = 0; };
+  // things the gust carries: leaves lifted off the grass, petals, snow blown off the branch
+  const blown = [];
+  function stepBlown(dt) {
+    if (gust.v > 0.35) {
+      const rate = gust.v * (W < 700 ? 14 : 30) * (season === "winter" ? 1.6 : season === "summer" ? 0.4 : 1);
+      for (let n = rate * dt + Math.random(); n >= 1; n--) {
+        if (season === "autumn" && S.litter.length) {
+          const l = S.litter[(Math.random() * S.litter.length) | 0];
+          blown.push({ x: l.x, y: l.y, vx: gust.dir * W * (0.08 + Math.random() * 0.14), vy: -H * (0.12 + Math.random() * 0.18), g: H * 0.22, age: 0, life: 2 + Math.random() * 1.5, c: shade(PAL.autumn.leaf[l.c], 1.15), w: 1 });
+        } else if (season === "winter") {
+          const [bx, by] = S.bez(0.05 + Math.random() * 0.9);
+          blown.push({ x: bx, y: by - H * 0.012, vx: gust.dir * W * (0.06 + Math.random() * 0.1), vy: H * 0.01 * Math.random(), g: H * 0.04, age: 0, life: 1.2 + Math.random() * 1.4, c: [244, 248, 255], w: Math.random() < 0.5 ? 1 : 0.5 });
+        } else {
+          const b = S.blobs[(Math.random() * S.blobs.length) | 0];
+          blown.push({ x: b.x + (Math.random() - 0.5) * b.r, y: b.y + b.r * 0.3, vx: gust.dir * W * (0.07 + Math.random() * 0.12), vy: H * 0.02, g: H * 0.05, age: 0, life: 2.4 + Math.random() * 1.6, c: shade(PAL[season].leaf[(Math.random() * 4) | 0], 1.15), w: 1 });
+        }
+      }
+    }
+    for (let k = blown.length - 1; k >= 0; k--) {
+      const b = blown[k];
+      b.age += dt; if (b.age > b.life) { blown.splice(k, 1); continue; }
+      b.vy += b.g * dt; b.x += (b.vx + Math.sin(b.age * 5 + k) * W * 0.01) * dt; b.y += b.vy * dt;
+      stampW(b.x, b.y, L.night ? mixc(b.c, [40, 50, 80], 0.5) : b.c, 0.95 * Math.min(1, (b.life - b.age) * 1.5), b.w);
+    }
+  }
+
+  // Floating paper lanterns after dark, drifting slowly across the lake. A tap on the water at night sets one afloat.
+  const lanterns = [];
+  function addLantern(x, y, from) {
+    lanterns.push({ x, y, vx: (from < 0 ? 1 : from > 0 ? -1 : (Math.random() < 0.5 ? 1 : -1)) * W * (0.005 + Math.random() * 0.006), ph: Math.random() * TAU, a: 0 });
+  }
+  function stepLanterns(dt) {
+    const on = L.night && season !== "winter";
+    if (on && !reduced.matches && lanterns.length < (W < 700 ? 3 : 5) && Math.random() < dt * 0.06) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      addLantern(side < 0 ? -LU * 3 : W + LU * 3, mix(S.yH, S.yB, 0.25 + Math.random() * 0.6), side);
+    }
+    for (let k = lanterns.length - 1; k >= 0; k--) {
+      const l = lanterns[k];
+      l.x += l.vx * dt; l.a = clamp(l.a + (on ? 0.5 : -0.4) * dt, 0, 1);
+      if ((!on && l.a <= 0) || l.x < -W * 0.1 || l.x > W * 1.1) lanterns.splice(k, 1);
+    }
+  }
+  function drawLantern(g, l, t) {
+    const fy = clamp((l.y - S.yH) / (S.yB - S.yH), 0, 1), w = Math.max(LU * 2, W * 0.02) * mix(0.7, 1.5, fy), h = w * 1.05;
+    const x = l.x, y = l.y + Math.sin(t * 0.0018 + l.ph) * w * 0.06, A = l.a;
+    // its light on the water: a short warm streak below, and a small soft glow
+    let gr = g.createLinearGradient(0, y, 0, y + w * 3.2);
+    gr.addColorStop(0, rgba([255, 190, 110], 0.4 * A)); gr.addColorStop(1, rgba([255, 190, 110], 0));
+    g.fillStyle = gr; g.fillRect(x - w * 0.45, y, w * 0.9, w * 3.2);
+    gr = g.createRadialGradient(x, y - h * 0.5, 0, x, y - h * 0.5, w * 1.7);
+    gr.addColorStop(0, rgba([255, 200, 120], 0.24 * A)); gr.addColorStop(1, rgba([255, 200, 120], 0));
+    g.fillStyle = gr; g.fillRect(x - w * 1.7, y - h * 0.5 - w * 1.7, w * 3.4, w * 3.4);
+    // a little wooden base, the glowing paper box, a dark frame and lid
+    g.fillStyle = rgba([58, 40, 28], A); g.fillRect(x - w * 0.62, y - h * 0.12, w * 1.24, h * 0.16);
+    gr = g.createLinearGradient(x - w / 2, 0, x + w / 2, 0);
+    gr.addColorStop(0, rgba([255, 226, 160], A)); gr.addColorStop(1, rgba([240, 150, 70], A));
+    g.fillStyle = gr; g.fillRect(x - w / 2, y - h, w, h * 0.9);
+    g.fillStyle = rgba([92, 54, 32], A);
+    g.fillRect(x - w / 2, y - h, w * 0.1, h * 0.9); g.fillRect(x + w * 0.4, y - h, w * 0.1, h * 0.9);
+    g.fillRect(x - w * 0.6, y - h - h * 0.12, w * 1.2, h * 0.14);
+  }
+
+  // A small bird now and then in the day: flies in, sits on the branch, hops, and is off again
+  // when the swing goes fast, the wind gusts or someone taps near it.
+  let bird = null, nextBird = performance.now() + 14000 + Math.random() * 12000;
+  function spawnBird(t) {
+    // it lands on the swing's seat and rides it gently while it sways
+    const side = Math.random() < 0.5 ? -1 : 1;
+    bird = { st: "in", t0: t, sx: side < 0 ? -W * 0.05 : W * 1.05, sy: -H * 0.05 + Math.random() * H * 0.2, u: 0.2 + Math.random() * 0.6, x: 0, y: 0, face: side < 0 ? 1 : -1, stay: 8000 + Math.random() * 9000, hop: 0 };
+  }
+  window.__bird = () => spawnBird(performance.now());
+  let birdBox = null;
+  function stepBird(t) {
+    birdBox = null;
+    if (!bird) {
+      if (!L.night && !reduced.matches && t > nextBird) spawnBird(t);
+      return;
+    }
+    const b = bird, size = Math.max(LU * 2, W * 0.024);
+    const [e1, e2] = seatEnds(); b.px = mix(e1[0], e2[0], b.u); b.py = e1[1] - LU * 0.55;
+    if (b.st === "in") {
+      const p = clamp((t - b.t0) / 2600, 0, 1), e = 1 - (1 - p) * (1 - p);
+      b.x = mix(b.sx, b.px, e); b.y = mix(b.sy, b.py, e) - Math.sin(p * Math.PI) * H * 0.06;
+      if (p >= 1) { b.st = "sit"; b.t0 = t; }
+    } else if (b.st === "sit") {
+      // little hops along the branch, and a look the other way now and then
+      if (Math.random() < 0.006) { b.hop = t; b.u = clamp(b.u + (Math.random() - 0.5) * 0.3, 0.12, 0.88); }
+      if (Math.random() < 0.004) b.face *= -1;
+      const hp = clamp((t - b.hop) / 300, 0, 1);
+      b.x = mix(b.x, b.px, 0.25); b.y = b.py - Math.sin(hp * Math.PI) * size * 0.5;
+      if (t - b.t0 > b.stay || Math.abs(swing.w) > 1.6 || gust.v > 0.6) { b.st = "out"; b.t0 = t; b.ox = b.x; b.oy = b.y; b.face = gust.v > 0.6 ? gust.dir : (Math.random() < 0.5 ? -1 : 1); }
+    } else {
+      const p = (t - b.t0) / 2200;
+      b.x = b.ox + b.face * p * W * 0.6; b.y = b.oy - p * p * H * 0.5 - Math.sin(p * Math.PI) * H * 0.03;
+      if (p >= 1) { bird = null; nextBird = t + 25000 + Math.random() * 30000; return; }
+    }
+    birdBox = [b.x - size * 1.6, b.y - size * 1.4, b.x + size * 1.6, b.y + size * 0.8];
+  }
+  function drawBird(g, t) {
+    const b = bird, z = Math.max(LU * 2, W * 0.024), f = b.face, fly = b.st !== "sit";
+    const back = shade([112, 82, 58]), breast = shade(season === "winter" ? [214, 92, 52] : [200, 160, 110]), dark = shade([46, 34, 28]);
+    g.save(); g.translate(b.x, b.y); g.scale(f, 1);
+    // tail, body, breast, head, beak, eye
+    g.fillStyle = rgba(dark); g.beginPath(); g.moveTo(-z * 0.35, -z * 0.35); g.lineTo(-z * 0.95, -z * (fly ? 0.4 : 0.15)); g.lineTo(-z * 0.85, -z * (fly ? 0.25 : 0.0)); g.closePath(); g.fill();
+    g.fillStyle = rgba(back); g.beginPath(); g.ellipse(0, -z * 0.38, z * 0.5, z * 0.32, fly ? 0 : -0.15, 0, TAU); g.fill();
+    g.fillStyle = rgba(breast); g.beginPath(); g.ellipse(z * 0.16, -z * 0.28, z * 0.3, z * 0.22, 0, 0, TAU); g.fill();
+    g.fillStyle = rgba(back); g.beginPath(); g.arc(z * 0.38, -z * 0.66, z * 0.22, 0, TAU); g.fill();
+    g.fillStyle = rgba(shade([230, 170, 60])); g.beginPath(); g.moveTo(z * 0.56, -z * 0.7); g.lineTo(z * 0.76, -z * 0.64); g.lineTo(z * 0.56, -z * 0.6); g.closePath(); g.fill();
+    g.fillStyle = rgba([10, 10, 12]); g.fillRect(z * 0.42, -z * 0.74, z * 0.08, z * 0.08);
+    if (fly) {
+      // wings beating
+      const up = Math.sin(t * 0.03) > 0;
+      g.fillStyle = rgba(dark); g.beginPath(); g.moveTo(-z * 0.15, -z * 0.45); g.lineTo(z * 0.2, -z * 0.45); g.lineTo(-z * 0.25, up ? -z * 1.25 : z * 0.25); g.closePath(); g.fill();
+    } else {
+      g.fillStyle = rgba(dark); g.beginPath(); g.ellipse(-z * 0.08, -z * 0.42, z * 0.32, z * 0.15, -0.2, 0, TAU); g.fill();
+    }
+    g.restore();
+  }
+
+  // Ducks: in spring and summer days a mother duck and her ducklings paddle across now and then.
+  let ducks = null, nextDucks = performance.now() + 20000 + Math.random() * 20000;
+  function spawnDucks(t) {
+    const dir = Math.random() < 0.5 ? 1 : -1, y = mix(S.yH, S.yB, 0.55 + Math.random() * 0.3);
+    ducks = { dir, y, x: dir > 0 ? -W * 0.05 : W * 1.05, v: W * (0.018 + Math.random() * 0.008), n: 3 + ((Math.random() * 2) | 0), ph: Math.random() * TAU };
+  }
+  window.__ducks = (fx) => { spawnDucks(performance.now()); if (fx !== undefined) ducks.x = W * fx; };
+  function stepDucks(t, dt) {
+    if (!ducks) {
+      if ((season === "spring" || season === "summer") && !L.night && !reduced.matches && t > nextDucks) spawnDucks(t);
+      return;
+    }
+    ducks.x += ducks.dir * ducks.v * dt;
+    if (ducks.x < -W * 0.4 || ducks.x > W * 1.4) { ducks = null; nextDucks = t + 45000 + Math.random() * 40000; }
+  }
+  function drawDucks(g, t) {
+    const D = ducks, fy = clamp((D.y - S.yH) / (S.yB - S.yH), 0, 1), z = Math.max(LU * 2.4, W * 0.026) * mix(0.8, 1.3, fy);
+    const wake = rgba(mixc(shade(PAL[season].water), [255, 255, 255], 0.5), 0.45);
+    const one = (x, y, k, small) => {
+      const s = small ? 0.55 : 1, zz = z * s, f = D.dir, bob = Math.sin(t * 0.004 + D.ph + k) * zz * 0.05;
+      // a V of ripples spreading behind
+      g.strokeStyle = wake; g.lineWidth = Math.max(cw * 0.8, zz * 0.08);
+      g.beginPath(); g.moveTo(x + f * zz * 0.3, y); g.lineTo(x - f * zz * 2.2, y - zz * 0.25); g.moveTo(x + f * zz * 0.3, y + zz * 0.05); g.lineTo(x - f * zz * 2.2, y + zz * 0.35); g.stroke();
+      g.save(); g.translate(x, y + bob); g.scale(f, 1);
+      g.fillStyle = rgba(shade(small ? [214, 184, 96] : [128, 98, 70])); g.beginPath(); g.ellipse(0, -zz * 0.18, zz * 0.62, zz * 0.26, 0, 0, TAU); g.fill();
+      g.fillStyle = rgba(shade(small ? [190, 160, 80] : [96, 72, 52])); g.beginPath(); g.moveTo(-zz * 0.5, -zz * 0.3); g.lineTo(-zz * 0.78, -zz * 0.42); g.lineTo(-zz * 0.55, -zz * 0.12); g.closePath(); g.fill();
+      g.fillStyle = rgba(shade(small ? [226, 198, 110] : [110, 86, 62])); g.beginPath(); g.arc(zz * 0.42, -zz * 0.55, zz * 0.2, 0, TAU); g.fill();
+      g.fillStyle = rgba(shade([228, 140, 50])); g.fillRect(zz * 0.56, -zz * 0.58, zz * 0.2, zz * 0.08);
+      g.fillStyle = rgba([12, 12, 14]); g.fillRect(zz * 0.44, -zz * 0.62, zz * 0.07, zz * 0.07);
+      g.restore();
+    };
+    one(D.x, D.y, 0, false);
+    for (let k = 1; k <= D.n; k++) one(D.x - D.dir * z * (0.9 + k * 1.05), D.y + Math.sin(k * 1.7) * z * 0.12, k, true);
+  }
+
+  // Everything that moves on its own layer: laid over the scene after the lake's reflections.
+  function paintFx(t, dt) {
+    const wdt = dt;
+    fxOn = !!whale || drops.length > 0 || lanterns.length > 0 || !!bird || !!ducks;
+    if (!fxOn) return;
+    fxc.setTransform(1, 0, 0, 1, 0, 0); fxc.clearRect(0, 0, cols, rows); fxc.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
+    for (const l of lanterns) drawLantern(fxc, l, t);
+    if (ducks) drawDucks(fxc, t);
+    if (whale) drawWhale(fxc, t);
+    stepDrops(fxc, wdt);
+    if (bird) drawBird(fxc, t);
+  }
+
+  const litterC = document.createElement("canvas"); let litterKey = "";
+  const shadowC = document.createElement("canvas"); let shadowKey = "";
+  function paintScene(t) {
+    fxOn = false;
+    const g = pc;
+    g.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = "source-over";
+    const P = PAL[season];
+    const winter = season === "winter";
+    // Sky
+    let gr = g.createLinearGradient(0, 0, 0, S.yH);
+    gr.addColorStop(0, rgba(L.top));
+    gr.addColorStop(1, rgba(L.hor));
+    g.fillStyle = gr;
+    g.fillRect(0, 0, W, S.yH + 2);
+    // Sun or moon on a low arc across the sky
+    const day = hour > 6 && hour < 19.4;
+    const prog = day ? (hour - 6) / 13.4 : ((hour + 24 - 19.4) % 24) / 10.6;
+    const sunX = W * mix(0.08, 0.92, prog), sunY = S.yH - Math.sin(prog * Math.PI) * S.yH * 0.75;
+    S.sunX = sunX;
+    const sr = Math.min(W, H) * (day ? 0.05 : 0.026);
+    let sg = g.createRadialGradient(sunX, sunY, 0, sunX, sunY, sr * 5);
+    const sc = day ? mixc([255, 236, 190], L.hor, 0.25) : [214, 222, 240];
+    sg.addColorStop(0, rgba(sc, day ? 0.5 : 0.12));
+    sg.addColorStop(1, rgba(sc, 0));
+    g.fillStyle = sg;
+    g.fillRect(sunX - sr * 5, sunY - sr * 5, sr * 10, sr * 10);
+    g.fillStyle = rgba(day ? [255, 246, 220] : [232, 236, 246]);
+    g.beginPath(); g.arc(sunX, sunY, sr, 0, TAU); g.fill();
+    // Far hills and a snow-capped peak across the water, hazed by the sky
+    const hillC = mixc(shade(P.hill), L.hor, 0.45);
+    const hy = (x) => S.yH - H * (0.03 + 0.02 * noise1(x / (W * 0.18), 2)) - H * 0.11 * (0.6 * Math.exp(-Math.abs(x - W * 0.3) / (W * 0.08)) + 0.4 * Math.exp(-(((x - W * 0.3) / (W * 0.12)) ** 2)));
+    const hill = () => { g.beginPath(); g.moveTo(0, S.yH + 1); for (let x = 0; x <= W + 8; x += 4) g.lineTo(x, hy(x)); g.lineTo(W, S.yH + 1); g.closePath(); };
+    g.fillStyle = rgba(hillC);
+    hill(); g.fill();
+    // snow on the peak: kept inside the mountain's own outline, so it caps the very top
+    // and runs down in a ragged line, lower along the gullies
+    let top = S.yH;
+    for (let x = W * 0.18; x <= W * 0.42; x += 2) top = Math.min(top, hy(x));
+    g.save(); hill(); g.clip();
+    g.fillStyle = rgba(mixc(shade([240, 244, 250]), L.hor, 0.3));
+    g.beginPath(); g.moveTo(W * 0.1, top - 4);
+    for (let x = W * 0.1; x <= W * 0.5; x += 3) g.lineTo(x, top + H * (0.035 + 0.012 * noise1(x / (W * 0.012), 5) + 0.01 * Math.sin(x / (W * 0.02))));
+    g.lineTo(W * 0.5, top - 4); g.closePath(); g.fill();
+    g.restore();
+    // Water: sky colour near the far shore, deeper toward us, with slow bands of light.
+    // In winter the lake is frozen: still, pale ice with cracks and drifts of snow.
+    const wc = shade(P.water);
+    if (winter) {
+      const iceC = shade([150, 182, 214]);
+      gr = g.createLinearGradient(0, S.yH, 0, S.yB);
+      gr.addColorStop(0, rgba(mixc(iceC, L.hor, 0.35)));
+      gr.addColorStop(1, rgba(mixc(iceC, [70, 96, 130], 0.3)));
+      g.fillStyle = gr;
+      g.fillRect(0, S.yH, W, S.yB - S.yH + 4);
+      // the hills show faintly in the polished ice
+      g.fillStyle = rgba(mixc(hillC, iceC, 0.6), 0.35);
+      g.fillRect(0, S.yH, W, H * 0.02);
+      // mottled ice: clearer dark patches and milky ones, standing still
+      const bands = Math.ceil((S.yB - S.yH) / ch);
+      for (let k = 0; k < bands; k++) {
+        const y = S.yH + k * ch;
+        for (let x = 0; x < W; x += LU * 3) {
+          const n = noise1(x / (W * 0.1) + k * 0.37, 41);
+          if (n > 0.3) { g.fillStyle = rgba([255, 255, 255], (n - 0.3) * 0.35); g.fillRect(x, y, LU * 3, ch); }
+          else if (n < -0.45) { g.fillStyle = rgba(shade([60, 84, 116]), (-0.45 - n) * 0.5); g.fillRect(x, y, LU * 3, ch); }
+        }
+      }
+      // drifts of snow lying on the ice
+      for (const d of S.drifts) { g.fillStyle = rgba(shade([238, 242, 250]), 0.28); g.beginPath(); g.ellipse(d.x, d.y, d.rx, d.ry * 0.6, 0, 0, TAU); g.fill(); }
+      // cracks: a dark line with a bright edge
+      g.lineCap = "round"; g.lineJoin = "round";
+      const crack = (pts, a) => {
+        for (const [dy, col, al] of [[ch * 0.5, [250, 252, 255], 0.5 * a], [0, [58, 80, 110], 0.75 * a]]) {
+          g.strokeStyle = rgba(shade(col), al); g.lineWidth = Math.max(1, cw * 0.9);
+          g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y + dy) : g.moveTo(x, y + dy))); g.stroke();
+        }
+      };
+      for (const c of S.ice) crack(c, 1);
+      // fresh cracks from taps, which slowly heal over
+      for (const r of ripples) for (const arm of r.arms || []) crack(arm, clamp(1 - r.age / r.life, 0, 1) * clamp(r.age * 6, 0, 1));
+      // a soft sheen under the sun or moon
+      const pg = g.createLinearGradient(sunX - W * 0.12, 0, sunX + W * 0.12, 0);
+      pg.addColorStop(0, rgba(sc, 0)); pg.addColorStop(0.5, rgba(sc, day ? 0.14 : 0.08)); pg.addColorStop(1, rgba(sc, 0));
+      g.fillStyle = pg; g.fillRect(sunX - W * 0.12, S.yH, W * 0.24, S.yB - S.yH);
+    } else {
+      gr = g.createLinearGradient(0, S.yH, 0, S.yB);
+      gr.addColorStop(0, rgba(mixc(wc, L.hor, 0.45)));
+      gr.addColorStop(1, rgba(mixc(wc, [10, 20, 30], 0.25)));
+      g.fillStyle = gr;
+      g.fillRect(0, S.yH, W, S.yB - S.yH + 4);
+      // reflection of the hills just under the far shore
+      g.fillStyle = rgba(mixc(hillC, wc, 0.5), 0.5);
+      g.fillRect(0, S.yH, W, H * 0.025);
+      const bands = Math.ceil((S.yB - S.yH) / ch);
+      for (let k = 0; k < bands; k++) {
+        const y = S.yH + k * ch;
+        for (let x = 0; x < W; x += LU * 3) {
+          const n = noise1(x / (W * 0.08) + t * 0.00006 * (1 + k * 0.05) + k * 7.3, k);
+          if (n > 0.35) { g.fillStyle = rgba(mixc(wc, [255, 255, 255], winter ? 0.12 : 0.22), (n - 0.35) * 0.9); g.fillRect(x, y, LU * 3, ch); }
+        }
+      }
+      // a path of light under the sun or moon
+      const pg = g.createLinearGradient(sunX - W * 0.1, 0, sunX + W * 0.1, 0);
+      pg.addColorStop(0, rgba(sc, 0)); pg.addColorStop(0.5, rgba(sc, day ? 0.18 : 0.12)); pg.addColorStop(1, rgba(sc, 0));
+      g.fillStyle = pg;
+      g.fillRect(sunX - W * 0.1, S.yH, W * 0.2, S.yB - S.yH);
+      // ripples from taps on the water
+      for (const r of ripples) {
+        if (r.arms) continue;
+        const life = r.age / 3.2, R = r.r0 + r.age * Math.min(W, H) * 0.05;
+        g.strokeStyle = rgba(mixc(wc, [255, 255, 255], 0.6), (1 - life) * 0.6);
+        g.lineWidth = ch * 0.6;
+        g.beginPath(); g.ellipse(r.x, r.y, R, R * 0.28, 0, 0, TAU); g.stroke();
+      }
+      // now and then, a whale
+      if (!whale && !reduced.matches && (season === "spring" || season === "summer") && t > nextWhale) { spawnWhale(null, t); nextWhale = t + 22000 + Math.random() * 26000; }
+    }
+    // Near bank and grass, with patches of shade
+    g.fillStyle = rgba(shade(P.grass));
+    g.beginPath(); g.moveTo(0, H + 2);
+    for (let x = 0; x <= W + 8; x += 8) g.lineTo(x, S.yB + H * 0.008 * noise1(x / (W * 0.05), 3));
+    g.lineTo(W, H + 2); g.closePath(); g.fill();
+    // where the snowy bank meets the ice, a thin shadow line so the frozen lake keeps its edge
+    if (winter) { g.strokeStyle = rgba(shade([70, 92, 124]), 0.5); g.lineWidth = ch * 1.2; g.beginPath(); for (let x = 0; x <= W + 8; x += 8) { const y = S.yB + H * 0.008 * noise1(x / (W * 0.05), 3) - ch * 0.4; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
+    // fallen maple leaves on the grass in autumn: little five-pointed stars, lit and shaded.
+    // There are hundreds, so they are drawn once into their own layer and redrawn only as the light changes.
+    if (season === "autumn") {
+      const key = Math.round(L.light * 60) + ":" + cols + "x" + rows + ":" + (L.night ? 1 : 0);
+      if (litterKey !== key) {
+        litterKey = key; litterC.width = cols; litterC.height = rows;
+        const lg = litterC.getContext("2d"); lg.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
+        for (const l of S.litter) {
+          lg.fillStyle = rgba(shade(P.leaf[l.c], l.sh));
+          lg.beginPath();
+          for (let q = 0; q <= 20; q++) {
+            const th = l.a + (q / 20) * TAU, r = l.sz * (0.45 + 0.55 * Math.abs(Math.cos(2.5 * (th - l.a))));
+            const px = l.x + Math.cos(th) * r, py = l.y + Math.sin(th) * r * 0.5;
+            q ? lg.lineTo(px, py) : lg.moveTo(px, py);
+          }
+          lg.fill();
+        }
+      }
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(litterC, 0, 0); g.restore();
+    }
+    // footprints in the winter snow: each a small hollow, shaded on the side away from the light
+    if (winter) for (const f of S.steps) {
+      g.save(); g.translate(f.x, f.y); g.rotate(f.rot * 0.25);
+      g.fillStyle = rgba(shade([104, 124, 160]), 0.8); g.beginPath(); g.ellipse(0, 0, f.rx, f.ry, 0, 0, TAU); g.fill();
+      g.fillStyle = rgba(shade([70, 88, 122]), 0.7); g.beginPath(); g.ellipse(f.rx * 0.15, f.ry * 0.2, f.rx * 0.7, f.ry * 0.6, 0, 0, TAU); g.fill();
+      g.fillStyle = rgba(shade([255, 255, 255]), 0.75); g.beginPath(); g.ellipse(-f.rx * 0.1, f.ry * 0.8, f.rx * 0.8, f.ry * 0.25, 0, 0, TAU); g.fill();
+      g.restore();
+    }
+    // Shade on the grass cast by the tree itself. Each clump of leaves, each hanging frond, the branch
+    // (and in winter the bare twigs) is laid down on the ground away from the sun, so the shadow is
+    // dappled with sunlit gaps and moves as the sun crosses the sky. It lives in its own layer and is
+    // only redrawn when the sun has moved a little.
+    const off = clamp((W * 0.5 - sunX) / W, -0.5, 0.5) * W * 0.5;
+    const proj = (x, y) => { const k = clamp(1 - y / (S.yH * 1.02), 0, 1); return [x + off * (0.25 + k), S.yB + H * 0.03 + (H - S.yB) * k * 1.05, k]; };
+    const shCol = mixc(shade(P.grass2, 0.5), [8, 16, 26], 0.3), shA = (winter ? 0.3 : 0.45) * clamp(L.light * 1.3, 0.2, 1);
+    const skey = season + ":" + Math.round(off / (LU * 2)) + ":" + Math.round(L.light * 20) + ":" + cols + "x" + rows;
+    if (shadowKey !== skey) {
+      shadowKey = skey; shadowC.width = cols; shadowC.height = rows;
+      const sg = shadowC.getContext("2d"); sg.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
+      sg.fillStyle = sg.strokeStyle = rgba(shCol); sg.lineCap = "round";
+      if (!winter) for (const l of S.leaves) {
+        const [gx, gy, k] = proj(l.x, l.y), r = LU * l.s * (0.8 + k * 1.3);
+        sg.beginPath(); sg.ellipse(gx, gy, r * 1.25, r * 0.5, 0, 0, TAU); sg.fill();
+      }
+      for (const st of S.strands) {
+        const [ax, ay, k] = proj(st.x, st.y0), [bx, by] = proj(st.x, st.y0 + st.len);
+        sg.lineWidth = (winter ? 0.35 : 1) * st.w * W * 0.012 * (0.8 + k);
+        sg.beginPath(); sg.moveTo(ax, ay); sg.lineTo(bx, by); sg.stroke();
+      }
+      sg.beginPath();
+      for (let k = 0; k <= 30; k++) { const [bx, by] = S.bez(k / 30), [gx, gy] = proj(bx, by); k ? sg.lineTo(gx, gy) : sg.moveTo(gx, gy); }
+      sg.lineWidth = H * 0.022; sg.stroke();
+      if (winter) for (const [bx, by, mx, my, ex, ey, , depth] of S.twigs) {
+        const A = proj(bx, by), M = proj(mx, my), E = proj(ex, ey);
+        sg.lineWidth = H * (0.008 - depth * 0.002) * (0.8 + A[2]);
+        sg.beginPath(); sg.moveTo(A[0], A[1]); sg.quadraticCurveTo(M[0], M[1], E[0], E[1]); sg.stroke();
+      }
+      // the trunk's own shadow, running out from its foot
+      const tl0 = S.tx - S.tw / 2, ft = S.yB + H * 0.07;
+      sg.beginPath(); sg.moveTo(tl0 + S.tw * 0.05, ft); sg.lineTo(tl0 + S.tw * 0.95, ft);
+      sg.lineTo(tl0 + S.tw * 0.9 + off * 1.1, H + 10); sg.lineTo(tl0 + S.tw * 0.1 + off * 1.1, H + 10); sg.closePath(); sg.fill();
+      // keep it on the grass
+      sg.globalCompositeOperation = "destination-out"; sg.fillRect(-10, -10, W + 20, S.yB + H * 0.006 + 10); sg.globalCompositeOperation = "source-over";
+    }
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = shA; g.drawImage(shadowC, 0, 0); g.restore();
+    // the swing's shadow on the grass, under the seat
+    // the ropes and seat laid down on the grass, moving as the swing moves
+    const [e1, e2] = seatEnds();
+    g.strokeStyle = rgba(shCol, shA * 0.9); g.lineCap = "round";
+    const P1 = proj(S.p1[0], S.p1[1]), P2 = proj(S.p2[0], S.p2[1]), Q1 = proj(e1[0], Math.max(e1[1], S.yH)), Q2 = proj(e2[0], Math.max(e2[1], S.yH));
+    g.lineWidth = Math.max(cw, LU * 0.5);
+    g.beginPath(); g.moveTo(P1[0], P1[1]); g.lineTo(Q1[0], Q1[1]); g.moveTo(P2[0], P2[1]); g.lineTo(Q2[0], Q2[1]); g.stroke();
+    g.lineWidth = Math.max(ch * 1.5, H * 0.012);
+    g.beginPath(); g.moveTo(Q1[0], Q1[1]); g.lineTo(Q2[0], Q2[1]); g.stroke();
+    // The tree: a round trunk on the right, lit from the left and in shade on the right,
+    // with furrowed bark, a knot, and roots spreading into the grass
+    const bark = shade([66, 44, 30]), barkLit = shade([128, 94, 64]), barkDk = shade([30, 20, 14]);
+    const tl = S.tx - S.tw / 2, tr = S.tx + S.tw / 2, foot = S.yB + H * 0.07, tw = S.tw;
+    // a little contact shade right at its foot
+    g.fillStyle = rgba([0, 0, 0], 0.16 * L.light);
+    g.beginPath(); g.ellipse(S.tx, foot, tw * 0.75, H * 0.008, 0, 0, TAU); g.fill();
+    // roots: low wedges that flare out from the foot and sink into the grass
+    const root = (x0, dir, len, hgt) => {
+      const gx = g.createLinearGradient(0, foot - hgt, 0, foot);
+      gx.addColorStop(0, rgba(dir < 0 ? barkLit : bark)); gx.addColorStop(1, rgba(barkDk));
+      g.fillStyle = gx;
+      g.beginPath(); g.moveTo(x0, foot - hgt * 2.2);
+      g.quadraticCurveTo(x0 + dir * len * 0.35, foot - hgt * 0.9, x0 + dir * len, foot + H * 0.004);
+      g.lineTo(x0 - dir * tw * 0.15, foot + H * 0.006); g.closePath(); g.fill();
+      if (winter) { g.strokeStyle = rgba(shade([236, 240, 248]), 0.9); g.lineWidth = Math.max(1, LU * 0.5); g.beginPath(); g.moveTo(x0 + dir * len * 0.1, foot - hgt * 1.7); g.quadraticCurveTo(x0 + dir * len * 0.4, foot - hgt * 0.9, x0 + dir * len * 0.85, foot - H * 0.002); g.stroke(); }
+    };
+    const trunkPath = () => {
+      g.beginPath(); g.moveTo(tl - tw * 0.5, foot); g.quadraticCurveTo(tl, foot - H * 0.03, tl + tw * 0.05, S.yB - H * 0.05);
+      g.lineTo(tl + tw * 0.12, -10); g.lineTo(tr + 4, -10); g.lineTo(tr + tw * 0.2, foot); g.closePath();
+    };
+    // the trunk itself, shaded across so it reads as round
+    const gt = g.createLinearGradient(tl - tw * 0.1, 0, tr + tw * 0.1, 0);
+    gt.addColorStop(0, rgba(mixc(bark, barkLit, 0.3))); gt.addColorStop(0.22, rgba(barkLit)); gt.addColorStop(0.5, rgba(bark));
+    gt.addColorStop(0.82, rgba(mixc(bark, barkDk, 0.7))); gt.addColorStop(1, rgba(barkDk));
+    g.fillStyle = gt; trunkPath(); g.fill();
+    g.save(); trunkPath(); g.clip();
+    // furrows in the bark: long wavy dark lines, each with a lit ridge on its sunny side
+    g.lineCap = "round";
+    for (let k = 0; k < 5; k++) {
+      const fx = tl + tw * (0.12 + k * 0.19), y0 = -10 + H * 0.06 * noise1(k * 3.1, 21) ** 2, y1 = foot - H * (0.01 + 0.05 * Math.abs(noise1(k * 1.7, 22)));
+      const lit = clamp(1 - k / 4, 0, 1);
+      for (const [off, col, a, wd] of [[-tw * 0.03, barkLit, 0.35 * lit + 0.05, 0.024], [0, barkDk, 0.6, 0.04]]) {
+        g.strokeStyle = rgba(col, a); g.lineWidth = Math.max(1, tw * wd);
+        g.beginPath();
+        for (let y = y0; y <= y1; y += 6) {
+          const x = fx + off + noise1(y / (H * 0.07) + k * 5, 23) * tw * 0.045 + (y > S.yB - H * 0.08 ? (k < 4 ? -1 : 1) * (y - (S.yB - H * 0.08)) * 0.25 : 0);
+          y === y0 ? g.moveTo(x, y) : g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+    }
+    // short cracks between the furrows, so the bark reads as plates
+    g.strokeStyle = rgba(barkDk, 0.4); g.lineWidth = Math.max(1, tw * 0.016);
+    for (let k = 0; k < 18; k++) {
+      const cx = tl + tw * (0.05 + 1.0 * Math.abs(noise1(k * 2.37, 31))), cy = (foot + 10) * Math.abs(noise1(k * 1.91, 32)) - 10;
+      g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + tw * 0.02, cy + H * 0.012); g.stroke();
+    }
+    // a knot, dark in the middle with a lit lip
+    const kx = tl + tw * 0.42, ky = S.yH - H * 0.04;
+    g.fillStyle = rgba(barkLit, 0.8); g.beginPath(); g.ellipse(kx - tw * 0.012, ky - tw * 0.01, tw * 0.09, tw * 0.13, 0, 0, TAU); g.fill();
+    g.fillStyle = rgba(barkDk); g.beginPath(); g.ellipse(kx + tw * 0.01, ky + tw * 0.01, tw * 0.06, tw * 0.1, 0, 0, TAU); g.fill();
+    // a little shade under the branch where it leaves the trunk
+    const gs = g.createLinearGradient(0, S.B0[1] - H * 0.02, 0, S.B0[1] + H * 0.1);
+    gs.addColorStop(0, rgba(barkDk, 0)); gs.addColorStop(0.3, rgba(barkDk, 0.45)); gs.addColorStop(1, rgba(barkDk, 0));
+    g.fillStyle = gs; g.fillRect(tl - tw, S.B0[1] - H * 0.02, tw * 2.5, H * 0.12);
+    g.restore();
+    root(tl + tw * 0.05, -1, tw * 0.95, H * 0.012);
+    root(tl + tw * 0.4, -1, tw * 0.55, H * 0.008);
+    root(tr - tw * 0.05, 1, tw * 0.6, H * 0.01);
+    // the big branch, tapering away from the trunk; round like the trunk, with a darker
+    // underside and a lit top, each drawn in its own pass so the pieces join cleanly
+    const passes = [[bark, 1, 0, 1], [barkDk, 0.35, 0.3, 0.7]];
+    if (!winter) passes.push([barkLit, 0.22, -0.28, 0.6]);
+    g.lineCap = "round";
+    for (const [col, wk, off, al] of passes) {
+      g.strokeStyle = rgba(col, al);
+      for (let k = 0; k < 40; k++) {
+        const a = S.bez(k / 40), b = S.bez((k + 1) / 40), w = mix(H * 0.045, H * 0.016, k / 40);
+        g.lineWidth = w * wk; g.beginPath(); g.moveTo(a[0], a[1] + w * off); g.lineTo(b[0], b[1] + w * off); g.stroke();
+      }
+    }
+    if (winter) for (let k = 0; k < 40; k++) {
+      const a = S.bez(k / 40), b = S.bez((k + 1) / 40), w = mix(H * 0.045, H * 0.016, k / 40);
+      g.strokeStyle = rgba(shade([236, 240, 248])); g.lineWidth = w * 0.3; g.beginPath(); g.moveTo(a[0], a[1] - w * 0.45); g.lineTo(b[0], b[1] - w * 0.45); g.stroke();
+    }
+    const wind = reduced.matches ? 0 : noise1(t * 0.00012, 9);
+    if (winter) {
+      g.lineCap = "round";
+      for (const [bx, by, mx, my, ex, ey, , depth] of S.twigs) {
+        g.strokeStyle = rgba(bark); g.lineWidth = H * (0.009 - depth * 0.0025);
+        g.beginPath(); g.moveTo(bx, by); g.quadraticCurveTo(mx, my, ex, ey); g.stroke();
+      }
+    } else {
+      // the leaves, drawn darkest first so the lit ones sit on top
+      const sw = (wind + gust.v * gust.dir * 1.6) * LU * 0.8, cache = new Map();
+      for (const l of S.leaves) {
+        const key = l.c * 64 + Math.round(l.sh * 20);
+        let st = cache.get(key);
+        if (!st) { st = rgba(shade(P.leaf[l.c], l.sh)); cache.set(key, st); }
+        g.fillStyle = st;
+        const z = LU * l.s;
+        g.fillRect(l.x - z / 2 + sw * l.sway, l.y - z * 0.4, z, z * 0.8);
+      }
+    }
+    // fireflies: small soft dots of light on summer nights
+    if (flies.length && L.night) {
+      for (const f of flies) {
+        const a = 0.5 + 0.5 * Math.sin(t * 0.002 + f.ph);
+        const fg = g.createRadialGradient(f.x, f.y, 0, f.x, f.y, LU * 1.4);
+        fg.addColorStop(0, `rgba(220,255,150,${0.22 * a})`); fg.addColorStop(1, "rgba(220,255,150,0)");
+        g.fillStyle = fg; g.fillRect(f.x - LU * 1.4, f.y - LU * 1.4, LU * 2.8, LU * 2.8);
+      }
+    }
+  }
+
+  /* ── stamps: single dots on top of the painted scene ─────────────────── */
+
+  // a stamp is one dot, or a small square of dots (w) so ropes, leaves and flakes keep their size whatever the dot size
+  function stampW(x, y, col, a, w) {
+    const n = Math.max(1, Math.round((w * LU) / cw));
+    for (let u = 0; u < n; u++) for (let v = 0; v < n; v++) stamp(x + (u - (n - 1) / 2) * cw, y + (v - (n - 1) / 2) * ch, "", col, a);
+  }
+  function stamp(x, y, glyph, col, a) {
+    const q = Math.floor(x / cw), r = Math.floor(y / ch);
+    if (q < 0 || r < 0 || q >= cols || r >= rows) return;
+    const i = r * cols + q;
+    if (a <= (stA[i] || 0)) return;
+    stG[i] = glyph; stC[i] = col; stA[i] = a;
+  }
+  function lineGlyph(dx, dy) {
+    const d = Math.hypot(dx, dy) || 1;
+    if (Math.abs(dy) < 0.38 * d) return "-";
+    if (Math.abs(dx) < 0.38 * d) return "|";
+    return dx * dy > 0 ? "\\" : "/";
+  }
+  function stampLine(x0, y0, x1, y1, glyph, col) {
+    const n = Math.ceil(Math.max(Math.abs(x1 - x0) / cw, Math.abs(y1 - y0) / ch) * 1.2) + 1;
+    const g = glyph || lineGlyph(x1 - x0, y1 - y0);
+    for (let k = 0; k <= n; k++) stampW(mix(x0, x1, k / n), mix(y0, y1, k / n), col, 1, 1);
+  }
+
+  function stampThings(t, dt) {
+    stA.fill(0);
+    // hanging fronds that move in the breeze: lit on the sunny left edge, in shade on the right,
+    // speckled with the season's leaf colours, narrowing and fraying toward the tip
+    {
+      const P0 = PAL[season], wind = reduced.matches ? 0 : noise1(t * 0.00012, 9), win = season === "winter";
+      // the few colours a frond uses, worked out once a frame rather than for every dot
+      const LUT = [];
+      for (let ci = 0; ci < 4; ci++) { const base = win ? P0.strand : mixc(P0.strand, P0.leaf[ci], 0.55), row = []; for (let k = 0; k < 16; k++) row.push(shade(base, 0.4 + k * 0.077)); LUT.push(row); }
+      const hash = (a, b, c) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453; return v - Math.floor(v); };
+      for (const s of S.strands) {
+        // exactly one step per row of dots, so no row of a frond is ever skipped
+        const n = Math.max(2, Math.ceil(s.len / ch));
+        const wd = Math.max(1, Math.round(((win ? 0.3 : 1) * s.w * W * 0.016) / cw));
+        const sway0 = (wind * 0.6 + 0.4 * Math.sin(t * 0.0007 + s.ph) + gust.v * (gust.dir * 2.4 + 0.5 * Math.sin(t * 0.006 + s.ph))) * H * 0.018;
+        for (let q = 0; q <= n; q++) {
+          const v = q / n, sway = sway0 * v * v, y = s.y0 + q * ch;
+          // a narrower tip; the width and the slight wander change smoothly down the frond, with no breaks
+          const yy = q, rowi = q;
+          const wq = Math.max(1, Math.round(wd * (1 - v * 0.5) * (1 + 0.22 * noise1(yy / 5, s.seed % 97))));
+          const dx = noise1(yy / 9, (s.seed % 89) + 3) * cw * 0.9;
+          for (let u = 0; u < wq; u++) {
+            const r = hash(s.seed, rowi, u);
+            // only the edges fray, and the last few rows thin out to a ragged tip
+            if ((u === 0 || u === wq - 1) && wq > 2 && r < 0.18 + v * 0.25) continue;
+            if (v > 0.85 && r < (v - 0.85) * 3.5) continue;
+            const f = wq > 1 ? u / (wq - 1) : 0.4;
+            const sh = clamp((1.3 - f * 0.6) * (0.72 + v * 0.38) + (r - 0.5) * 0.35, 0.4, 1.55);
+            const col = LUT[(s.c + (r * 2.4 | 0)) % 4][Math.min(15, Math.round((sh - 0.4) / 0.077))];
+            stamp(s.x + sway + dx + (u - (wq - 1) / 2) * cw, y, "", col, q === n ? 0.6 : 0.92);
+          }
+        }
+      }
+    }
+    // ropes and the seat
+    const [e1, e2] = seatEnds();
+    const rope = shade([228, 206, 156], 1.1);
+    stampLine(S.p1[0], S.p1[1], e1[0], e1[1], null, rope);
+    stampLine(S.p2[0], S.p2[1], e2[0], e2[1], null, rope);
+    const wood = shade([196, 150, 98], 1.1), woodD = shade([120, 84, 52], 1.1);
+    stampLine(e1[0] - LU * 0.5, e1[1], e2[0] + LU * 0.5, e2[1], "=", wood);
+    stampLine(e1[0], e1[1] + LU, e2[0], e2[1] + LU, "-", woodD);
+    if (season === "winter") stampLine(e1[0] + LU, e1[1] - LU, e2[0] - LU, e2[1] - LU, "_", shade([240, 244, 250], 1.1));
+    // the knots where the ropes meet the branch
+    stampW(S.p1[0], S.p1[1], rope, 1, 1.4); stampW(S.p2[0], S.p2[1], rope, 1, 1.4);
+    // stars between the leaves at night
+    if (L.night) for (const s of S.stars) {
+      const tw = 0.5 + 0.5 * Math.sin(t * 0.0012 + s.ph);
+      const i = Math.floor(s.y / ch) * cols + Math.floor(s.x / cw);
+      if (kind[i] === 1 && s.y < S.yH - H * 0.12) stamp(s.x, s.y, s.b > 0.85 ? "+" : ".", [230, 234, 255], 0.3 + tw * 0.6);
+    }
+    // sparkles on the water: many in sunlight, gathered under the sun or moon, fewer at night
+    const want = (L.night ? 18 : 40 + 90 * L.light) * (season === "winter" ? 0.4 : 1) * (W < 700 ? 0.6 : 1);
+    if (!reduced.matches) while (sparkles.length < want) {
+      const near = Math.random() < 0.55, x = near ? S.sunX + (Math.random() + Math.random() - 1) * W * 0.12 : Math.random() * W;
+      sparkles.push({ x, y: mix(S.yH + ch, S.yB - ch * 0.5, Math.random() ** 0.8), age: 0, life: 0.6 + Math.random() * 1.6 });
+    }
+    for (let k = sparkles.length - 1; k >= 0; k--) {
+      const s = sparkles[k];
+      s.age += dt;
+      if (s.age > s.life) { sparkles.splice(k, 1); continue; }
+      const a = Math.sin((s.age / s.life) * Math.PI);
+      // only on open water, never on the trunk or a strand in front of it
+      if (kind[Math.floor(s.y / ch) * cols + Math.floor(s.x / cw)] === 2) stampW(s.x, s.y, L.night ? [214, 226, 255] : [255, 252, 236], a, a > 0.75 ? 1 : 0.5);
+    }
+    // falling leaves, flakes or fluff
+    const P = PAL[season];
+    for (const f of fall) {
+      if (f.rest > 0) {
+        f.rest -= dt;
+        if (f.rest <= 0) Object.assign(f, newFall(false));
+      } else {
+        f.y += f.v * dt * f.s;
+        f.x += (Math.sin(t * 0.0011 + f.ph) * 14 + noise1(t * 0.00012, 9) * 10 + gust.v * gust.dir * W * 0.12) * dt;
+        // leaves settle on the grass or float on the water a while, then the tree lets go of another
+        if (f.y > S.yB + (H - S.yB) * 0.1 && Math.random() < dt * 0.8) f.rest = 4 + Math.random() * 6;
+        if (f.y > H + 10 || f.x < -20 || f.x > W + 20) Object.assign(f, newFall(false));
+      }
+      const fade = f.rest > 0 ? Math.min(1, f.rest / 2) : 1;
+      if (season === "winter") stampW(f.x, f.y, L.night ? [220, 228, 250] : [255, 255, 255], 0.9 * fade, f.s > 1.1 ? 1 : 0.5);
+      else if (season === "autumn") stampW(f.x, f.y, shade(P.leaf[f.c], 1.25), 0.95 * fade, 1);
+      else if (season === "spring") stampW(f.x, f.y, shade(P.leaf[f.c], 1.2), 0.9 * fade, 1);
+      else stampW(f.x, f.y, shade(P.leaf[f.c], 1.2), 0.9 * fade, 1);
+    }
+    stepBlown(dt);
+    // fireflies drift
+    for (const f of flies) {
+      f.x += noise1(t * 0.0003 + f.s, 1) * 12 * dt;
+      f.y += noise1(t * 0.0003 + f.s + 9, 2) * 8 * dt;
+      if (f.x < 0) f.x = W; if (f.x > W) f.x = 0;
+      f.y = clamp(f.y, H * 0.35, H * 0.95);
+      if (L.night) stampW(f.x, f.y, [226, 255, 160], 1, 1);
+    }
+  }
+
+  /* ── turning the painted cells into dots ───────────────────────────── */
+
+  function present() {
+    const d = pc.getImageData(0, 0, cols, rows).data;
+    const fd = fxOn ? fxc.getImageData(0, 0, cols, rows).data : null;
+    const td = tileImg.data;
+    // the lake mirrors what is above it: the hills and sky faintly, the tree, fronds and swing more strongly,
+    // squeezed a little by distance and broken up by the ripples (ice only gives back a dim, still image)
+    const rH = S.yH / ch, rB = S.yB / ch, ice = season === "winter", now = performance.now();
+    // each cell becomes one dot of its own colour; stamps (ropes, sparkles, leaves, snow) replace a dot's colour
+    for (let r = 0, i = 0; r < rows; r++) {
+      const below = r - rH, rm = Math.round(rH - below * 1.3), fade = 1 - 0.35 * clamp(below / (rB - rH), 0, 1);
+      const wob = ice ? 0 : Math.round(Math.sin(r * 0.9 + now * 0.0015) * (0.6 + below * 0.05) + Math.sin(r * 0.37 - now * 0.0009) * 0.6);
+      for (let q = 0; q < cols; q++, i++) {
+        let R0 = d[i * 4], G0 = d[i * 4 + 1], B0 = d[i * 4 + 2];
+        if (kind[i] === 2 && rm >= 0) {
+          const src = rm * cols + clamp(q + wob, 0, cols - 1);
+          const obj = kind[src] === 0 || (stA[src] > 0.5 && stG[src] === "");
+          const a = (ice ? (obj ? 0.22 : 0.1) : (obj ? 0.62 : 0.3)) * fade;
+          R0 = mix(R0, mix(fin[src * 3] * 0.82, R0, 0.25), a); G0 = mix(G0, mix(fin[src * 3 + 1] * 0.82, G0, 0.25), a); B0 = mix(B0, mix(fin[src * 3 + 2] * 0.82, B0, 0.25), a);
+        }
+        if (fd && fd[i * 4 + 3] && (kind[i] === 1 || kind[i] === 2 || (birdBox && q * cw >= birdBox[0] && q * cw <= birdBox[2] && r * ch >= birdBox[1] && r * ch <= birdBox[3]))) { const a = fd[i * 4 + 3] / 255; R0 = mix(R0, fd[i * 4], a); G0 = mix(G0, fd[i * 4 + 1], a); B0 = mix(B0, fd[i * 4 + 2], a); }
+        if (stA[i] > 0) { const a = stA[i], c = stC[i]; R0 = mix(R0, c[0], a); G0 = mix(G0, c[1], a); B0 = mix(B0, c[2], a); }
+        fin[i * 3] = R0; fin[i * 3 + 1] = G0; fin[i * 3 + 2] = B0;
+        // a little grain from dot to dot, like a printed picture
+        const k = 1.08 + ((((q * 73856093) ^ (r * 19349663)) >>> 0) % 97) / 97 * 0.1 - 0.05;
+        td[i * 4] = R0 * k; td[i * 4 + 1] = G0 * k; td[i * 4 + 2] = B0 * k; td[i * 4 + 3] = 255;
+      }
+    }
+    tc.putImageData(tileImg, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(tile, 0, 0, cols * cw * DPR, rows * ch * DPR);
+    // the dot screen on top: dark between the dots, clear inside them
+    ctx.drawImage(dots, 0, 0);
+  }
+
+  // A sheet the size of the screen, dark everywhere except a round hole for every dot.
+  const dots = document.createElement("canvas");
+  function buildDots() {
+    dots.width = canvas.width; dots.height = canvas.height;
+    const g = dots.getContext("2d");
+    const cp = cw * DPR;
+    g.fillStyle = "rgba(6,8,14,0.8)";
+    g.fillRect(0, 0, dots.width, dots.height);
+    g.globalCompositeOperation = "destination-out";
+    g.beginPath();
+    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) { const x = (q + 0.5) * cp, y = (r + 0.5) * cp; g.moveTo(x + cp * 0.4, y); g.arc(x, y, cp * 0.4, 0, TAU); }
+    g.fill();
+  }
+
+  // Which cells are open sky and which are open water, so each gets its own kind of character
+  // (and the stars only come out where the sky shows through the leaves).
+  let kind = new Uint8Array(0);
+  function buildKinds() {
+    const m = document.createElement("canvas");
+    m.width = cols; m.height = rows;
+    const g = m.getContext("2d", { willReadFrequently: true });
+    g.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
+    g.fillStyle = "#f00"; g.fillRect(0, 0, W, S.yH);
+    g.fillStyle = "#0f0"; g.fillRect(0, S.yH, W, S.yB - S.yH - H * 0.008);
+    g.fillStyle = "#00f"; g.fillRect(0, S.yB + H * 0.015, W, H);
+    g.fillStyle = "#000";
+    if (season !== "winter") for (const l of S.leaves) { const z = LU * l.s; g.fillRect(l.x - z / 2 - LU * 0.8, l.y - z * 0.4, z + LU * 1.6, z * 0.8); }
+    else for (const [bx, by, mx, my, ex, ey] of S.twigs) { g.lineWidth = LU * 1.2; g.strokeStyle = "#000"; g.beginPath(); g.moveTo(bx, by); g.lineTo(ex, ey); g.stroke(); }
+    for (let k = 0; k <= 40; k++) { const p = S.bez(k / 40); g.beginPath(); g.arc(p[0], p[1], H * 0.03, 0, TAU); g.fill(); }
+    g.fillRect(S.tx - S.tw * 0.4, 0, S.tw * 0.95, S.yB + H * 0.08);
+    const d = g.getImageData(0, 0, cols, rows).data;
+    kind = new Uint8Array(cols * rows);
+    for (let i = 0; i < cols * rows; i++) kind[i] = d[i * 4] > 128 ? 1 : d[i * 4 + 1] > 128 ? 2 : d[i * 4 + 2] > 128 ? 3 : 0;
+  }
+
+  /* ── frame ────────────────────────────────────────────────────────── */
+
+  let last = performance.now();
+  function frame(t) {
+    const dt = Math.min(0.05, (t - last) / 1000);
+    last = t;
+    stepClock(t, dt);
+    L = lightAt(hour);
+    stepGust(t);
+    stepSwing(t, dt);
+    stepLanterns(dt); stepBird(t); stepDucks(t, dt);
+    for (let k = ripples.length - 1; k >= 0; k--) { ripples[k].age += dt; if (ripples[k].age > (ripples[k].life || 3.2)) ripples.splice(k, 1); }
+    paintScene(t);
+    paintFx(t, dt);
+    stampThings(t, dt);
+    present();
+    requestAnimationFrame(frame);
+  }
+
+  /* ── the panel: same clock, scrubber and seasons as Koi Valley, The Pond and The Forest ─ */
+
+  const timeEl = document.getElementById("sw-time"), phaseEl = document.getElementById("sw-phase"), slider = document.getElementById("sw-hour");
+  function phaseOf(h) {
+    if (h < 5) return "Deep night"; if (h < 6.3) return "Before dawn"; if (h < 8) return "Sunrise";
+    if (h < 11.5) return "Morning"; if (h < 14.5) return "Midday"; if (h < 17.3) return "Afternoon";
+    if (h < 18.9) return "Golden hour"; if (h < 20.2) return "Dusk"; return "Night";
+  }
+  // The day follows the clock until someone scrubs; 50 seconds after the last scrub it time-lapses
+  // forward to the real time and follows the clock again.
+  let lastScrub = performance.now(), tween = null, clockTick = 0;
+  function setHour(h, fromSlider) {
+    hour = ((h % 24) + 24) % 24;
+    const hh = Math.floor(hour), mm = Math.floor((hour - hh) * 60);
+    if (timeEl) timeEl.textContent = String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
+    if (phaseEl) phaseEl.textContent = phaseOf(hour);
+    if (slider && !fromSlider) slider.value = hour.toFixed(2);
+    document.documentElement.dataset.night = lightAt(hour).night ? "1" : "0";
+  }
+  function scrubTo(h) { live = false; tween = null; lastScrub = performance.now(); setHour(h); }
+  function stepClock(now, dt) {
+    if (tween) {
+      const p = clamp((now - tween.t0) / tween.dur, 0, 1), e = p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
+      setHour(tween.from + tween.d * e);
+      if (p >= 1) { tween = null; live = true; }
+    } else if (live && (clockTick += dt) > 20) { clockTick = 0; setHour(nowHour()); }
+    else if (!live && now - lastScrub > 50000) {
+      const ahead = (((nowHour() - hour) % 24) + 24) % 24;
+      tween = { from: hour, d: ahead, t0: now, dur: reduced.matches ? 1 : clamp(ahead * 450, 2500, 9000) };
+    }
+  }
+  setHour(hour);
+  if (slider) {
+    slider.addEventListener("input", () => scrubTo(+slider.value));
+    // Endless scrub: dragging past either end wraps around and keeps going.
+    let drag = null;
+    slider.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); slider.focus(); slider.setPointerCapture(e.pointerId);
+      const r = slider.getBoundingClientRect();
+      drag = { id: e.pointerId, x: e.clientX, w: r.width, h: clamp((e.clientX - r.left) / r.width, 0, 1) * 24 };
+      scrubTo(drag.h);
+    });
+    slider.addEventListener("pointermove", (e) => { if (drag && e.pointerId === drag.id) scrubTo(drag.h + ((e.clientX - drag.x) / drag.w) * 24); });
+    const end = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+    slider.addEventListener("pointerup", end); slider.addEventListener("pointercancel", end);
+    slider.addEventListener("keydown", (e) => {
+      const step = e.shiftKey ? 1 : 0.25;
+      if (e.key === "ArrowRight" || e.key === "ArrowUp") { e.preventDefault(); scrubTo(hour + step); }
+      else if (e.key === "ArrowLeft" || e.key === "ArrowDown") { e.preventDefault(); scrubTo(hour - step); }
+    });
+  }
+  const panel = document.querySelector(".sw-panel"), toggle = document.getElementById("sw-toggle"), seasonNow = document.getElementById("sw-season");
+  const seasonChips = [...document.querySelectorAll("[data-season]")];
+  function syncSeason() {
+    for (const b of seasonChips) b.setAttribute("aria-pressed", b.dataset.season === season ? "true" : "false");
+    document.documentElement.dataset.season = season;
+    if (seasonNow) seasonNow.textContent = season[0].toUpperCase() + season.slice(1);
+  }
+  // On phones the panel folds into a pill showing the time and season, like Koi Valley's clock.
+  if (panel && toggle) toggle.addEventListener("click", () => {
+    if (innerWidth > 600) return;
+    const open = !panel.classList.contains("open");
+    panel.classList.toggle("open", open); toggle.setAttribute("aria-expanded", String(open));
+  });
+  for (const b of seasonChips) b.addEventListener("click", () => { season = b.dataset.season; syncSeason(); placeFall(); buildKinds(); });
+  syncSeason();
+
+  /* ── setup ────────────────────────────────────────────────────────── */
+
+  function resize() {
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    // square cells, one dot each: about two hundred dots across a phone
+    LU = clamp(Math.round(Math.min(W, H * 1.4) / 170), 4, 8);
+    cw = ch = LU / 2;
+    cols = Math.ceil(W / cw);
+    rows = Math.ceil(H / ch);
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + "px";
+    canvas.style.height = H + "px";
+    paint.width = tile.width = fx.width = cols;
+    paint.height = tile.height = fx.height = rows;
+    fin = new Float32Array(cols * rows * 3);
+    tileImg = tc.createImageData(cols, rows);
+    stG = new Array(cols * rows); stC = new Array(cols * rows); stA = new Float32Array(cols * rows);
+    layout();
+    buildDots();
+    buildKinds();
+    placeFall();
+    sparkles.length = 0;
+  }
+  resize();
+  let rt = 0;
+  window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(resize, 150); });
+
+  // Grab the seat and pull it, or tap beside it to give it a push. A tap on the water sends out a ring and a few sparkles.
+  function nearSeat(x, y) {
+    const [e1, e2] = seatEnds();
+    return x > Math.min(e1[0], e2[0]) - S.seatW * 0.3 && x < Math.max(e1[0], e2[0]) + S.seatW * 0.3 && y > (e1[1] + e2[1]) / 2 - H * 0.12 && y < (e1[1] + e2[1]) / 2 + H * 0.06;
+  }
+  const pivotX = () => (S.p1[0] + S.p2[0]) / 2, pivotY = () => (S.p1[1] + S.p2[1]) / 2;
+  canvas.addEventListener("pointerdown", (e) => {
+    const x = e.clientX, y = e.clientY;
+    if (bird && bird.st === "sit" && Math.hypot(x - bird.x, y - bird.y) < Math.max(80, W * 0.08)) { bird.stay = 0; }
+    if (nearSeat(x, y)) {
+      canvas.setPointerCapture(e.pointerId);
+      swing.grab = { id: e.pointerId, a: swing.a, t: performance.now() };
+      return;
+    }
+    if (y > S.yH && y < S.yB) {
+      if (season === "winter") {
+        // on the frozen lake a tap cracks the ice in a small star, which heals over in a few seconds
+        const arms = [], n = 5 + ((Math.random() * 3) | 0);
+        for (let k = 0; k < n; k++) arms.push(S.crackLine(x, y, (k / n) * TAU + Math.random() * 0.6, Math.min(W, H) * (0.05 + Math.random() * 0.06), Math.random));
+        ripples.push({ x, y, age: 0, life: 9, arms });
+        for (let k = 0; k < 4; k++) sparkles.push({ x: x + (Math.random() - 0.5) * W * 0.03, y: clamp(y + (Math.random() - 0.5) * H * 0.015, S.yH + ch, S.yB - ch), age: 0, life: 0.4 + Math.random() * 0.6 });
+        return;
+      }
+      ripples.push({ x, y, r0: LU, age: 0 });
+      if (L.night && lanterns.length < 9) addLantern(x, y, 0);
+      for (let k = 0; k < 10; k++) sparkles.push({ x: x + (Math.random() - 0.5) * W * 0.08, y: clamp(y + (Math.random() - 0.5) * H * 0.04, S.yH + ch, S.yB - ch), age: 0, life: 0.6 + Math.random() * 1.2 });
+      return;
+    }
+    // anywhere else gives the swing a push away from the tap
+    // a push in the direction it is already going adds up, so quick taps can send it right over the top
+    const dir = Math.abs(swing.w) > 0.3 ? Math.sign(swing.w) : (x < pivotX() ? 1 : -1);
+    swing.w += dir * 0.5;
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!swing.grab || e.pointerId !== swing.grab.id) return;
+    // the seat follows the finger all the way round the branch if you like
+    const a = Math.atan2(e.clientX - pivotX(), e.clientY - pivotY());
+    const now = performance.now(), dts = Math.max(0.008, (now - swing.grab.t) / 1000);
+    let da = a - swing.a; if (da > Math.PI) da -= TAU; else if (da < -Math.PI) da += TAU;
+    swing.w = mix(swing.w, da / dts, 0.5);
+    swing.a = a; swing.grab.t = now;
+  });
+  const release = (e) => { if (swing.grab && e.pointerId === swing.grab.id) { swing.grab = null; swing.w = clamp(swing.w, -6, 6); } };
+  canvas.addEventListener("pointerup", release);
+  canvas.addEventListener("pointercancel", release);
+
+  // Let the mono font arrive before the page starts (the status line uses it).
+  const start = () => requestAnimationFrame(frame);
+  if (document.fonts && document.fonts.load) document.fonts.load('600 14px "IBM Plex Mono"').then(start, start);
+  else start();
+})();
