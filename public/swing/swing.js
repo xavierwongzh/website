@@ -160,9 +160,23 @@
     // patches of shade and light on the grass
     const patches = [];
     for (let k = 0; k < 18; k++) patches.push({ x: R() * W, y: yB + (H - yB) * (0.15 + R() * 0.9), rx: W * (0.08 + R() * 0.16), ry: H * (0.02 + R() * 0.04), d: R() < 0.6 });
+    // cracks in the winter ice: long thin lines running mostly across, flattened by distance
+    const crackLine = (x, y, a, len, rr) => {
+      const pts = [[x, y]];
+      for (let k = 0; k < 10; k++) { a += (rr() - 0.5) * 0.9; x += Math.cos(a) * len / 10; y += Math.sin(a) * len / 10 * 0.3; pts.push([x, clamp(y, yH + 2, yB - 2)]); }
+      return pts;
+    };
+    const ice = [];
+    for (let k = 0; k < 9; k++) {
+      const x = R() * W, y = mix(yH, yB, 0.15 + R() * 0.8), a = (R() < 0.5 ? 0 : Math.PI) + (R() - 0.5) * 0.8, len = W * (0.12 + R() * 0.2);
+      ice.push(crackLine(x, y, a, len, R));
+      if (R() < 0.6) ice.push(crackLine(x + Math.cos(a) * len * 0.4, y, a + (R() < 0.5 ? 0.9 : -0.9), len * 0.45, R));
+    }
+    const drifts = [];
+    for (let k = 0; k < 10; k++) drifts.push({ x: R() * W, y: mix(yH, yB, 0.1 + R() * 0.9), rx: W * (0.05 + R() * 0.12), ry: (yB - yH) * (0.02 + R() * 0.03) });
     const stars = [];
     for (let k = 0; k < 90; k++) stars.push({ x: R() * W, y: R() * yH * 0.95, ph: R() * TAU, b: R() });
-    S = { portrait, yH, yB, tw, tx, sx, seatW, B0, B1, B2, bez, branchY, p1, p2, seatY, blobs, leaves, strands, twigs, patches, stars };
+    S = { ice, drifts, crackLine, portrait, yH, yB, tw, tx, sx, seatW, B0, B1, B2, bez, branchY, p1, p2, seatY, blobs, leaves, strands, twigs, patches, stars };
     swing.len = seatY - (p1[1] + p2[1]) / 2;
   }
 
@@ -251,41 +265,84 @@
     for (let x = W * 0.1; x <= W * 0.5; x += 3) g.lineTo(x, top + H * (0.035 + 0.012 * noise1(x / (W * 0.012), 5) + 0.01 * Math.sin(x / (W * 0.02))));
     g.lineTo(W * 0.5, top - 4); g.closePath(); g.fill();
     g.restore();
-    // Water: sky colour near the far shore, deeper toward us, with slow bands of light
+    // Water: sky colour near the far shore, deeper toward us, with slow bands of light.
+    // In winter the lake is frozen: still, pale ice with cracks and drifts of snow.
     const wc = shade(P.water);
-    gr = g.createLinearGradient(0, S.yH, 0, S.yB);
-    gr.addColorStop(0, rgba(mixc(wc, L.hor, 0.45)));
-    gr.addColorStop(1, rgba(mixc(wc, [10, 20, 30], 0.25)));
-    g.fillStyle = gr;
-    g.fillRect(0, S.yH, W, S.yB - S.yH + 4);
-    // reflection of the hills just under the far shore
-    g.fillStyle = rgba(mixc(hillC, wc, 0.5), 0.5);
-    g.fillRect(0, S.yH, W, H * 0.025);
-    const bands = Math.ceil((S.yB - S.yH) / ch);
-    for (let k = 0; k < bands; k++) {
-      const y = S.yH + k * ch;
-      for (let x = 0; x < W; x += LU * 3) {
-        const n = noise1(x / (W * 0.08) + t * 0.00006 * (1 + k * 0.05) + k * 7.3, k);
-        if (n > 0.35) { g.fillStyle = rgba(mixc(wc, [255, 255, 255], winter ? 0.12 : 0.22), (n - 0.35) * 0.9); g.fillRect(x, y, LU * 3, ch); }
+    if (winter) {
+      const iceC = shade([150, 182, 214]);
+      gr = g.createLinearGradient(0, S.yH, 0, S.yB);
+      gr.addColorStop(0, rgba(mixc(iceC, L.hor, 0.35)));
+      gr.addColorStop(1, rgba(mixc(iceC, [70, 96, 130], 0.3)));
+      g.fillStyle = gr;
+      g.fillRect(0, S.yH, W, S.yB - S.yH + 4);
+      // the hills show faintly in the polished ice
+      g.fillStyle = rgba(mixc(hillC, iceC, 0.6), 0.35);
+      g.fillRect(0, S.yH, W, H * 0.02);
+      // mottled ice: clearer dark patches and milky ones, standing still
+      const bands = Math.ceil((S.yB - S.yH) / ch);
+      for (let k = 0; k < bands; k++) {
+        const y = S.yH + k * ch;
+        for (let x = 0; x < W; x += LU * 3) {
+          const n = noise1(x / (W * 0.1) + k * 0.37, 41);
+          if (n > 0.3) { g.fillStyle = rgba([255, 255, 255], (n - 0.3) * 0.35); g.fillRect(x, y, LU * 3, ch); }
+          else if (n < -0.45) { g.fillStyle = rgba(shade([60, 84, 116]), (-0.45 - n) * 0.5); g.fillRect(x, y, LU * 3, ch); }
+        }
       }
-    }
-    // a path of light under the sun or moon
-    const pg = g.createLinearGradient(sunX - W * 0.1, 0, sunX + W * 0.1, 0);
-    pg.addColorStop(0, rgba(sc, 0)); pg.addColorStop(0.5, rgba(sc, day ? 0.18 : 0.12)); pg.addColorStop(1, rgba(sc, 0));
-    g.fillStyle = pg;
-    g.fillRect(sunX - W * 0.1, S.yH, W * 0.2, S.yB - S.yH);
-    // ripples from taps on the water
-    for (const r of ripples) {
-      const life = r.age / 3.2, R = r.r0 + r.age * Math.min(W, H) * 0.05;
-      g.strokeStyle = rgba(mixc(wc, [255, 255, 255], 0.6), (1 - life) * 0.6);
-      g.lineWidth = ch * 0.6;
-      g.beginPath(); g.ellipse(r.x, r.y, R, R * 0.28, 0, 0, TAU); g.stroke();
+      // drifts of snow lying on the ice
+      for (const d of S.drifts) { g.fillStyle = rgba(shade([238, 242, 250]), 0.28); g.beginPath(); g.ellipse(d.x, d.y, d.rx, d.ry * 0.6, 0, 0, TAU); g.fill(); }
+      // cracks: a dark line with a bright edge
+      g.lineCap = "round"; g.lineJoin = "round";
+      const crack = (pts, a) => {
+        for (const [dy, col, al] of [[ch * 0.5, [250, 252, 255], 0.5 * a], [0, [58, 80, 110], 0.75 * a]]) {
+          g.strokeStyle = rgba(shade(col), al); g.lineWidth = Math.max(1, cw * 0.9);
+          g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y + dy) : g.moveTo(x, y + dy))); g.stroke();
+        }
+      };
+      for (const c of S.ice) crack(c, 1);
+      // fresh cracks from taps, which slowly heal over
+      for (const r of ripples) for (const arm of r.arms || []) crack(arm, clamp(1 - r.age / r.life, 0, 1) * clamp(r.age * 6, 0, 1));
+      // a soft sheen under the sun or moon
+      const pg = g.createLinearGradient(sunX - W * 0.12, 0, sunX + W * 0.12, 0);
+      pg.addColorStop(0, rgba(sc, 0)); pg.addColorStop(0.5, rgba(sc, day ? 0.14 : 0.08)); pg.addColorStop(1, rgba(sc, 0));
+      g.fillStyle = pg; g.fillRect(sunX - W * 0.12, S.yH, W * 0.24, S.yB - S.yH);
+    } else {
+      gr = g.createLinearGradient(0, S.yH, 0, S.yB);
+      gr.addColorStop(0, rgba(mixc(wc, L.hor, 0.45)));
+      gr.addColorStop(1, rgba(mixc(wc, [10, 20, 30], 0.25)));
+      g.fillStyle = gr;
+      g.fillRect(0, S.yH, W, S.yB - S.yH + 4);
+      // reflection of the hills just under the far shore
+      g.fillStyle = rgba(mixc(hillC, wc, 0.5), 0.5);
+      g.fillRect(0, S.yH, W, H * 0.025);
+      const bands = Math.ceil((S.yB - S.yH) / ch);
+      for (let k = 0; k < bands; k++) {
+        const y = S.yH + k * ch;
+        for (let x = 0; x < W; x += LU * 3) {
+          const n = noise1(x / (W * 0.08) + t * 0.00006 * (1 + k * 0.05) + k * 7.3, k);
+          if (n > 0.35) { g.fillStyle = rgba(mixc(wc, [255, 255, 255], winter ? 0.12 : 0.22), (n - 0.35) * 0.9); g.fillRect(x, y, LU * 3, ch); }
+        }
+      }
+      // a path of light under the sun or moon
+      const pg = g.createLinearGradient(sunX - W * 0.1, 0, sunX + W * 0.1, 0);
+      pg.addColorStop(0, rgba(sc, 0)); pg.addColorStop(0.5, rgba(sc, day ? 0.18 : 0.12)); pg.addColorStop(1, rgba(sc, 0));
+      g.fillStyle = pg;
+      g.fillRect(sunX - W * 0.1, S.yH, W * 0.2, S.yB - S.yH);
+      // ripples from taps on the water
+      for (const r of ripples) {
+        if (r.arms) continue;
+        const life = r.age / 3.2, R = r.r0 + r.age * Math.min(W, H) * 0.05;
+        g.strokeStyle = rgba(mixc(wc, [255, 255, 255], 0.6), (1 - life) * 0.6);
+        g.lineWidth = ch * 0.6;
+        g.beginPath(); g.ellipse(r.x, r.y, R, R * 0.28, 0, 0, TAU); g.stroke();
+      }
     }
     // Near bank and grass, with patches of shade
     g.fillStyle = rgba(shade(P.grass));
     g.beginPath(); g.moveTo(0, H + 2);
     for (let x = 0; x <= W + 8; x += 8) g.lineTo(x, S.yB + H * 0.008 * noise1(x / (W * 0.05), 3));
     g.lineTo(W, H + 2); g.closePath(); g.fill();
+    // where the snowy bank meets the ice, a thin shadow line so the frozen lake keeps its edge
+    if (winter) { g.strokeStyle = rgba(shade([70, 92, 124]), 0.5); g.lineWidth = ch * 1.2; g.beginPath(); for (let x = 0; x <= W + 8; x += 8) { const y = S.yB + H * 0.008 * noise1(x / (W * 0.05), 3) - ch * 0.4; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
     for (const p of S.patches) {
       g.fillStyle = rgba(p.d ? shade(P.grass2, 0.85) : shade(mixc(P.grass, [255, 250, 220], 0.2)), p.d ? 0.55 : 0.35);
       g.beginPath(); g.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, TAU); g.fill();
@@ -294,23 +351,81 @@
     const [e1, e2] = seatEnds();
     g.fillStyle = rgba([0, 0, 0], 0.18 * L.light);
     g.beginPath(); g.ellipse((e1[0] + e2[0]) / 2, S.yB + H * 0.04, S.seatW * 0.55, H * 0.012, 0, 0, TAU); g.fill();
-    // The tree: trunk on the right with a flared foot
-    const bark = shade([66, 44, 30]), barkLit = shade([110, 80, 56]);
-    const tl = S.tx - S.tw / 2, tr = S.tx + S.tw / 2, foot = S.yB + H * 0.07;
-    g.fillStyle = rgba(bark);
-    g.beginPath(); g.moveTo(tl - S.tw * 0.5, foot); g.quadraticCurveTo(tl, foot - H * 0.03, tl + S.tw * 0.05, S.yB - H * 0.05);
-    g.lineTo(tl + S.tw * 0.12, -10); g.lineTo(tr + 4, -10); g.lineTo(tr + S.tw * 0.2, foot); g.closePath(); g.fill();
-    g.fillStyle = rgba(barkLit, 0.7);
-    g.fillRect(tl + S.tw * 0.1, 0, S.tw * 0.12, S.yB - H * 0.05);
-    // ridges in the bark
-    g.fillStyle = rgba(mixc(bark, [0, 0, 0], 0.4), 0.6);
-    for (let k = 0; k < 4; k++) g.fillRect(tl + S.tw * (0.35 + k * 0.17), 0, S.tw * 0.04, S.yB - H * 0.03);
-    // the big branch, tapering away from the trunk
-    for (let k = 0; k < 40; k++) {
+    // The tree: a round trunk on the right, lit from the left and in shade on the right,
+    // with furrowed bark, a knot, and roots spreading into the grass
+    const bark = shade([66, 44, 30]), barkLit = shade([128, 94, 64]), barkDk = shade([30, 20, 14]);
+    const tl = S.tx - S.tw / 2, tr = S.tx + S.tw / 2, foot = S.yB + H * 0.07, tw = S.tw;
+    // its shadow on the grass, falling away from the light
+    g.fillStyle = rgba([0, 0, 0], 0.22 * L.light);
+    g.beginPath(); g.ellipse(S.tx + tw * 0.1, foot - H * 0.005, tw * 1.25, H * 0.022, 0, 0, TAU); g.fill();
+    // roots: low wedges that flare out from the foot and sink into the grass
+    const root = (x0, dir, len, hgt) => {
+      const gx = g.createLinearGradient(0, foot - hgt, 0, foot);
+      gx.addColorStop(0, rgba(dir < 0 ? barkLit : bark)); gx.addColorStop(1, rgba(barkDk));
+      g.fillStyle = gx;
+      g.beginPath(); g.moveTo(x0, foot - hgt * 2.2);
+      g.quadraticCurveTo(x0 + dir * len * 0.35, foot - hgt * 0.9, x0 + dir * len, foot + H * 0.004);
+      g.lineTo(x0 - dir * tw * 0.15, foot + H * 0.006); g.closePath(); g.fill();
+      if (winter) { g.strokeStyle = rgba(shade([236, 240, 248]), 0.9); g.lineWidth = Math.max(1, LU * 0.5); g.beginPath(); g.moveTo(x0 + dir * len * 0.1, foot - hgt * 1.7); g.quadraticCurveTo(x0 + dir * len * 0.4, foot - hgt * 0.9, x0 + dir * len * 0.85, foot - H * 0.002); g.stroke(); }
+    };
+    const trunkPath = () => {
+      g.beginPath(); g.moveTo(tl - tw * 0.5, foot); g.quadraticCurveTo(tl, foot - H * 0.03, tl + tw * 0.05, S.yB - H * 0.05);
+      g.lineTo(tl + tw * 0.12, -10); g.lineTo(tr + 4, -10); g.lineTo(tr + tw * 0.2, foot); g.closePath();
+    };
+    // the trunk itself, shaded across so it reads as round
+    const gt = g.createLinearGradient(tl - tw * 0.1, 0, tr + tw * 0.1, 0);
+    gt.addColorStop(0, rgba(mixc(bark, barkLit, 0.3))); gt.addColorStop(0.22, rgba(barkLit)); gt.addColorStop(0.5, rgba(bark));
+    gt.addColorStop(0.82, rgba(mixc(bark, barkDk, 0.7))); gt.addColorStop(1, rgba(barkDk));
+    g.fillStyle = gt; trunkPath(); g.fill();
+    g.save(); trunkPath(); g.clip();
+    // furrows in the bark: long wavy dark lines, each with a lit ridge on its sunny side
+    g.lineCap = "round";
+    for (let k = 0; k < 9; k++) {
+      const fx = tl + tw * (0.06 + k * 0.115), y0 = -10 + H * 0.06 * noise1(k * 3.1, 21) ** 2, y1 = foot - H * (0.01 + 0.05 * Math.abs(noise1(k * 1.7, 22)));
+      const lit = clamp(1 - k / 8, 0, 1);
+      for (const [off, col, a, wd] of [[-tw * 0.03, barkLit, 0.5 * lit + 0.08, 0.026], [0, barkDk, 0.85, 0.045]]) {
+        g.strokeStyle = rgba(col, a); g.lineWidth = Math.max(1, tw * wd);
+        g.beginPath();
+        for (let y = y0; y <= y1; y += 6) {
+          const x = fx + off + noise1(y / (H * 0.07) + k * 5, 23) * tw * 0.045 + (y > S.yB - H * 0.08 ? (k < 4 ? -1 : 1) * (y - (S.yB - H * 0.08)) * 0.25 : 0);
+          y === y0 ? g.moveTo(x, y) : g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+    }
+    // short cracks between the furrows, so the bark reads as plates
+    g.strokeStyle = rgba(barkDk, 0.55); g.lineWidth = Math.max(1, tw * 0.018);
+    for (let k = 0; k < 70; k++) {
+      const cx = tl + tw * (0.05 + 1.0 * Math.abs(noise1(k * 2.37, 31))), cy = (foot + 10) * Math.abs(noise1(k * 1.91, 32)) - 10;
+      g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + tw * 0.02, cy + H * 0.012); g.stroke();
+    }
+    // a knot, dark in the middle with a lit lip
+    const kx = tl + tw * 0.42, ky = S.yH - H * 0.04;
+    g.fillStyle = rgba(barkLit, 0.8); g.beginPath(); g.ellipse(kx - tw * 0.012, ky - tw * 0.01, tw * 0.09, tw * 0.13, 0, 0, TAU); g.fill();
+    g.fillStyle = rgba(barkDk); g.beginPath(); g.ellipse(kx + tw * 0.01, ky + tw * 0.01, tw * 0.06, tw * 0.1, 0, 0, TAU); g.fill();
+    // a little shade under the branch where it leaves the trunk
+    const gs = g.createLinearGradient(0, S.B0[1] - H * 0.02, 0, S.B0[1] + H * 0.1);
+    gs.addColorStop(0, rgba(barkDk, 0)); gs.addColorStop(0.3, rgba(barkDk, 0.45)); gs.addColorStop(1, rgba(barkDk, 0));
+    g.fillStyle = gs; g.fillRect(tl - tw, S.B0[1] - H * 0.02, tw * 2.5, H * 0.12);
+    g.restore();
+    root(tl + tw * 0.05, -1, tw * 0.95, H * 0.012);
+    root(tl + tw * 0.4, -1, tw * 0.55, H * 0.008);
+    root(tr - tw * 0.05, 1, tw * 0.6, H * 0.01);
+    // the big branch, tapering away from the trunk; round like the trunk, with a darker
+    // underside and a lit top, each drawn in its own pass so the pieces join cleanly
+    const passes = [[bark, 1, 0, 1], [barkDk, 0.35, 0.3, 0.7]];
+    if (!winter) passes.push([barkLit, 0.22, -0.28, 0.6]);
+    g.lineCap = "round";
+    for (const [col, wk, off, al] of passes) {
+      g.strokeStyle = rgba(col, al);
+      for (let k = 0; k < 40; k++) {
+        const a = S.bez(k / 40), b = S.bez((k + 1) / 40), w = mix(H * 0.045, H * 0.016, k / 40);
+        g.lineWidth = w * wk; g.beginPath(); g.moveTo(a[0], a[1] + w * off); g.lineTo(b[0], b[1] + w * off); g.stroke();
+      }
+    }
+    if (winter) for (let k = 0; k < 40; k++) {
       const a = S.bez(k / 40), b = S.bez((k + 1) / 40), w = mix(H * 0.045, H * 0.016, k / 40);
-      g.strokeStyle = rgba(bark); g.lineWidth = w; g.lineCap = "round";
-      g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
-      if (winter) { g.strokeStyle = rgba(shade([236, 240, 248])); g.lineWidth = w * 0.3; g.beginPath(); g.moveTo(a[0], a[1] - w * 0.45); g.lineTo(b[0], b[1] - w * 0.45); g.stroke(); }
+      g.strokeStyle = rgba(shade([236, 240, 248])); g.lineWidth = w * 0.3; g.beginPath(); g.moveTo(a[0], a[1] - w * 0.45); g.lineTo(b[0], b[1] - w * 0.45); g.stroke();
     }
     const wind = reduced.matches ? 0 : noise1(t * 0.00012, 9);
     if (winter) {
@@ -529,7 +644,7 @@
     stepClock(t, dt);
     L = lightAt(hour);
     stepSwing(t, dt);
-    for (let k = ripples.length - 1; k >= 0; k--) { ripples[k].age += dt; if (ripples[k].age > 3.2) ripples.splice(k, 1); }
+    for (let k = ripples.length - 1; k >= 0; k--) { ripples[k].age += dt; if (ripples[k].age > (ripples[k].life || 3.2)) ripples.splice(k, 1); }
     paintScene(t);
     stampThings(t, dt);
     present();
@@ -646,6 +761,14 @@
       return;
     }
     if (y > S.yH && y < S.yB) {
+      if (season === "winter") {
+        // on the frozen lake a tap cracks the ice in a small star, which heals over in a few seconds
+        const arms = [], n = 5 + ((Math.random() * 3) | 0);
+        for (let k = 0; k < n; k++) arms.push(S.crackLine(x, y, (k / n) * TAU + Math.random() * 0.6, Math.min(W, H) * (0.05 + Math.random() * 0.06), Math.random));
+        ripples.push({ x, y, age: 0, life: 9, arms });
+        for (let k = 0; k < 4; k++) sparkles.push({ x: x + (Math.random() - 0.5) * W * 0.03, y: clamp(y + (Math.random() - 0.5) * H * 0.015, S.yH + ch, S.yB - ch), age: 0, life: 0.4 + Math.random() * 0.6 });
+        return;
+      }
       ripples.push({ x, y, r0: LU, age: 0 });
       for (let k = 0; k < 10; k++) sparkles.push({ x: x + (Math.random() - 0.5) * W * 0.08, y: clamp(y + (Math.random() - 0.5) * H * 0.04, S.yH + ch, S.yB - ch), age: 0, life: 0.6 + Math.random() * 1.2 });
       return;
