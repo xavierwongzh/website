@@ -1310,21 +1310,38 @@
   }
 
   // The light follows Koi Valley's sky: the same keyframes, so dawn and dusk turn the water pink and orange
-  // at the same hours the island's sky does. [hour, sky low on the horizon, light]
-  // [hour, sky low on the horizon, sky overhead, light]
+  // at the same hours the island's sky does.
+  // Island sky colours: [hour, top of the sky, two middle bands, horizon]
   const SKY = [
-    [0, [20, 28, 60], [7, 11, 31], 0.4], [5.0, [42, 42, 85], [12, 18, 48], 0.42], [6.0, [192, 122, 138], [44, 58, 114], 0.55],
-    [7.0, [246, 192, 138], [90, 134, 192], 0.82], [9.5, [213, 236, 245], [106, 174, 230], 0.98], [13, [233, 246, 251], [79, 163, 234], 1.08],
-    [16.5, [245, 220, 170], [107, 159, 210], 1.0], [18.2, [243, 148, 98], [71, 90, 150], 0.8], [19.2, [138, 74, 106], [38, 42, 90], 0.52],
-    [20.3, [39, 42, 88], [14, 20, 52], 0.44], [24, [20, 28, 60], [7, 11, 31], 0.4],
+    [0, [4, 6, 15], [10, 16, 36], [20, 33, 63], [34, 53, 94]], // midnight
+    [3.9, [4, 6, 15], [10, 16, 36], [20, 33, 63], [34, 53, 94]],
+    [4.9, [11, 16, 38], [27, 35, 80], [58, 63, 122], [110, 90, 147]], // astronomical dawn
+    [5.5, [30, 42, 90], [62, 90, 154], [143, 166, 207], [215, 195, 211]], // blue hour
+    [6.1, [75, 94, 156], [165, 140, 184], [242, 167, 160], [255, 211, 165]], // first light
+    [7.3, [92, 140, 200], [147, 180, 220], [220, 213, 214], [246, 220, 184]],
+    [9.5, [95, 168, 230], [136, 192, 236], [182, 216, 240], [221, 238, 246]],
+    [13, [61, 146, 226], [100, 170, 234], [167, 207, 242], [233, 245, 252]], // high noon
+    [16.2, [106, 161, 214], [166, 192, 218], [228, 213, 180], [244, 204, 148]], // afternoon gold
+    [17.7, [85, 118, 178], [155, 156, 196], [235, 179, 135], [245, 163, 92]], // golden hour
+    [18.55, [74, 83, 148], [138, 106, 156], [223, 122, 106], [247, 170, 96]], // sunset
+    [19.25, [20, 27, 61], [61, 44, 107], [140, 79, 142], [229, 138, 134]], // dusk violet
+    [20.1, [12, 18, 50], [27, 34, 82], [51, 56, 110], [87, 73, 124]],
+    [21.4, [4, 6, 15], [10, 16, 36], [20, 33, 63], [34, 53, 94]], // midnight
+    [24, [4, 6, 15], [10, 16, 36], [20, 33, 63], [34, 53, 94]],
   ];
-  function skyAt(h) {
+  // Island light: [hour, light]
+  const LIGHT = [[0, 0.4], [5.0, 0.42], [6.0, 0.55], [7.0, 0.82], [9.5, 0.98], [13, 1.08], [16.5, 1.0], [18.2, 0.8], [19.2, 0.52], [20.3, 0.44], [24, 0.4]];
+  function keyAt(T, h) {
     let i = 0;
-    while (i < SKY.length - 2 && h >= SKY[i + 1][0]) i++;
-    const a = SKY[i], b = SKY[i + 1], t = smooth(0, 1, (h - a[0]) / (b[0] - a[0]));
-    const light = mix(a[3], b[3], t);
+    while (i < T.length - 2 && h >= T[i + 1][0]) i++;
+    const a = T[i], b = T[i + 1];
+    return [a, b, smooth(0, 1, (h - a[0]) / (b[0] - a[0]))];
+  }
+  function skyAt(h) {
+    const [la, lb, lt] = keyAt(LIGHT, h), [a, b, t] = keyAt(SKY, h);
+    const light = mix(la[1], lb[1], lt);
     // Warmth: how far the horizon colour leans red over blue, strongest around sunrise and sunset.
-    const col = mixc(a[1], b[1], t), top = mixc(a[2], b[2], t);
+    const col = mixc(a[4], b[4], t), top = mixc(a[1], b[1], t);
     const warm = clamp((col[0] - col[2]) / 50, 0, 1) * clamp((1.02 - light) / 0.22, 0, 1);
     return { night: clamp((0.98 - light) / 0.54, 0, 1), warm, col, top };
   }

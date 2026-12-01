@@ -44,25 +44,36 @@
 
   /* ── light through the day ────────────────────────────────────────── */
 
-  // [hour, sky top, sky at the horizon, light]
-  const KEYS = [
-    [0, [8, 12, 30], [22, 32, 60], 0.36],
-    [5, [12, 16, 38], [36, 42, 72], 0.4],
-    [6.2, [58, 66, 118], [236, 150, 120], 0.68],
-    [7.6, [104, 156, 214], [232, 208, 180], 0.9],
-    [12, [84, 150, 218], [196, 222, 238], 1],
-    [17, [96, 146, 208], [236, 206, 160], 0.95],
-    [18.6, [78, 76, 136], [250, 140, 92], 0.74],
-    [19.6, [36, 38, 78], [116, 78, 100], 0.5],
-    [20.6, [10, 14, 34], [28, 38, 66], 0.36],
-    [24, [8, 12, 30], [22, 32, 60], 0.36],
+  // Sky colours follow Koi Valley's sky: [hour, top of the sky, two middle bands, horizon]
+  const SKY = [
+    [0, [4, 6, 15], [10, 16, 36], [20, 33, 63], [34, 53, 94]], // midnight
+    [3.9, [4, 6, 15], [10, 16, 36], [20, 33, 63], [34, 53, 94]],
+    [4.9, [11, 16, 38], [27, 35, 80], [58, 63, 122], [110, 90, 147]], // astronomical dawn
+    [5.5, [30, 42, 90], [62, 90, 154], [143, 166, 207], [215, 195, 211]], // blue hour
+    [6.1, [75, 94, 156], [165, 140, 184], [242, 167, 160], [255, 211, 165]], // first light
+    [7.3, [92, 140, 200], [147, 180, 220], [220, 213, 214], [246, 220, 184]],
+    [9.5, [95, 168, 230], [136, 192, 236], [182, 216, 240], [221, 238, 246]],
+    [13, [61, 146, 226], [100, 170, 234], [167, 207, 242], [233, 245, 252]], // high noon
+    [16.2, [106, 161, 214], [166, 192, 218], [228, 213, 180], [244, 204, 148]], // afternoon gold
+    [17.7, [85, 118, 178], [155, 156, 196], [235, 179, 135], [245, 163, 92]], // golden hour
+    [18.55, [74, 83, 148], [138, 106, 156], [223, 122, 106], [247, 170, 96]], // sunset
+    [19.25, [20, 27, 61], [61, 44, 107], [140, 79, 142], [229, 138, 134]], // dusk violet
+    [20.1, [12, 18, 50], [27, 34, 82], [51, 56, 110], [87, 73, 124]],
+    [21.4, [4, 6, 15], [10, 16, 36], [20, 33, 63], [34, 53, 94]], // midnight
+    [24, [4, 6, 15], [10, 16, 36], [20, 33, 63], [34, 53, 94]],
   ];
-  function lightAt(h) {
+  // [hour, light]
+  const KEYS = [[0, 0.36], [5, 0.4], [6.2, 0.68], [7.6, 0.9], [12, 1], [17, 0.95], [18.6, 0.74], [19.6, 0.5], [20.6, 0.36], [24, 0.36]];
+  function keyAt(T, h) {
     let i = 0;
-    while (i < KEYS.length - 2 && KEYS[i + 1][0] <= h) i++;
-    const a = KEYS[i], b = KEYS[i + 1], t = smooth(0, 1, (h - a[0]) / (b[0] - a[0]));
-    const light = mix(a[3], b[3], t);
-    return { top: mixc(a[1], b[1], t), hor: mixc(a[2], b[2], t), light, night: light < 0.55 };
+    while (i < T.length - 2 && T[i + 1][0] <= h) i++;
+    const a = T[i], b = T[i + 1];
+    return [a, b, smooth(0, 1, (h - a[0]) / (b[0] - a[0]))];
+  }
+  function lightAt(h) {
+    const [a, b, t] = keyAt(KEYS, h), [p, q, u] = keyAt(SKY, h);
+    const light = mix(a[1], b[1], t), stops = [1, 2, 3, 4].map(k => mixc(p[k], q[k], u));
+    return { stops, top: stops[0], hor: stops[3], light, night: light < 0.55 };
   }
   const nowHour = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; };
   const hourParam = parseFloat(params.get("hour"));
@@ -630,8 +641,7 @@
     const winter = season === "winter";
     // Sky
     let gr = g.createLinearGradient(0, 0, 0, S.yH);
-    gr.addColorStop(0, rgba(L.top));
-    gr.addColorStop(1, rgba(L.hor));
+    L.stops.forEach((c, k) => gr.addColorStop(k / 3, rgba(c)));
     g.fillStyle = gr;
     g.fillRect(0, 0, W, S.yH + 2);
     // Sun or moon on a low arc across the sky
