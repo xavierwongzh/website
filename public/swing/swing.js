@@ -630,6 +630,14 @@
     if (bird) drawBird(fxc, t);
   }
 
+  // The trunk's outline, flaring out at its foot. The lake's map of which dots are water (buildKinds)
+  // uses the same outline, so the water's reflection stops exactly at the bark.
+  function trunkOutline(g) {
+    const tw = S.tw, tl = S.tx - tw / 2, tr = S.tx + tw / 2, foot = S.yB + H * 0.07;
+    g.beginPath(); g.moveTo(tl - tw * 0.5, foot); g.quadraticCurveTo(tl, foot - H * 0.03, tl + tw * 0.05, S.yB - H * 0.05);
+    g.lineTo(tl + tw * 0.12, -10); g.lineTo(tr + 4, -10); g.lineTo(tr + tw * 0.2, foot); g.closePath();
+  }
+
   const litterC = document.createElement("canvas"); let litterKey = "";
   function paintScene(t) {
     fxOn = false;
@@ -821,10 +829,7 @@
       g.lineTo(x0 - dir * tw * 0.15, foot + H * 0.006); g.closePath(); g.fill();
       if (winter) { g.strokeStyle = rgba(shade([236, 240, 248]), 0.9); g.lineWidth = Math.max(1, LU * 0.5); g.beginPath(); g.moveTo(x0 + dir * len * 0.1, foot - hgt * 1.7); g.quadraticCurveTo(x0 + dir * len * 0.4, foot - hgt * 0.9, x0 + dir * len * 0.85, foot - H * 0.002); g.stroke(); }
     };
-    const trunkPath = () => {
-      g.beginPath(); g.moveTo(tl - tw * 0.5, foot); g.quadraticCurveTo(tl, foot - H * 0.03, tl + tw * 0.05, S.yB - H * 0.05);
-      g.lineTo(tl + tw * 0.12, -10); g.lineTo(tr + 4, -10); g.lineTo(tr + tw * 0.2, foot); g.closePath();
-    };
+    const trunkPath = () => trunkOutline(g);
     // the trunk itself, shaded across so it reads as round
     const gt = g.createLinearGradient(tl - tw * 0.1, 0, tr + tw * 0.1, 0);
     gt.addColorStop(0, rgba(mixc(bark, barkLit, 0.3))); gt.addColorStop(0.22, rgba(barkLit)); gt.addColorStop(0.5, rgba(bark));
@@ -1003,7 +1008,12 @@
       if (s.age > s.life) { sparkles.splice(k, 1); continue; }
       const a = Math.sin((s.age / s.life) * Math.PI);
       // only on open water, never on the trunk or a strand in front of it
-      if (kind[Math.floor(s.y / ch) * cols + Math.floor(s.x / cw)] === 2) stampW(s.x, s.y, L.night ? [214, 226, 255] : [255, 252, 236], a, a > 0.75 ? 1 : 0.5);
+      // (each dot of a big sparkle is checked, so one at the edge never spills onto the bark)
+      const n = Math.max(1, Math.round(((a > 0.75 ? 1 : 0.5) * LU) / cw)), col = L.night ? [214, 226, 255] : [255, 252, 236];
+      for (let u = 0; u < n; u++) for (let v = 0; v < n; v++) {
+        const x = s.x + (u - (n - 1) / 2) * cw, y = s.y + (v - (n - 1) / 2) * ch;
+        if (kind[Math.floor(y / ch) * cols + Math.floor(x / cw)] === 2) stamp(x, y, "", col, a);
+      }
     }
     // falling leaves, flakes or fluff
     const P = PAL[season];
@@ -1050,8 +1060,7 @@
   function buildOcc(d) {
     const nr = Math.min(rows, Math.floor(S.yH / ch)), nb = Math.min(rows, Math.ceil(shBase() / ch));
     // below the horizon only the trunk and what is stamped (fronds, ropes, seat) count; the water does not
-    const t0 = Math.floor((S.tx - S.tw * 0.4) / cw), t1 = Math.ceil((S.tx + S.tw * 0.55) / cw);
-    for (let r = nr; r < nb; r++) for (let q = 0, i = r * cols; q < cols; q++, i++) occV[i] = (stO[i] && stA[i] > 0.5) || (kind[i] === 0 && q >= t0 && q <= t1) ? 1 : 0;
+    for (let r = nr; r < nb; r++) for (let i = r * cols, e = i + cols; i < e; i++) occV[i] = (stO[i] && stA[i] > 0.5) || trunkM[i] ? 1 : 0;
     for (let i = 0, n = nr * cols; i < n; i++) {
       if (stO[i] && stA[i] > 0.5) { occV[i] = 1; continue; }
       const p = i * 4, dd = Math.abs(d[p] - bgD[p]) + Math.abs(d[p + 1] - bgD[p + 1]) + Math.abs(d[p + 2] - bgD[p + 2]);
@@ -1162,7 +1171,7 @@
 
   // Which cells are open sky and which are open water, so each gets its own kind of character
   // (and the stars only come out where the sky shows through the leaves).
-  let kind = new Uint8Array(0);
+  let kind = new Uint8Array(0), trunkM = new Uint8Array(0);
   function buildKinds() {
     const m = document.createElement("canvas");
     m.width = cols; m.height = rows;
@@ -1176,10 +1185,20 @@
     else for (const [bx, by, mx, my, ex, ey] of S.twigs) { g.lineWidth = LU * 1.2; g.strokeStyle = "#000"; g.beginPath(); g.moveTo(bx, by); g.lineTo(ex, ey); g.stroke(); }
     for (let k = 0; k <= 40; k++) { const p = S.bez(k / 40); g.beginPath(); g.arc(p[0], p[1], H * 0.03, 0, TAU); g.fill(); }
     for (let k = 0; k <= 30; k++) { const p = S.bez2(k / 30); g.beginPath(); g.arc(p[0], p[1], H * 0.022, 0, TAU); g.fill(); }
+    // the trunk, by its own outline, so no dot of bark is taken for water (or sky, or grass);
+    // a half-dot line round it catches the dots it only partly covers too
     g.fillRect(S.tx - S.tw * 0.4, 0, S.tw * 0.95, S.yB + H * 0.08);
+    g.lineWidth = cw; g.strokeStyle = "#000";
+    trunkOutline(g); g.fill(); g.stroke();
     const d = g.getImageData(0, 0, cols, rows).data;
     kind = new Uint8Array(cols * rows);
     for (let i = 0; i < cols * rows; i++) kind[i] = d[i * 4] > 128 ? 1 : d[i * 4 + 1] > 128 ? 2 : d[i * 4 + 2] > 128 ? 3 : 0;
+    // and the trunk on its own, which is what stands in the sun's way below the far shore
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cols, rows); g.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
+    g.fillStyle = "#fff"; trunkOutline(g); g.fill();
+    const m2 = g.getImageData(0, 0, cols, rows).data;
+    trunkM = new Uint8Array(cols * rows);
+    for (let i = 0; i < cols * rows; i++) trunkM[i] = m2[i * 4 + 3] > 128 ? 1 : 0;
   }
 
   /* ── frame ────────────────────────────────────────────────────────── */
