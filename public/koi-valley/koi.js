@@ -276,30 +276,55 @@ dBody.addEventListener("click", e => {
 function selectMail() { const c = dBody.querySelector("code"); const r = document.createRange(); r.selectNodeContents(c); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
 
 // ---------- time of day ----------
-// [hour, skyTop, skyBottom, light, tint r,g,b]
+// light on the island: [hour, light, tint r,g,b]
 const KEYS = [
-  [0,    "#070b1f", "#141c3c", 0.40, [0.6, 0.68, 1.0]],
-  [5.0,  "#0c1230", "#2a2a55", 0.42, [0.64, 0.66, 1.0]],
-  [6.0,  "#2c3a72", "#c07a8a", 0.55, [0.95, 0.78, 0.82]],
-  [7.0,  "#5a86c0", "#f6c08a", 0.82, [1.08, 0.9, 0.78]],
-  [9.5,  "#6aaee6", "#d5ecf5", 0.98, [1.0, 0.98, 0.94]],
-  [13,   "#4fa3ea", "#e9f6fb", 1.08, [1.0, 1.0, 1.0]],
-  [16.5, "#6b9fd2", "#f5dcaa", 1.0,  [1.06, 0.96, 0.84]],
-  [18.2, "#475a96", "#f39462", 0.80, [1.12, 0.8, 0.66]],
-  [19.2, "#262a5a", "#8a4a6a", 0.52, [0.8, 0.68, 0.9]],
-  [20.3, "#0e1434", "#272a58", 0.44, [0.62, 0.68, 1.0]],
-  [24,   "#070b1f", "#141c3c", 0.40, [0.6, 0.68, 1.0]],
+  [0,    0.40, [0.6, 0.68, 1.0]],
+  [5.0,  0.42, [0.64, 0.66, 1.0]],
+  [6.0,  0.55, [0.95, 0.78, 0.82]],
+  [7.0,  0.82, [1.08, 0.9, 0.78]],
+  [9.5,  0.98, [1.0, 0.98, 0.94]],
+  [13,   1.08, [1.0, 1.0, 1.0]],
+  [16.5, 1.0,  [1.06, 0.96, 0.84]],
+  [18.2, 0.80, [1.12, 0.8, 0.66]],
+  [19.2, 0.52, [0.8, 0.68, 0.9]],
+  [20.3, 0.44, [0.62, 0.68, 1.0]],
+  [24,   0.40, [0.6, 0.68, 1.0]],
+];
+// the sky: [hour, four colours from the top of the sky down to the horizon]
+// Twilight follows the "sky hours" cards (astronomical dawn, blue hour, first light, dusk violet, midnight),
+// placed on the island's own clock (sun up at 06:00, down at 19:00). Daytime keeps the island's blues.
+// Golden hour and sunset keep a blue-violet top over a warm horizon so the sky stays calm behind the trees.
+const SKY = [
+  [0,     "#04060f", "#0a1024", "#14213f", "#22355e"], // midnight
+  [3.9,   "#04060f", "#0a1024", "#14213f", "#22355e"],
+  [4.9,   "#0b1026", "#1b2350", "#3a3f7a", "#6e5a93"], // astronomical dawn
+  [5.5,   "#1e2a5a", "#3e5a9a", "#8fa6cf", "#d7c3d3"], // blue hour
+  [6.1,   "#4b5e9c", "#a58cb8", "#f2a7a0", "#ffd3a5"], // first light
+  [7.3,   "#5c8cc8", "#93b4dc", "#dcd5d6", "#f6dcb8"], // morning, haze lifting
+  [9.5,   "#5fa8e6", "#88c0ec", "#b6d8f0", "#ddeef6"],
+  [13,    "#3d92e2", "#64aaea", "#a7cff2", "#e9f5fc"], // high noon
+  [16.2,  "#6aa1d6", "#a6c0da", "#e4d5b4", "#f4cc94"], // afternoon gold
+  [17.7,  "#5576b2", "#9b9cc4", "#ebb387", "#f5a35c"], // golden hour
+  [18.55, "#4a5394", "#8a6a9c", "#df7a6a", "#f7aa60"], // sunset
+  [19.25, "#141b3d", "#3d2c6b", "#8c4f8e", "#e58a86"], // dusk violet
+  [20.1,  "#0c1232", "#1b2252", "#33386e", "#57497c"],
+  [21.4,  "#04060f", "#0a1024", "#14213f", "#22355e"], // midnight
+  [24,    "#04060f", "#0a1024", "#14213f", "#22355e"],
 ];
 const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-const KEYC = KEYS.map(k => [k[0], hex(k[1]), hex(k[2]), k[3], k[4]]);
+const SKYC = SKY.map(k => [k[0], k.slice(1).map(hex)]);
 const lerp = (a, b, t) => a + (b - a) * t;
 const lerp3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function keyAt(T, h) {
+  let i = 0; while (i < T.length - 2 && h >= T[i + 1][0]) i++;
+  const a = T[i], b = T[i + 1], t = clamp((h - a[0]) / (b[0] - a[0]), 0, 1);
+  return [a, b, t * t * (3 - 2 * t)];
+}
 function sky(h) {
-  let i = 0; while (i < KEYC.length - 2 && h >= KEYC[i + 1][0]) i++;
-  const a = KEYC[i], b = KEYC[i + 1], t = clamp((h - a[0]) / (b[0] - a[0]), 0, 1);
-  const s = t * t * (3 - 2 * t);
-  return { top: lerp3(a[1], b[1], s), bot: lerp3(a[2], b[2], s), light: lerp(a[3], b[3], s), tint: lerp3(a[4], b[4], s) };
+  const [a, b, s] = keyAt(KEYS, h), [p, q, u] = keyAt(SKYC, h);
+  const stops = p[1].map((c, k) => lerp3(c, q[1][k], u));
+  return { stops, top: stops[0], bot: stops[3], light: lerp(a[1], b[1], s), tint: lerp3(a[2], b[2], s) };
 }
 function phaseName(h) {
   if (h < 5) return "Deep night"; if (h < 6.3) return "Before dawn"; if (h < 8) return "Sunrise";
@@ -1660,7 +1685,7 @@ let _moonC = null;
 function moonCanvas(n) { if (!_moonC) _moonC = document.createElement("canvas"); if (_moonC.width !== n) { _moonC.width = n; _moonC.height = n; } return _moonC; }
 function drawSky(t) {
   const gr = ctx.createLinearGradient(0, 0, 0, H);
-  gr.addColorStop(0, rgb(S.top)); gr.addColorStop(1, rgb(S.bot));
+  S.stops.forEach((c, k) => gr.addColorStop(k / 3, rgb(c)));
   ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
   const night = clamp((0.72 - S.light) / 0.36, 0, 1);
   if (night > 0) for (const [sx, sy, sr, ph] of stars) {
