@@ -1,8 +1,8 @@
 # Koi Valley — Xavier Wong's portfolio
 
-An explorable isometric island that holds my portfolio. A mountain with a waterfall, a koi pond, autumn trees, a small runway and a few wandering foxes float in the sky, and each landmark opens a part of the site.
+An explorable isometric island that holds my portfolio. A mountain with a waterfall, a koi pond, autumn trees, a small runway and a few wandering foxes float in the sky, and each landmark opens a part of the site. Three side pages hang off the island: The Pond, The Forest and The Swing.
 
-**Live:** [xavierwongzh.vercel.app](https://xavierwongzh.vercel.app/) · **The Pond:** [/pond](https://xavierwongzh.vercel.app/pond) · **The Forest:** [/forest](https://xavierwongzh.vercel.app/forest) · **Classic site:** [/old](https://xavierwongzh.vercel.app/old)
+**Live:** [xavierwongzh.vercel.app](https://xavierwongzh.vercel.app/) · **The Pond:** [/pond](https://xavierwongzh.vercel.app/pond) · **The Forest:** [/forest](https://xavierwongzh.vercel.app/forest) · **The Swing:** [/swing](https://xavierwongzh.vercel.app/swing) · **Classic site:** [/old](https://xavierwongzh.vercel.app/old)
 
 ![Koi Valley on an autumn afternoon](docs/koi-valley.jpg)
 
@@ -16,9 +16,10 @@ An explorable isometric island that holds my portfolio. A mountain with a waterf
 | The lantern | Contact |
 | The koi pond | Projects (every koi is a project) |
 | The little pond by my desk | [The Pond](#the-pond), a side page |
-| The thick grove in the wood on the right | The Forest, a side page: spirits of light made of particles wander a misty wood |
+| The thick grove in the wood on the right | [The Forest](#the-forest), a side page |
+| The rope swing on the big maple by the pond | [The Swing](#the-swing), a side page |
 
-Tap a landmark or a koi to open its card. On a phone the card slides up from the bottom: swipe down to close it, and on a project page swipe right to go back to the list. Tap the mountain or empty ground to zoom back out.
+Tap a landmark or a koi and the island zooms in close on it (a little closer still on a phone) and opens its card. Each side page has a label over its spot on the island, and tapping the spot or the label takes you there. On a phone the card slides up from the bottom: swipe down to close it, and on a project page swipe right to go back to the list. Tap the mountain or empty ground to zoom back out.
 
 Project pages have banners, features and outcomes, and some carry more: the DUBY capstone has a click-to-play video and its conference poster. The About and Contact cards link to my resume (PDF).
 
@@ -26,7 +27,7 @@ There are some small things to find as well. The plane on runway 03 takes off wh
 
 ## It follows the visitor's real world
 
-- **Time of day:** the sky, sun, moon and lights follow the visitor's local clock. It's bright at midday, warm at golden hour and lit by lanterns and fireflies at night. The "Scrub the day" slider is endless: drag past either end and the day keeps rolling. About 50 seconds after you let go, it eases back to the live time.
+- **Time of day:** the sky, sun, moon and lights follow the visitor's local clock. It's bright at midday, warm at golden hour and lit by lanterns and fireflies at night. The sky is a four-colour gradient that moves through the twilight colours too: deep indigo at astronomical dawn, the blue hour, a pink first light, a blue-violet top over a warm horizon at sunset and dusk violet before midnight blue. The Pond, The Forest and The Swing read the same sky, so all four places change colour together. The "Scrub the day" slider is endless: drag past either end and the day keeps rolling. About 50 seconds after you let go, it eases back to the live time.
 - **Seasons:** the season comes from the visitor's month and hemisphere, so a visitor in Sydney in October sees spring while Singapore and London see autumn. The Season buttons switch it by hand, and `?season=winter` (or `spring`, `summer`, `autumn`) in the URL sets it directly.
 - **Weather:** spring brings rain that rings the pond. In winter the pond freezes, snow falls in spells and settles on the ice for a while before it fades.
 - **Light:** the trees are clouds of small leaves shaded by the sun's position. Around sunrise and dusk the snowy peak blushes pink with alpenglow.
@@ -38,7 +39,25 @@ There are some small things to find as well. The plane on runway 03 takes off wh
 
 [The Pond](https://xavierwongzh.vercel.app/pond) is a fun side page: a pond seen from above, with every creature drawn in shaded ASCII characters. A whale shark, two hammerheads, a stingray, a manta, a sea turtle, a pod of dolphins, jellyfish that glow softly at night and schools of golden sardines swim between lotus pads. Tap the water to make a ripple, or tap a creature to see its name.
 
-It shares Koi Valley's clock and seasons. The "Scrub the day" slider works the same way and drifts back to the live time after you let go. In winter the pond is iced over and a tap cracks it (the crack heals), autumn drops maple leaves and spring brings rain. Entering from the island carries over a hand-picked season or a scrubbed hour (`/pond?season=winter&hour=21`), so both places look the same; otherwise the URL is just `/pond`. `/aquarium` redirects here.
+It shares Koi Valley's clock, sky and seasons. The "Scrub the day" slider works the same way and drifts back to the live time after you let go, and at dawn and dusk the water picks up the island's pink and orange. On a phone the time panel folds into a small pill showing the time and season, like Koi Valley's clock; tap it to open the scrubber and season buttons. In winter the pond is iced over and a tap cracks it (the crack heals), autumn drops maple leaves and spring brings rain. Entering from the island carries over a hand-picked season or a scrubbed hour (`/pond?season=winter&hour=21`), so both places look the same; otherwise the URL is just `/pond`. `/aquarium` redirects here.
+
+## The Forest
+
+![The Forest at night](docs/the-forest.jpg)
+
+[The Forest](https://xavierwongzh.vercel.app/forest) is a misty wood seen from the side, five layers of trees deep, where spirits made of light wander: a stag, a doe, a fox, two rabbits and an owl up on a branch. Each spirit is a cloud of glowing motes pinned to its limbs. Tap one and it scatters, shows its name, then gathers itself again. Tap the ground and a tight little cluster of flowers of light grows there. The wood shifts a little as you move across it, and the loose motes in the air drift toward your finger or cursor and circle it.
+
+By day the wood is a deep green with shafts of light; after dark it turns blue, the spirits and mushrooms glow brighter and the motes take on colours. Autumn drops maple leaves that glow faintly at night, winter brings snow and spring brings drifting seed fluff. It has the same clock, scrubber, seasons and phone pill as The Pond, and you get there from the thick grove on the right of the island.
+
+## The Swing
+
+![The Swing on an autumn afternoon](docs/the-swing.jpg)
+
+[The Swing](https://xavierwongzh.vercel.app/swing) is a rope swing hanging from a big tree by a lake, with hills across the water. The whole scene is painted one pixel per cell and shown as a screen of small round coloured dots. Grab the seat and pull it, or tap beside it to push; quick pushes in the same direction add up until it loops right over the branch. Tap the water for a ring and a few sparkles.
+
+The tree has long hanging strands that sway, and its shadows are worked out from the actual canopy, strands, trunk and swing, so they move with the tree and fade out near sunrise and sunset. The lake reflects the whole tree. Every so often a gust of wind sways the strands and swing and lifts the leaves. Small visitors turn up too: a bird lands on the swing seat by day and rides it until something startles it, a duck and her ducklings paddle past on spring and summer days, a humpback whale now and then slaps its tail or breaches out on the lake, and after dark (except in winter) paper lanterns drift across the water; tap the water at night to set one afloat.
+
+The seasons change the tree and the ground: pink blossom and fallen petals in spring, fireflies on summer nights, maple leaves falling and piling up on the grass in autumn. In winter the branches are bare, the lake freezes (a tap cracks the ice, and it heals), snow falls and footprints wander off from the swing. The clock, scrubber, seasons and phone pill are the same as on the other side pages. On the island, tap the swing on the big maple at the front of the pond to come here; it carries over a hand-picked season or a scrubbed hour like The Pond does.
 
 ## Running it locally
 
@@ -55,7 +74,7 @@ npm run dev        # http://localhost:3000
 
 ## How it's built
 
-The site is a Next.js 15 (App Router) app. Koi Valley, The Pond and the classic site are kept apart with route groups, so each one has its own root layout and styles.
+The site is a Next.js 15 (App Router) app. Koi Valley, the three side pages and the classic site are kept apart with route groups, so each one has its own root layout and styles.
 
 ```
 app/
@@ -68,6 +87,8 @@ app/
 │   ├── layout.tsx         # fonts, metadata, Vercel Analytics
 │   ├── pond/page.tsx      # canvas, title and the time and season panel
 │   └── aquarium.css
+├── (forest)/              # "/forest" — The Forest (layout, forest/page.tsx, forest.css)
+├── (swing)/               # "/swing" — The Swing (layout, swing/page.tsx, swing.css)
 ├── (classic)/             # "/old" — the previous site, unchanged
 │   ├── layout.tsx
 │   ├── globals.css        # Tailwind
@@ -81,7 +102,10 @@ public/
 │   ├── posters/           # the DUBY capstone poster and its thumbnail
 │   └── Xavier-Wong-Resume.pdf
 ├── aquarium/aquarium.js   # the whole Pond: creatures, water, seasons and the day scrubber
-└── og.png                 # share image for link previews
+├── forest/forest.js       # the whole Forest: layered wood, spirits, motes and flowers
+├── swing/swing.js         # the whole Swing: tree, swing, lake, visitors, painted into dots
+├── og.png                 # share image for link previews
+└── pond-og.png, swing-og.png  # share images for the side pages
 lib/
 ├── koiContent.ts          # lifts the card text out of koi.js at build time
 └── siteMetadata.ts        # site URL, title and description
@@ -93,7 +117,13 @@ The island is drawn on a single `<canvas>` with plain JavaScript. It has no 3D l
 
 The cards only appear when someone taps a landmark, so at build time `lib/koiContent.ts` reads the same `PROJECTS` and `PLACES` out of `koi.js` and renders them as visually hidden HTML on the page, with JSON-LD for search engines. Screen readers and search engines get the full text without a second copy to keep in sync.
 
-The Pond works the same way: `public/aquarium/aquarium.js` paints every frame on one canvas, sampling each creature's shape and lighting per character cell and picking a glyph by brightness.
+The side pages work the same way, each one a single plain-JavaScript program on one canvas:
+
+- `public/aquarium/aquarium.js` samples each creature's shape and lighting per character cell and picks a glyph by brightness.
+- `public/forest/forest.js` draws the wood as five masked layers recoloured for the hour, and builds each spirit from capsules along its limbs that its glowing motes are pinned to.
+- `public/swing/swing.js` paints the scene into a small canvas with one pixel per cell, then shows each pixel as a round dot. Shadows are found by looking from each patch of grass back toward the sun to see whether the tree is in the way.
+
+All three keep a copy of the island's sky keyframes, so if the `SKY` table in `koi.js` changes, change theirs to match.
 
 ## Contact
 
