@@ -38,6 +38,9 @@
   let tileImg = null;
   // Per-cell overrides drawn on top of the painted scene: ropes, the seat, sparkles, snow, leaves.
   let stG = [], stC = [], stA = null;
+  // stO marks the stamps that cast a shadow (fronds, ropes); bgD is the sky and hills on their own,
+  // before the tree is painted, so a cell that differs from it is part of the tree
+  let stO = null, stOcc = 0, bgD = null, shOff = 0, shCol = [0, 0, 0], shA = 0;
 
   /* ── light through the day ────────────────────────────────────────── */
 
@@ -90,9 +93,9 @@
 
   let S = null; // layout, rebuilt on resize
   function layout() {
-    litterKey = ""; shadowKey = "";
+    litterKey = "";
     const portrait = H > W;
-    const R = rng(7);
+    let R = rng(7);
     const yH = H * (portrait ? 0.46 : 0.5);   // far shore
     const yB = H * (portrait ? 0.73 : 0.76);  // near bank
     const tw = portrait ? Math.min(W * 0.16, H * 0.11) : Math.min(W * 0.11, H * 0.16);  // trunk width
@@ -103,6 +106,10 @@
     const B0 = [tx - tw * 0.2, H * 0.25], B1 = [W * 0.45, H * 0.03], B2 = [-W * 0.08, H * 0.3];
     const bez = (t) => [(1 - t) * (1 - t) * B0[0] + 2 * (1 - t) * t * B1[0] + t * t * B2[0], (1 - t) * (1 - t) * B0[1] + 2 * (1 - t) * t * B1[1] + t * t * B2[1]];
     const branchY = (x) => { let lo = 0, hi = 1; for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; bez(m)[0] > x ? (lo = m) : (hi = m); } return bez((lo + hi) / 2)[1]; };
+    // a second, smaller branch reaching out to the right of the trunk, so the crown carries on past it
+    const C0 = [tx + tw * 0.2, H * 0.3], C1 = [tx + (W - tx) * 0.55 + tw * 0.4, H * 0.13], C2 = [W * 1.08, H * 0.19];
+    const bez2 = (t) => [(1 - t) * (1 - t) * C0[0] + 2 * (1 - t) * t * C1[0] + t * t * C2[0], (1 - t) * (1 - t) * C0[1] + 2 * (1 - t) * t * C1[1] + t * t * C2[1]];
+    const branch2Y = (x) => { let lo = 0, hi = 1; for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; bez2(m)[0] < x ? (lo = m) : (hi = m); } return bez2((lo + hi) / 2)[1]; };
     const p1 = [sx - seatW / 2, branchY(sx - seatW / 2)], p2 = [sx + seatW / 2, branchY(sx + seatW / 2)];
     const seatY = yB - H * 0.035;
     // the canopy: clumps of leaves along the top, and strands hanging down either side of the swing
@@ -130,6 +137,14 @@
     // a heavier hang of leaves on the left, framing the water like the gap in a photograph
     for (let k = 0; k < 6; k++) clump(W * (0.02 + R() * 0.2), H * (0.24 + R() * 0.14), M * (0.06 + R() * 0.05));
     for (let k = 0; k < 12; k++) clump((k + R()) / 12 * W * 1.1 - W * 0.05, -H * 0.03 + R() * H * 0.05, M * (0.07 + R() * 0.06));
+    {
+      const R0 = R; R = rng(11);
+      for (let k = 0; k < 7; k++) {
+        const [bx, by] = bez2(0.15 + (k + R() * 0.6) / 7 * 0.9), r = M * (0.05 + R() * 0.05);
+        clump(bx + (R() - 0.5) * r * 0.6, by - r * (R() * 0.6 - 0.1), r);
+      }
+      R = R0;
+    }
     leaves.sort((p, q) => p.sh - q.sh);
     // Hanging fronds, each a few dots wide and shaded across, in loose curtains of two to four
     // so they read with depth like long leaves, not single lines.
@@ -143,10 +158,23 @@
         // leave the window around the swing open, like the gap in the leaves in a photo of a swing
         if (Math.abs(x - sx) < seatW * 0.95) continue;
         const near = Math.abs(x - sx) < seatW * 1.6;
-        const y0 = Math.max(0, branchY(clamp(x, -W * 0.05, B0[0])) - H * 0.03 + R() * H * 0.04);
+        const y0 = Math.max(0, (x > tx + tw * 0.6 ? branch2Y(x) : branchY(clamp(x, -W * 0.05, B0[0]))) - H * 0.03 + R() * H * 0.04);
         const len = near ? H * (0.05 + R() * 0.09) : lenC * (0.55 + R() * 0.6);
         strands.push({ x, y0, len, ph: R() * TAU, k: 0.8 + R() * 0.4, c: (R() * 4) | 0, w: 0.9 + R() * 0.8, seed: (R() * 1e6) | 0 });
       }
+    }
+    // curtains hanging from the right-hand branch, so the space past the trunk is filled like the left
+    {
+      const R0 = R; R = rng(17);
+      const nR = Math.max(2, Math.round((W - tx) / (portrait ? 30 : 46)));
+      for (let k = 0; k < nR; k++) {
+        const cx = tx + tw * 0.7 + (k + R() * 0.8) / nR * (W - tx), m = 2 + ((R() * 3) | 0), lenC = H * (0.12 + R() * 0.22);
+        for (let j = 0; j < m; j++) {
+          const x = cx + (j - (m - 1) / 2) * W * 0.018 * (0.9 + R() * 0.5);
+          strands.push({ x, y0: Math.max(0, branch2Y(x) - H * 0.03 + R() * H * 0.04), len: lenC * (0.55 + R() * 0.6), ph: R() * TAU, k: 0.8 + R() * 0.4, c: (R() * 4) | 0, w: 0.9 + R() * 0.8, seed: (R() * 1e6) | 0 });
+        }
+      }
+      R = R0;
     }
     strands.sort((a, b) => b.len - a.len);
     // bare twigs for winter, reaching up from the branch
@@ -159,6 +187,11 @@
     for (let k = 0; k < 14; k++) {
       const [bx, by] = bez(0.04 + (k + R()) / 14 * 0.92);
       twig(bx, by, -Math.PI / 2 + (R() - 0.5) * 1.5, H * (0.08 + R() * 0.08), 0);
+    }
+    {
+      const R0 = R; R = rng(13);
+      for (let k = 0; k < 6; k++) { const [bx, by] = bez2(0.12 + (k + R()) / 6 * 0.85); twig(bx, by, -Math.PI / 2 + (R() - 0.3) * 1.3, H * (0.06 + R() * 0.06), 0); }
+      R = R0;
     }
     // patches of shade and light on the grass
     const patches = [];
@@ -177,7 +210,7 @@
     }
     const drifts = [];
     for (let k = 0; k < 10; k++) drifts.push({ x: R() * W, y: mix(yH, yB, 0.1 + R() * 0.9), rx: W * (0.05 + R() * 0.12), ry: (yB - yH) * (0.02 + R() * 0.03) });
-    // autumn: maple leaves lying on the grass, thickest under the tree and along the bank
+    // autumn maple leaves / spring petals lying on the grass, thickest under the tree and along the bank
     const litter = [];
     const nL = Math.round(W * (H - yB) / (LU * LU * 9));
     for (let k = 0; k < nL; k++) {
@@ -204,16 +237,17 @@
     }
     const stars = [];
     for (let k = 0; k < 90; k++) stars.push({ x: R() * W, y: R() * yH * 0.95, ph: R() * TAU, b: R() });
-    S = { litter, steps, ice, drifts, crackLine, portrait, yH, yB, tw, tx, sx, seatW, B0, B1, B2, bez, branchY, p1, p2, seatY, blobs, leaves, strands, twigs, patches, stars };
+    S = { litter, steps, ice, drifts, crackLine, portrait, yH, yB, tw, tx, sx, seatW, B0, B1, B2, bez, branchY, bez2, p1, p2, seatY, blobs, leaves, strands, twigs, patches, stars };
     swing.len = seatY - (p1[1] + p2[1]) / 2;
   }
 
   /* ── the swing: a pendulum the breeze keeps moving a little ──────────── */
 
   const swing = { a: 0.03, w: 0, len: 100, grab: null, loops: 0 };
+  window.__swingSet = (a) => { swing.a = a; swing.w = 0; swing.hold = true; };
   const W0 = TAU / 3.6;
   function stepSwing(t, dt) {
-    if (swing.grab) return;
+    if (swing.grab || swing.hold) return;
     // A gentle push in time with the swing keeps it moving a few degrees, more when the breeze picks up.
     const breeze = reduced.matches ? 0 : 0.012 * (1 + 0.5 * noise1(t * 0.00008, 4));
     const acc = -W0 * W0 * Math.sin(swing.a) - 0.16 * swing.w + breeze * W0 * Math.cos(W0 * t * 0.001) + gust.v * gust.dir * 0.4;
@@ -246,7 +280,8 @@
     const fromTree = season !== "winter";
     let x = Math.random() * W, y = any ? Math.random() * H : -10;
     if (fromTree && !any) { const b = S.blobs[(Math.random() * S.blobs.length) | 0]; x = b.x; y = b.y + b.r * 0.5; }
-    return { x, y, v: (season === "winter" ? 18 : 12) + Math.random() * 16, ph: Math.random() * TAU, s: 0.6 + Math.random() * 0.8, g: "%&*"[(Math.random() * 3) | 0], c: (Math.random() * 4) | 0, rest: 0 };
+    // leaves and petals drop at a steady pace and flutter from side to side; snow drifts down a little slower
+    return { x, y, v: H * (season === "winter" ? 0.03 : 0.045) * (1 + Math.random() * 0.8), ph: Math.random() * TAU, s: 0.6 + Math.random() * 0.8, g: "%&*"[(Math.random() * 3) | 0], c: (Math.random() * 4) | 0, rest: 0 };
   }
 
   /* ── painting ─────────────────────────────────────────────────────── */
@@ -422,9 +457,9 @@
     if (gust.v > 0.35) {
       const rate = gust.v * (W < 700 ? 14 : 30) * (season === "winter" ? 1.6 : season === "summer" ? 0.4 : 1);
       for (let n = rate * dt + Math.random(); n >= 1; n--) {
-        if (season === "autumn" && S.litter.length) {
+        if ((season === "autumn" || (season === "spring" && Math.random() < 0.5)) && S.litter.length) {
           const l = S.litter[(Math.random() * S.litter.length) | 0];
-          blown.push({ x: l.x, y: l.y, vx: gust.dir * W * (0.08 + Math.random() * 0.14), vy: -H * (0.12 + Math.random() * 0.18), g: H * 0.22, age: 0, life: 2 + Math.random() * 1.5, c: shade(PAL.autumn.leaf[l.c], 1.15), w: 1 });
+          blown.push({ x: l.x, y: l.y, vx: gust.dir * W * (0.08 + Math.random() * 0.14), vy: -H * (0.12 + Math.random() * 0.18), g: H * 0.22, age: 0, life: 2 + Math.random() * 1.5, c: shade(PAL[season].leaf[l.c], 1.15), w: 1 });
         } else if (season === "winter") {
           const [bx, by] = S.bez(0.05 + Math.random() * 0.9);
           blown.push({ x: bx, y: by - H * 0.012, vx: gust.dir * W * (0.06 + Math.random() * 0.1), vy: H * 0.01 * Math.random(), g: H * 0.04, age: 0, life: 1.2 + Math.random() * 1.4, c: [244, 248, 255], w: Math.random() < 0.5 ? 1 : 0.5 });
@@ -585,7 +620,6 @@
   }
 
   const litterC = document.createElement("canvas"); let litterKey = "";
-  const shadowC = document.createElement("canvas"); let shadowKey = "";
   function paintScene(t) {
     fxOn = false;
     const g = pc;
@@ -630,6 +664,8 @@
     for (let x = W * 0.1; x <= W * 0.5; x += 3) g.lineTo(x, top + H * (0.035 + 0.012 * noise1(x / (W * 0.012), 5) + 0.01 * Math.sin(x / (W * 0.02))));
     g.lineTo(W * 0.5, top - 4); g.closePath(); g.fill();
     g.restore();
+    // remember the sky and hills as they are before anything stands in front of them
+    bgD = g.getImageData(0, 0, cols, Math.min(rows, Math.ceil(S.yH / ch) + 1)).data;
     // Water: sky colour near the far shore, deeper toward us, with slow bands of light.
     // In winter the lake is frozen: still, pale ice with cracks and drifts of snow.
     const wc = shade(P.water);
@@ -710,14 +746,25 @@
     g.lineTo(W, H + 2); g.closePath(); g.fill();
     // where the snowy bank meets the ice, a thin shadow line so the frozen lake keeps its edge
     if (winter) { g.strokeStyle = rgba(shade([70, 92, 124]), 0.5); g.lineWidth = ch * 1.2; g.beginPath(); for (let x = 0; x <= W + 8; x += 8) { const y = S.yB + H * 0.008 * noise1(x / (W * 0.05), 3) - ch * 0.4; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
-    // fallen maple leaves on the grass in autumn: little five-pointed stars, lit and shaded.
+    // fallen maple leaves on the grass in autumn (little five-pointed stars, lit and shaded),
+    // and in spring fallen blossom petals: small pink ovals, thickest under the tree.
     // There are hundreds, so they are drawn once into their own layer and redrawn only as the light changes.
-    if (season === "autumn") {
-      const key = Math.round(L.light * 60) + ":" + cols + "x" + rows + ":" + (L.night ? 1 : 0);
+    if (season === "autumn" || season === "spring") {
+      const key = season + ":" + Math.round(L.light * 60) + ":" + cols + "x" + rows + ":" + (L.night ? 1 : 0);
       if (litterKey !== key) {
         litterKey = key; litterC.width = cols; litterC.height = rows;
         const lg = litterC.getContext("2d"); lg.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
-        for (const l of S.litter) {
+        if (season === "spring") for (const l of S.litter) {
+          // each spot holds one to three petals, a little apart, so they read as a scatter rather than a grid
+          const n = 1 + ((l.a * 7) | 0) % 3;
+          for (let q = 0; q < n; q++) {
+            const a = l.a + q * 2.1, d = q ? l.sz * (0.9 + 0.3 * q) : 0;
+            const px = l.x + Math.cos(a) * d, py = l.y + Math.sin(a) * d * 0.5;
+            const r = l.sz * (0.52 - q * 0.07);
+            lg.fillStyle = rgba(shade(P.leaf[(l.c + q) % 4], l.sh * (q === 1 ? 0.92 : 1)));
+            lg.beginPath(); lg.ellipse(px, py, r, r * 0.55, a, 0, TAU); lg.fill();
+          }
+        } else for (const l of S.litter) {
           lg.fillStyle = rgba(shade(P.leaf[l.c], l.sh));
           lg.beginPath();
           for (let q = 0; q <= 20; q++) {
@@ -738,52 +785,15 @@
       g.fillStyle = rgba(shade([255, 255, 255]), 0.75); g.beginPath(); g.ellipse(-f.rx * 0.1, f.ry * 0.8, f.rx * 0.8, f.ry * 0.25, 0, 0, TAU); g.fill();
       g.restore();
     }
-    // Shade on the grass cast by the tree itself. Each clump of leaves, each hanging frond, the branch
-    // (and in winter the bare twigs) is laid down on the ground away from the sun, so the shadow is
-    // dappled with sunlit gaps and moves as the sun crosses the sky. It lives in its own layer and is
-    // only redrawn when the sun has moved a little.
-    const off = clamp((W * 0.5 - sunX) / W, -0.5, 0.5) * W * 0.5;
-    const proj = (x, y) => { const k = clamp(1 - y / (S.yH * 1.02), 0, 1); return [x + off * (0.25 + k), S.yB + H * 0.03 + (H - S.yB) * k * 1.05, k]; };
-    const shCol = mixc(shade(P.grass2, 0.5), [8, 16, 26], 0.3), shA = (winter ? 0.3 : 0.45) * clamp(L.light * 1.3, 0.2, 1);
-    const skey = season + ":" + Math.round(off / (LU * 2)) + ":" + Math.round(L.light * 20) + ":" + cols + "x" + rows;
-    if (shadowKey !== skey) {
-      shadowKey = skey; shadowC.width = cols; shadowC.height = rows;
-      const sg = shadowC.getContext("2d"); sg.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
-      sg.fillStyle = sg.strokeStyle = rgba(shCol); sg.lineCap = "round";
-      if (!winter) for (const l of S.leaves) {
-        const [gx, gy, k] = proj(l.x, l.y), r = LU * l.s * (0.8 + k * 1.3);
-        sg.beginPath(); sg.ellipse(gx, gy, r * 1.25, r * 0.5, 0, 0, TAU); sg.fill();
-      }
-      for (const st of S.strands) {
-        const [ax, ay, k] = proj(st.x, st.y0), [bx, by] = proj(st.x, st.y0 + st.len);
-        sg.lineWidth = (winter ? 0.35 : 1) * st.w * W * 0.012 * (0.8 + k);
-        sg.beginPath(); sg.moveTo(ax, ay); sg.lineTo(bx, by); sg.stroke();
-      }
-      sg.beginPath();
-      for (let k = 0; k <= 30; k++) { const [bx, by] = S.bez(k / 30), [gx, gy] = proj(bx, by); k ? sg.lineTo(gx, gy) : sg.moveTo(gx, gy); }
-      sg.lineWidth = H * 0.022; sg.stroke();
-      if (winter) for (const [bx, by, mx, my, ex, ey, , depth] of S.twigs) {
-        const A = proj(bx, by), M = proj(mx, my), E = proj(ex, ey);
-        sg.lineWidth = H * (0.008 - depth * 0.002) * (0.8 + A[2]);
-        sg.beginPath(); sg.moveTo(A[0], A[1]); sg.quadraticCurveTo(M[0], M[1], E[0], E[1]); sg.stroke();
-      }
-      // the trunk's own shadow, running out from its foot
-      const tl0 = S.tx - S.tw / 2, ft = S.yB + H * 0.07;
-      sg.beginPath(); sg.moveTo(tl0 + S.tw * 0.05, ft); sg.lineTo(tl0 + S.tw * 0.95, ft);
-      sg.lineTo(tl0 + S.tw * 0.9 + off * 1.1, H + 10); sg.lineTo(tl0 + S.tw * 0.1 + off * 1.1, H + 10); sg.closePath(); sg.fill();
-      // keep it on the grass
-      sg.globalCompositeOperation = "destination-out"; sg.fillRect(-10, -10, W + 20, S.yB + H * 0.006 + 10); sg.globalCompositeOperation = "source-over";
-    }
-    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = shA; g.drawImage(shadowC, 0, 0); g.restore();
-    // the swing's shadow on the grass, under the seat
-    // the ropes and seat laid down on the grass, moving as the swing moves
-    const [e1, e2] = seatEnds();
-    g.strokeStyle = rgba(shCol, shA * 0.9); g.lineCap = "round";
-    const P1 = proj(S.p1[0], S.p1[1]), P2 = proj(S.p2[0], S.p2[1]), Q1 = proj(e1[0], Math.max(e1[1], S.yH)), Q2 = proj(e2[0], Math.max(e2[1], S.yH));
-    g.lineWidth = Math.max(cw, LU * 0.5);
-    g.beginPath(); g.moveTo(P1[0], P1[1]); g.lineTo(Q1[0], Q1[1]); g.moveTo(P2[0], P2[1]); g.lineTo(Q2[0], Q2[1]); g.stroke();
-    g.lineWidth = Math.max(ch * 1.5, H * 0.012);
-    g.beginPath(); g.moveTo(Q1[0], Q1[1]); g.lineTo(Q2[0], Q2[1]); g.stroke();
+    // Shade on the grass cast by the tree itself. Like the reflection in the lake, it is made from the
+    // picture: every dot of grass looks back toward the sun, and if a leaf, frond, branch, twig, rope or the
+    // trunk is painted there, that dot is in shade. So the shadow has every leaf and gap the tree has,
+    // sways with the fronds and swing, and moves as the sun crosses the sky. (Worked out in present().)
+    shOff = clamp((W * 0.5 - sunX) / W, -0.5, 0.5) * W * 0.5;
+    shCol = mixc(shade(P.grass2, 0.5), [8, 16, 26], 0.3);
+    // shadows fade out as the sun (or moon) nears the horizon, so at dawn and dusk they melt away
+    // and come back from the other side instead of jumping across
+    shA = (winter ? 0.34 : 0.5) * clamp(L.light * 1.3, 0.2, 1) * smooth(0.04, 0.32, Math.sin(prog * Math.PI));
     // The tree: a round trunk on the right, lit from the left and in shade on the right,
     // with furrowed bark, a knot, and roots spreading into the grass
     const bark = shade([66, 44, 30]), barkLit = shade([128, 94, 64]), barkDk = shade([30, 20, 14]);
@@ -849,16 +859,19 @@
     const passes = [[bark, 1, 0, 1], [barkDk, 0.35, 0.3, 0.7]];
     if (!winter) passes.push([barkLit, 0.22, -0.28, 0.6]);
     g.lineCap = "round";
-    for (const [col, wk, off, al] of passes) {
-      g.strokeStyle = rgba(col, al);
-      for (let k = 0; k < 40; k++) {
-        const a = S.bez(k / 40), b = S.bez((k + 1) / 40), w = mix(H * 0.045, H * 0.016, k / 40);
-        g.lineWidth = w * wk; g.beginPath(); g.moveTo(a[0], a[1] + w * off); g.lineTo(b[0], b[1] + w * off); g.stroke();
+    // the big branch to the left, and the smaller one reaching out to the right
+    for (const [bz, w0, w1] of [[S.bez, H * 0.045, H * 0.016], [S.bez2, H * 0.032, H * 0.012]]) {
+      for (const [col, wk, off, al] of passes) {
+        g.strokeStyle = rgba(col, al);
+        for (let k = 0; k < 40; k++) {
+          const a = bz(k / 40), b = bz((k + 1) / 40), w = mix(w0, w1, k / 40);
+          g.lineWidth = w * wk; g.beginPath(); g.moveTo(a[0], a[1] + w * off); g.lineTo(b[0], b[1] + w * off); g.stroke();
+        }
       }
-    }
-    if (winter) for (let k = 0; k < 40; k++) {
-      const a = S.bez(k / 40), b = S.bez((k + 1) / 40), w = mix(H * 0.045, H * 0.016, k / 40);
-      g.strokeStyle = rgba(shade([236, 240, 248])); g.lineWidth = w * 0.3; g.beginPath(); g.moveTo(a[0], a[1] - w * 0.45); g.lineTo(b[0], b[1] - w * 0.45); g.stroke();
+      if (winter) for (let k = 0; k < 40; k++) {
+        const a = bz(k / 40), b = bz((k + 1) / 40), w = mix(w0, w1, k / 40);
+        g.strokeStyle = rgba(shade([236, 240, 248])); g.lineWidth = w * 0.3; g.beginPath(); g.moveTo(a[0], a[1] - w * 0.45); g.lineTo(b[0], b[1] - w * 0.45); g.stroke();
+      }
     }
     const wind = reduced.matches ? 0 : noise1(t * 0.00012, 9);
     if (winter) {
@@ -902,7 +915,7 @@
     if (q < 0 || r < 0 || q >= cols || r >= rows) return;
     const i = r * cols + q;
     if (a <= (stA[i] || 0)) return;
-    stG[i] = glyph; stC[i] = col; stA[i] = a;
+    stG[i] = glyph; stC[i] = col; stA[i] = a; stO[i] = stOcc;
   }
   function lineGlyph(dx, dy) {
     const d = Math.hypot(dx, dy) || 1;
@@ -917,7 +930,7 @@
   }
 
   function stampThings(t, dt) {
-    stA.fill(0);
+    stA.fill(0); stOcc = 1;
     // hanging fronds that move in the breeze: lit on the sunny left edge, in shade on the right,
     // speckled with the season's leaf colours, narrowing and fraying toward the tip
     {
@@ -961,6 +974,7 @@
     if (season === "winter") stampLine(e1[0] + LU, e1[1] - LU, e2[0] - LU, e2[1] - LU, "_", shade([240, 244, 250], 1.1));
     // the knots where the ropes meet the branch
     stampW(S.p1[0], S.p1[1], rope, 1, 1.4); stampW(S.p2[0], S.p2[1], rope, 1, 1.4);
+    stOcc = 0;
     // stars between the leaves at night
     if (L.night) for (const s of S.stars) {
       const tw = 0.5 + 0.5 * Math.sin(t * 0.0012 + s.ph);
@@ -989,7 +1003,8 @@
         if (f.rest <= 0) Object.assign(f, newFall(false));
       } else {
         f.y += f.v * dt * f.s;
-        f.x += (Math.sin(t * 0.0011 + f.ph) * 14 + noise1(t * 0.00012, 9) * 10 + gust.v * gust.dir * W * 0.12) * dt;
+        const flut = season === "winter" ? 14 : H * 0.05;
+        f.x += (Math.sin(t * 0.0022 + f.ph) * flut + noise1(t * 0.00012, 9) * 10 + gust.v * gust.dir * W * 0.12) * dt;
         // leaves settle on the grass or float on the water a while, then the tree lets go of another
         if (f.y > S.yB + (H - S.yB) * 0.1 && Math.random() < dt * 0.8) f.rest = 4 + Math.random() * 6;
         if (f.y > H + 10 || f.x < -20 || f.x > W + 20) Object.assign(f, newFall(false));
@@ -1013,6 +1028,58 @@
 
   /* ── turning the painted cells into dots ───────────────────────────── */
 
+  // How much of the sun a dot of grass loses: follow it back up toward the sun into the picture (the same
+  // mapping the old shadow used, run in reverse) and see how much of what is there is tree. Each dot of
+  // grass covers a few rows of the picture, so it averages them, which softens the dapples a little; the
+  // higher up the thing that casts it, the softer the edge (it also averages across).
+  let occV = new Float32Array(0);
+  // the line the shadows are cast from: the picture is folded down about it, like the reflection,
+  // so whatever stands on it (the trunk) has its shadow start right at its foot
+  const shBase = () => S.yB + H * 0.02;
+  // how much each cell of the picture above the shadow line blocks the sun, worked out once a frame
+  function buildOcc(d) {
+    const nr = Math.min(rows, Math.floor(S.yH / ch)), nb = Math.min(rows, Math.ceil(shBase() / ch));
+    // below the horizon only the trunk and what is stamped (fronds, ropes, seat) count; the water does not
+    const t0 = Math.floor((S.tx - S.tw * 0.4) / cw), t1 = Math.ceil((S.tx + S.tw * 0.55) / cw);
+    for (let r = nr; r < nb; r++) for (let q = 0, i = r * cols; q < cols; q++, i++) occV[i] = (stO[i] && stA[i] > 0.5) || (kind[i] === 0 && q >= t0 && q <= t1) ? 1 : 0;
+    for (let i = 0, n = nr * cols; i < n; i++) {
+      if (stO[i] && stA[i] > 0.5) { occV[i] = 1; continue; }
+      const p = i * 4, dd = Math.abs(d[p] - bgD[p]) + Math.abs(d[p + 1] - bgD[p + 1]) + Math.abs(d[p + 2] - bgD[p + 2]);
+      if (dd <= 20) { occV[i] = 0; continue; }
+      // the sunlit leaves on top of the crown let a little light through, so the shade has the crown's texture
+      const lum = d[p] * 0.3 + d[p + 1] * 0.55 + d[p + 2] * 0.15;
+      occV[i] = Math.min(1, (dd - 20) / 50) * (1 - 0.4 * clamp((lum - 70) / 120, 0, 1));
+    }
+  }
+  // per row of grass: which rows of the picture it looks back to, how far across, and how soft
+  function shadowRows() {
+    const Y0 = shBase(), span = H - Y0, sc = (Y0 * 0.95) / span, R = new Array(rows);
+    for (let r = 0; r < rows; r++) {
+      const gy = (r + 0.5) * ch, k = (gy - Y0) / span;
+      if (k < 0 || k > 1) { R[r] = null; continue; }
+      // fold the picture down about the shadow line, and lean it away from the sun the further it reaches
+      const yA = Y0 - (gy - Y0) * sc, dy = ch * sc;
+      const m = Math.max(1, Math.min(4, Math.round(dy / ch))), sy = [];
+      for (let j = 0; j < m; j++) { const y = Math.floor((yA + (j / m - 0.5) * dy) / ch); sy.push(y >= 0 && (y + 1) * ch <= Y0 ? y : -1); }
+      // the sun is out beyond the lake, so shadows come toward us and fan out from the point under it:
+      // left of the sun they lean left, right of it they lean right, and they all join at their feet
+      const a = k * 0.75;
+      R[r] = { sy, a, b: S.sunX * a, sp: k > 0.55 ? 1 : 0 };
+    }
+    return R;
+  }
+  function shadeAt(d, R, q) {
+    const c = Math.floor(((q + 0.5) * cw + R.b) / (1 + R.a) / cw), sp = R.sp;
+    if (c < 0 || c >= cols) return 0;
+    let o = 0, n = 0;
+    for (const sy of R.sy) {
+      n += 1 + 2 * sp;
+      if (sy < 0) continue;
+      for (let u = -sp; u <= sp; u++) { const cc = c + u; if (cc >= 0 && cc < cols) o += occV[sy * cols + cc]; }
+    }
+    return o / n;
+  }
+
   function present() {
     const d = pc.getImageData(0, 0, cols, rows).data;
     const fd = fxOn ? fxc.getImageData(0, 0, cols, rows).data : null;
@@ -1020,21 +1087,42 @@
     // the lake mirrors what is above it: the hills and sky faintly, the tree, fronds and swing more strongly,
     // squeezed a little by distance and broken up by the ripples (ice only gives back a dim, still image)
     const rH = S.yH / ch, rB = S.yB / ch, ice = season === "winter", now = performance.now();
+    if (occV.length !== cols * rows) occV = new Float32Array(cols * rows);
+    const shR = shA > 0.02 ? shadowRows() : null;
+    buildOcc(d);
+    // the tree is squeezed into the strip of water so the whole of it shows, down to the bank, instead of
+    // only the tips of the fronds being cut off at the grass; the hills and sky keep their own gentler squeeze
+    const sq = Math.max(1.3, (rH - 1) / Math.max(1, rB - rH));
     // each cell becomes one dot of its own colour; stamps (ropes, sparkles, leaves, snow) replace a dot's colour
     for (let r = 0, i = 0; r < rows; r++) {
-      const below = r - rH, rm = Math.round(rH - below * 1.3), fade = 1 - 0.35 * clamp(below / (rB - rH), 0, 1);
+      const below = r - rH, rm = Math.round(rH - below * 1.3), rm2 = Math.round(rH - below * sq), fade = 1 - 0.35 * clamp(below / (rB - rH), 0, 1);
       const wob = ice ? 0 : Math.round(Math.sin(r * 0.9 + now * 0.0015) * (0.6 + below * 0.05) + Math.sin(r * 0.37 - now * 0.0009) * 0.6);
       for (let q = 0; q < cols; q++, i++) {
         let R0 = d[i * 4], G0 = d[i * 4 + 1], B0 = d[i * 4 + 2];
         if (kind[i] === 2 && rm >= 0) {
-          const src = rm * cols + clamp(q + wob, 0, cols - 1);
-          const obj = kind[src] === 0 || (stA[src] > 0.5 && stG[src] === "");
-          const a = (ice ? (obj ? 0.22 : 0.1) : (obj ? 0.62 : 0.3)) * fade;
-          R0 = mix(R0, mix(fin[src * 3] * 0.82, R0, 0.25), a); G0 = mix(G0, mix(fin[src * 3 + 1] * 0.82, G0, 0.25), a); B0 = mix(B0, mix(fin[src * 3 + 2] * 0.82, B0, 0.25), a);
+          const qq = clamp(q + wob, 0, cols - 1), src = rm * cols + qq;
+          // the hills and sky, as they are behind the tree
+          let a = (ice ? 0.1 : 0.3) * fade;
+          R0 = mix(R0, mix(bgD[src * 4] * 0.82, R0, 0.25), a); G0 = mix(G0, mix(bgD[src * 4 + 1] * 0.82, G0, 0.25), a); B0 = mix(B0, mix(bgD[src * 4 + 2] * 0.82, B0, 0.25), a);
+          // and the tree, fronds and swing over them
+          if (rm2 >= 0) {
+            const s2 = rm2 * cols + qq, o = occV[s2];
+            if (o > 0) {
+              a = (ice ? 0.22 : 0.62) * fade * Math.min(1, o * 1.5);
+              R0 = mix(R0, mix(fin[s2 * 3] * 0.82, R0, 0.25), a); G0 = mix(G0, mix(fin[s2 * 3 + 1] * 0.82, G0, 0.25), a); B0 = mix(B0, mix(fin[s2 * 3 + 2] * 0.82, B0, 0.25), a);
+            }
+          }
+        }
+        if (kind[i] === 3 && shR && shR[r]) {
+          const o = shadeAt(d, shR[r], q);
+          if (o > 0) { const a = shA * o; R0 = mix(R0, shCol[0], a); G0 = mix(G0, shCol[1], a); B0 = mix(B0, shCol[2], a); }
         }
         if (fd && fd[i * 4 + 3] && (kind[i] === 1 || kind[i] === 2 || (birdBox && q * cw >= birdBox[0] && q * cw <= birdBox[2] && r * ch >= birdBox[1] && r * ch <= birdBox[3]))) { const a = fd[i * 4 + 3] / 255; R0 = mix(R0, fd[i * 4], a); G0 = mix(G0, fd[i * 4 + 1], a); B0 = mix(B0, fd[i * 4 + 2], a); }
+        // the lake only mirrors the tree, fronds and swing: falling leaves, flakes and sparkles are near us,
+        // not out by the far shore, so they are kept out of the picture the reflection is taken from
+        if (stA[i] > 0 && !stO[i]) { fin[i * 3] = R0; fin[i * 3 + 1] = G0; fin[i * 3 + 2] = B0; }
         if (stA[i] > 0) { const a = stA[i], c = stC[i]; R0 = mix(R0, c[0], a); G0 = mix(G0, c[1], a); B0 = mix(B0, c[2], a); }
-        fin[i * 3] = R0; fin[i * 3 + 1] = G0; fin[i * 3 + 2] = B0;
+        if (!(stA[i] > 0 && !stO[i])) { fin[i * 3] = R0; fin[i * 3 + 1] = G0; fin[i * 3 + 2] = B0; }
         // a little grain from dot to dot, like a printed picture
         const k = 1.08 + ((((q * 73856093) ^ (r * 19349663)) >>> 0) % 97) / 97 * 0.1 - 0.05;
         td[i * 4] = R0 * k; td[i * 4 + 1] = G0 * k; td[i * 4 + 2] = B0 * k; td[i * 4 + 3] = 255;
@@ -1077,6 +1165,7 @@
     if (season !== "winter") for (const l of S.leaves) { const z = LU * l.s; g.fillRect(l.x - z / 2 - LU * 0.8, l.y - z * 0.4, z + LU * 1.6, z * 0.8); }
     else for (const [bx, by, mx, my, ex, ey] of S.twigs) { g.lineWidth = LU * 1.2; g.strokeStyle = "#000"; g.beginPath(); g.moveTo(bx, by); g.lineTo(ex, ey); g.stroke(); }
     for (let k = 0; k <= 40; k++) { const p = S.bez(k / 40); g.beginPath(); g.arc(p[0], p[1], H * 0.03, 0, TAU); g.fill(); }
+    for (let k = 0; k <= 30; k++) { const p = S.bez2(k / 30); g.beginPath(); g.arc(p[0], p[1], H * 0.022, 0, TAU); g.fill(); }
     g.fillRect(S.tx - S.tw * 0.4, 0, S.tw * 0.95, S.yB + H * 0.08);
     const d = g.getImageData(0, 0, cols, rows).data;
     kind = new Uint8Array(cols * rows);
@@ -1188,7 +1277,7 @@
     paint.height = tile.height = fx.height = rows;
     fin = new Float32Array(cols * rows * 3);
     tileImg = tc.createImageData(cols, rows);
-    stG = new Array(cols * rows); stC = new Array(cols * rows); stA = new Float32Array(cols * rows);
+    stG = new Array(cols * rows); stC = new Array(cols * rows); stA = new Float32Array(cols * rows); stO = new Uint8Array(cols * rows);
     layout();
     buildDots();
     buildKinds();
