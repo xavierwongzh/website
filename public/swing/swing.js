@@ -1028,12 +1028,15 @@
       const yA = Y0 - (gy - Y0) * sc, dy = ch * sc;
       const m = Math.max(1, Math.min(4, Math.round(dy / ch))), sy = [];
       for (let j = 0; j < m; j++) { const y = Math.floor((yA + (j / m - 0.5) * dy) / ch); sy.push(y >= 0 && (y + 1) * ch <= Y0 ? y : -1); }
-      R[r] = { sy, dc: Math.round(-shOff * k * 1.25 / cw), sp: k > 0.55 ? 1 : 0 };
+      // the sun is out beyond the lake, so shadows come toward us and fan out from the point under it:
+      // left of the sun they lean left, right of it they lean right, and they all join at their feet
+      const a = k * 0.75;
+      R[r] = { sy, a, b: S.sunX * a, sp: k > 0.55 ? 1 : 0 };
     }
     return R;
   }
   function shadeAt(d, R, q) {
-    const c = q + R.dc, sp = R.sp;
+    const c = Math.floor(((q + 0.5) * cw + R.b) / (1 + R.a) / cw), sp = R.sp;
     if (c < 0 || c >= cols) return 0;
     let o = 0, n = 0;
     for (const sy of R.sy) {
@@ -1053,18 +1056,29 @@
     const rH = S.yH / ch, rB = S.yB / ch, ice = season === "winter", now = performance.now();
     if (occV.length !== cols * rows) occV = new Float32Array(cols * rows);
     const shR = shA > 0.02 ? shadowRows() : null;
-    if (shR) buildOcc(d);
+    buildOcc(d);
+    // the tree is squeezed into the strip of water so the whole of it shows, down to the bank, instead of
+    // only the tips of the fronds being cut off at the grass; the hills and sky keep their own gentler squeeze
+    const sq = Math.max(1.3, (rH - 1) / Math.max(1, rB - rH));
     // each cell becomes one dot of its own colour; stamps (ropes, sparkles, leaves, snow) replace a dot's colour
     for (let r = 0, i = 0; r < rows; r++) {
-      const below = r - rH, rm = Math.round(rH - below * 1.3), fade = 1 - 0.35 * clamp(below / (rB - rH), 0, 1);
+      const below = r - rH, rm = Math.round(rH - below * 1.3), rm2 = Math.round(rH - below * sq), fade = 1 - 0.35 * clamp(below / (rB - rH), 0, 1);
       const wob = ice ? 0 : Math.round(Math.sin(r * 0.9 + now * 0.0015) * (0.6 + below * 0.05) + Math.sin(r * 0.37 - now * 0.0009) * 0.6);
       for (let q = 0; q < cols; q++, i++) {
         let R0 = d[i * 4], G0 = d[i * 4 + 1], B0 = d[i * 4 + 2];
         if (kind[i] === 2 && rm >= 0) {
-          const src = rm * cols + clamp(q + wob, 0, cols - 1);
-          const obj = kind[src] === 0 || (stA[src] > 0.5 && stG[src] === "");
-          const a = (ice ? (obj ? 0.22 : 0.1) : (obj ? 0.62 : 0.3)) * fade;
-          R0 = mix(R0, mix(fin[src * 3] * 0.82, R0, 0.25), a); G0 = mix(G0, mix(fin[src * 3 + 1] * 0.82, G0, 0.25), a); B0 = mix(B0, mix(fin[src * 3 + 2] * 0.82, B0, 0.25), a);
+          const qq = clamp(q + wob, 0, cols - 1), src = rm * cols + qq;
+          // the hills and sky, as they are behind the tree
+          let a = (ice ? 0.1 : 0.3) * fade;
+          R0 = mix(R0, mix(bgD[src * 4] * 0.82, R0, 0.25), a); G0 = mix(G0, mix(bgD[src * 4 + 1] * 0.82, G0, 0.25), a); B0 = mix(B0, mix(bgD[src * 4 + 2] * 0.82, B0, 0.25), a);
+          // and the tree, fronds and swing over them
+          if (rm2 >= 0) {
+            const s2 = rm2 * cols + qq, o = occV[s2];
+            if (o > 0) {
+              a = (ice ? 0.22 : 0.62) * fade * Math.min(1, o * 1.5);
+              R0 = mix(R0, mix(fin[s2 * 3] * 0.82, R0, 0.25), a); G0 = mix(G0, mix(fin[s2 * 3 + 1] * 0.82, G0, 0.25), a); B0 = mix(B0, mix(fin[s2 * 3 + 2] * 0.82, B0, 0.25), a);
+            }
+          }
         }
         if (kind[i] === 3 && shR && shR[r]) {
           const o = shadeAt(d, shR[r], q);
