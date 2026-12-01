@@ -379,14 +379,14 @@
       for (let ci = 0; ci < 4; ci++) { const base = win ? P0.strand : mixc(P0.strand, P0.leaf[ci], 0.55), row = []; for (let k = 0; k < 16; k++) row.push(shade(base, 0.4 + k * 0.077)); LUT.push(row); }
       const hash = (a, b, c) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453; return v - Math.floor(v); };
       for (const s of S.strands) {
-        // one row per line of dots, and a little over, so no row of a frond is ever skipped
-        const n = Math.max(2, Math.ceil(s.len / ch * 1.25));
+        // exactly one step per row of dots, so no row of a frond is ever skipped
+        const n = Math.max(2, Math.ceil(s.len / ch));
         const wd = Math.max(1, Math.round(((win ? 0.3 : 1) * s.w * W * 0.016) / cw));
         const sway0 = (wind * 0.6 + 0.4 * Math.sin(t * 0.0007 + s.ph)) * H * 0.018;
         for (let q = 0; q <= n; q++) {
-          const v = q / n, sway = sway0 * v * v;
+          const v = q / n, sway = sway0 * v * v, y = s.y0 + q * ch;
           // a narrower tip; the width and the slight wander change smoothly down the frond, with no breaks
-          const yy = (s.len * v) / ch, rowi = Math.floor(yy);
+          const yy = q, rowi = q;
           const wq = Math.max(1, Math.round(wd * (1 - v * 0.5) * (1 + 0.22 * noise1(yy / 5, s.seed % 97))));
           const dx = noise1(yy / 9, (s.seed % 89) + 3) * cw * 0.9;
           for (let u = 0; u < wq; u++) {
@@ -397,7 +397,7 @@
             const f = wq > 1 ? u / (wq - 1) : 0.4;
             const sh = clamp((1.3 - f * 0.6) * (0.72 + v * 0.38) + (r - 0.5) * 0.35, 0.4, 1.55);
             const col = LUT[(s.c + (r * 2.4 | 0)) % 4][Math.min(15, Math.round((sh - 0.4) / 0.077))];
-            stamp(s.x + sway + dx + (u - (wq - 1) / 2) * cw, s.y0 + s.len * v, "", col, q === n ? 0.6 : 0.92);
+            stamp(s.x + sway + dx + (u - (wq - 1) / 2) * cw, y, "", col, q === n ? 0.6 : 0.92);
           }
         }
       }

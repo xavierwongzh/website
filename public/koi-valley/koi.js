@@ -1988,8 +1988,8 @@ function placeTags() {
       [x, y] = P(GROVE.x, GROVE.y, GROVE.h + 3.3);
       hidden = occluded(GROVE.x, GROVE.y, GROVE.h + 1);
     } else if (t.swing) {
-      // above the crown of the swing's maple
-      [x, y] = P(SWING.x, SWING.y, SWING.t.h + SWING.t.s * 2.78 * 0.85);
+      // just above the branch the swing hangs from, so it points straight at the swing
+      [x, y] = P(SWING.x, SWING.y, SWING.t.h + SWING.t.s * 2.78 * 0.62);
       hidden = occluded(SWING.x, SWING.y, SWING.z);
     } else if (t.m.topW) {
       [x, y] = P(...t.m.topW);
