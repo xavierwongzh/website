@@ -177,7 +177,7 @@
     }
     const drifts = [];
     for (let k = 0; k < 10; k++) drifts.push({ x: R() * W, y: mix(yH, yB, 0.1 + R() * 0.9), rx: W * (0.05 + R() * 0.12), ry: (yB - yH) * (0.02 + R() * 0.03) });
-    // autumn: maple leaves lying on the grass, thickest under the tree and along the bank
+    // autumn maple leaves / spring petals lying on the grass, thickest under the tree and along the bank
     const litter = [];
     const nL = Math.round(W * (H - yB) / (LU * LU * 9));
     for (let k = 0; k < nL; k++) {
@@ -422,9 +422,9 @@
     if (gust.v > 0.35) {
       const rate = gust.v * (W < 700 ? 14 : 30) * (season === "winter" ? 1.6 : season === "summer" ? 0.4 : 1);
       for (let n = rate * dt + Math.random(); n >= 1; n--) {
-        if (season === "autumn" && S.litter.length) {
+        if ((season === "autumn" || (season === "spring" && Math.random() < 0.5)) && S.litter.length) {
           const l = S.litter[(Math.random() * S.litter.length) | 0];
-          blown.push({ x: l.x, y: l.y, vx: gust.dir * W * (0.08 + Math.random() * 0.14), vy: -H * (0.12 + Math.random() * 0.18), g: H * 0.22, age: 0, life: 2 + Math.random() * 1.5, c: shade(PAL.autumn.leaf[l.c], 1.15), w: 1 });
+          blown.push({ x: l.x, y: l.y, vx: gust.dir * W * (0.08 + Math.random() * 0.14), vy: -H * (0.12 + Math.random() * 0.18), g: H * 0.22, age: 0, life: 2 + Math.random() * 1.5, c: shade(PAL[season].leaf[l.c], 1.15), w: 1 });
         } else if (season === "winter") {
           const [bx, by] = S.bez(0.05 + Math.random() * 0.9);
           blown.push({ x: bx, y: by - H * 0.012, vx: gust.dir * W * (0.06 + Math.random() * 0.1), vy: H * 0.01 * Math.random(), g: H * 0.04, age: 0, life: 1.2 + Math.random() * 1.4, c: [244, 248, 255], w: Math.random() < 0.5 ? 1 : 0.5 });
@@ -710,14 +710,25 @@
     g.lineTo(W, H + 2); g.closePath(); g.fill();
     // where the snowy bank meets the ice, a thin shadow line so the frozen lake keeps its edge
     if (winter) { g.strokeStyle = rgba(shade([70, 92, 124]), 0.5); g.lineWidth = ch * 1.2; g.beginPath(); for (let x = 0; x <= W + 8; x += 8) { const y = S.yB + H * 0.008 * noise1(x / (W * 0.05), 3) - ch * 0.4; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
-    // fallen maple leaves on the grass in autumn: little five-pointed stars, lit and shaded.
+    // fallen maple leaves on the grass in autumn (little five-pointed stars, lit and shaded),
+    // and in spring fallen blossom petals: small pink ovals, thickest under the tree.
     // There are hundreds, so they are drawn once into their own layer and redrawn only as the light changes.
-    if (season === "autumn") {
-      const key = Math.round(L.light * 60) + ":" + cols + "x" + rows + ":" + (L.night ? 1 : 0);
+    if (season === "autumn" || season === "spring") {
+      const key = season + ":" + Math.round(L.light * 60) + ":" + cols + "x" + rows + ":" + (L.night ? 1 : 0);
       if (litterKey !== key) {
         litterKey = key; litterC.width = cols; litterC.height = rows;
         const lg = litterC.getContext("2d"); lg.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
-        for (const l of S.litter) {
+        if (season === "spring") for (const l of S.litter) {
+          // each spot holds one to three petals, a little apart, so they read as a scatter rather than a grid
+          const n = 1 + ((l.a * 7) | 0) % 3;
+          for (let q = 0; q < n; q++) {
+            const a = l.a + q * 2.1, d = q ? l.sz * (0.9 + 0.3 * q) : 0;
+            const px = l.x + Math.cos(a) * d, py = l.y + Math.sin(a) * d * 0.5;
+            const r = l.sz * (0.52 - q * 0.07);
+            lg.fillStyle = rgba(shade(P.leaf[(l.c + q) % 4], l.sh * (q === 1 ? 0.92 : 1)));
+            lg.beginPath(); lg.ellipse(px, py, r, r * 0.55, a, 0, TAU); lg.fill();
+          }
+        } else for (const l of S.litter) {
           lg.fillStyle = rgba(shade(P.leaf[l.c], l.sh));
           lg.beginPath();
           for (let q = 0; q <= 20; q++) {
