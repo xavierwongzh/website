@@ -214,9 +214,10 @@
   /* ── the swing: a pendulum the breeze keeps moving a little ──────────── */
 
   const swing = { a: 0.03, w: 0, len: 100, grab: null, loops: 0 };
+  window.__swingSet = (a) => { swing.a = a; swing.w = 0; swing.hold = true; };
   const W0 = TAU / 3.6;
   function stepSwing(t, dt) {
-    if (swing.grab) return;
+    if (swing.grab || swing.hold) return;
     // A gentle push in time with the swing keeps it moving a few degrees, more when the breeze picks up.
     const breeze = reduced.matches ? 0 : 0.012 * (1 + 0.5 * noise1(t * 0.00008, 4));
     const acc = -W0 * W0 * Math.sin(swing.a) - 0.16 * swing.w + breeze * W0 * Math.cos(W0 * t * 0.001) + gust.v * gust.dir * 0.4;
@@ -759,13 +760,9 @@
     // sways with the fronds and swing, and moves as the sun crosses the sky. (Worked out in present().)
     shOff = clamp((W * 0.5 - sunX) / W, -0.5, 0.5) * W * 0.5;
     shCol = mixc(shade(P.grass2, 0.5), [8, 16, 26], 0.3);
-    shA = (winter ? 0.34 : 0.5) * clamp(L.light * 1.3, 0.2, 1);
-    // the seat hangs below the horizon, so its shadow is laid down by hand: a bar on the grass under it
-    {
-      const [e1, e2] = seatEnds(), k = clamp(1 - Math.max(e1[1], S.yH) / (S.yH * 1.02), 0, 1), gy = S.yB + H * 0.03 + (H - S.yB) * k * 1.05;
-      g.strokeStyle = rgba(shCol, shA * 0.9); g.lineCap = "round"; g.lineWidth = Math.max(ch * 1.5, H * 0.012);
-      g.beginPath(); g.moveTo(e1[0] + shOff * (0.25 + k), gy); g.lineTo(e2[0] + shOff * (0.25 + k), gy); g.stroke();
-    }
+    // shadows fade out as the sun (or moon) nears the horizon, so at dawn and dusk they melt away
+    // and come back from the other side instead of jumping across
+    shA = (winter ? 0.34 : 0.5) * clamp(L.light * 1.3, 0.2, 1) * smooth(0.04, 0.32, Math.sin(prog * Math.PI));
     // The tree: a round trunk on the right, lit from the left and in shade on the right,
     // with furrowed bark, a knot, and roots spreading into the grass
     const bark = shade([66, 44, 30]), barkLit = shade([128, 94, 64]), barkDk = shade([30, 20, 14]);
@@ -1001,9 +998,15 @@
   // grass covers a few rows of the picture, so it averages them, which softens the dapples a little; the
   // higher up the thing that casts it, the softer the edge (it also averages across).
   let occV = new Float32Array(0);
-  // how much each cell of the picture above the horizon blocks the sun, worked out once a frame
+  // the line the shadows are cast from: the picture is folded down about it, like the reflection,
+  // so whatever stands on it (the trunk) has its shadow start right at its foot
+  const shBase = () => S.yB + H * 0.02;
+  // how much each cell of the picture above the shadow line blocks the sun, worked out once a frame
   function buildOcc(d) {
-    const nr = Math.min(rows, Math.floor(S.yH / ch));
+    const nr = Math.min(rows, Math.floor(S.yH / ch)), nb = Math.min(rows, Math.ceil(shBase() / ch));
+    // below the horizon only the trunk and what is stamped (fronds, ropes, seat) count; the water does not
+    const t0 = Math.floor((S.tx - S.tw * 0.4) / cw), t1 = Math.ceil((S.tx + S.tw * 0.55) / cw);
+    for (let r = nr; r < nb; r++) for (let q = 0, i = r * cols; q < cols; q++, i++) occV[i] = (stO[i] && stA[i] > 0.5) || (kind[i] === 0 && q >= t0 && q <= t1) ? 1 : 0;
     for (let i = 0, n = nr * cols; i < n; i++) {
       if (stO[i] && stA[i] > 0.5) { occV[i] = 1; continue; }
       const p = i * 4, dd = Math.abs(d[p] - bgD[p]) + Math.abs(d[p + 1] - bgD[p + 1]) + Math.abs(d[p + 2] - bgD[p + 2]);
@@ -1015,14 +1018,15 @@
   }
   // per row of grass: which rows of the picture it looks back to, how far across, and how soft
   function shadowRows() {
-    const span = (H - S.yB) * 1.05, R = new Array(rows);
+    const Y0 = shBase(), span = H - Y0, sc = (Y0 * 0.95) / span, R = new Array(rows);
     for (let r = 0; r < rows; r++) {
-      const k = ((r + 0.5) * ch - S.yB - H * 0.03) / span;
+      const gy = (r + 0.5) * ch, k = (gy - Y0) / span;
       if (k < 0 || k > 1) { R[r] = null; continue; }
-      const yA = S.yH * 1.02 * (1 - k), dy = ch * (S.yH * 1.02) / span;
+      // fold the picture down about the shadow line, and lean it away from the sun the further it reaches
+      const yA = Y0 - (gy - Y0) * sc, dy = ch * sc;
       const m = Math.max(1, Math.min(4, Math.round(dy / ch))), sy = [];
-      for (let j = 0; j < m; j++) { const y = Math.floor((yA + (j / m - 0.5) * dy) / ch); sy.push(y >= 0 && (y + 1) * ch <= S.yH ? y : -1); }
-      R[r] = { sy, dc: Math.round(-shOff * (0.25 + k) / cw), sp: k > 0.55 ? 1 : 0 };
+      for (let j = 0; j < m; j++) { const y = Math.floor((yA + (j / m - 0.5) * dy) / ch); sy.push(y >= 0 && (y + 1) * ch <= Y0 ? y : -1); }
+      R[r] = { sy, dc: Math.round(-shOff * k * 1.25 / cw), sp: k > 0.55 ? 1 : 0 };
     }
     return R;
   }
