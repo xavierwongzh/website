@@ -1,4 +1,5 @@
 import Script from "next/script";
+import FpsMeter from "@/components/FpsMeter";
 import { KOI_MARKUP } from "./markup";
 import { personJsonLd, readableHtml } from "@/lib/koiContent";
 
@@ -13,6 +14,7 @@ export default function Home() {
       <main className="readable" aria-label="Xavier Wong, text version" dangerouslySetInnerHTML={{ __html: readableHtml() }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(personJsonLd) }} />
       <Script src="/koi-valley/koi.js" strategy="afterInteractive" />
+      <FpsMeter />
     </>
   );
 }

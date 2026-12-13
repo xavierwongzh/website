@@ -1484,6 +1484,7 @@
       if (acc < 1 / 31) return;
       const step = acc * (reduced.matches ? 0.35 : 1);
       acc = 0;
+      if (global.__fpsDrew) global.__fpsDrew(); // tells the hidden FPS meter (/fps.js) this frame is drawn
       stepClock(now, dt);
       const sk = sky();
       tank.night += clamp(sk.night - tank.night, -step * 0.8, step * 0.8);
