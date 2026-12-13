@@ -356,16 +356,26 @@
       }
     }
     const back = -hx;
-    if (back < 0) return false;
+    if (back < 0 || (back >= armLen && back >= tentLen)) return false;
+    // Most of a jelly's box is open water: skip the arm and tentacle loops when the point lies wider
+    // than any of them can sway (their offsets, plus the widest wave and ribbon).
+    const ahy = Math.abs(hy);
+    const armOut = back < armLen && ahy < ((arms - 1) / 2) * 0.09 * (1 + back * 0.3) + 0.106;
+    const tentS = 1 + back * 0.12;
+    if (!armOut && ahy >= 0.92 * bw * tentS + 0.062) return false;
     // Oral arms: frilly ribbons from under the centre of the bell.
-    for (let i = 0; i < arms; i++) {
+    if (armOut) for (let i = 0; i < arms; i++) {
       const off = (i - (arms - 1) / 2) * 0.09;
       const y = off * (1 + back * 0.3) + 0.05 * Math.sin(back * 5 - c.phase * 0.6 + i * 1.3) * smooth(0, 0.4, back);
       const w = (0.04 + 0.015 * Math.sin(back * 26 + i)) * (1 - back / (armLen * 1.15));
       if (back < armLen && Math.abs(hy - y) < w) return ink(pal.arm, 0.45 + 0.4 * (1 - back / armLen), 0.12);
     }
-    // Tentacles: thin, from all round the rim, fading out.
-    for (let i = 0; i < tents; i++) {
+    // Tentacles: thin, from all round the rim, fading out. Only the one or two whose root lines up
+    // with the point can reach it, so try just those, in the same order.
+    const tw = 0.92 * bw * 2;
+    const i0 = Math.max(0, Math.floor(((hy - 0.062) / tentS / tw + 0.5) * (tents - 1)));
+    const i1 = Math.min(tents - 1, Math.ceil(((hy + 0.062) / tentS / tw + 0.5) * (tents - 1)));
+    for (let i = i0; i <= i1; i++) {
       const off = (i / (tents - 1) - 0.5) * 0.92 * bw * 2;
       const y = off * (1 + back * 0.12) + 0.05 * Math.sin(back * 4.5 - c.phase * 0.5 + i * 1.9) * smooth(0, 0.5, back);
       const len = tentLen * (0.65 + 0.35 * hash2(i, 7));
@@ -573,10 +583,222 @@
   const CENTRE = [0.5, 0.5];
   const FONT = '"IBM Plex Mono", "DejaVu Sans Mono", ui-monospace, Menlo, monospace';
 
+  /* ── drawing on the graphics card ─────────────────────────────────── */
+
+  // The finished frame is a grid of cells, each a tile colour with maybe one glyph over it. Rather than
+  // thousands of fillText calls a frame, the glyphs are drawn once into a sheet, and the graphics card
+  // paints the whole grid in one pass: two small pictures go up each frame (tile colour + which glyph,
+  // and glyph colour), and the shader copies each glyph's pixels from the sheet. Same font, same
+  // positions, same colours as the old fillText path, which stays as the fallback.
+  const VERT = "attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }";
+  const FRAG = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D uTile, uInk, uSheet;
+uniform vec2 uGrid, uCell, uSlot, uSheetPx;
+uniform float uPad, uPerRow, uHeight;
+float glyph(vec2 cell, vec2 local) {
+  if (cell.y < 0.0 || cell.y >= uGrid.y) return 0.0;
+  float k = floor(texture2D(uTile, (cell + 0.5) / uGrid).a * 255.0 + 0.5);
+  if (k < 0.5) return 0.0;
+  vec2 p = floor(vec2(local.x, local.y + uPad));
+  if (p.y < 0.0 || p.y >= uSlot.y || p.x < 0.0 || p.x >= uSlot.x) return 0.0;
+  vec2 slot = vec2(mod(k, uPerRow), floor(k / uPerRow));
+  return texture2D(uSheet, (slot * uSlot + p + 0.5) / uSheetPx).a;
+}
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, uHeight - gl_FragCoord.y);
+  vec2 cell = floor(p / uCell);
+  vec2 local = p - cell * uCell;
+  vec3 c = texture2D(uTile, (cell + 0.5) / uGrid).rgb;
+  // Glyphs spill a little into the next row up or down: the top half of a cell can hold a bit of the
+  // glyph above, the bottom half a bit of the one below. Lay them in the order they used to be drawn.
+  float k = local.y < uCell.y * 0.5 ? -1.0 : 1.0;
+  vec2 nb = cell + vec2(0.0, k);
+  float an = glyph(nb, local - vec2(0.0, k * uCell.y));
+  float ao = glyph(cell, local);
+  vec3 cn = texture2D(uInk, (nb + 0.5) / uGrid).rgb, co = texture2D(uInk, (cell + 0.5) / uGrid).rgb;
+  if (k < 0.0) { c = mix(c, cn, an); c = mix(c, co, ao); }
+  else { c = mix(c, co, ao); c = mix(c, cn, an); }
+  gl_FragColor = vec4(c, 1.0);
+}`;
+  const PER_ROW = 16;
+  // Glyphs known up front; anything new is added to the sheet the first time it shows up.
+  const KNOWN = " .:;-~*'|/\\" + RAMP + JELLY_RAMP + "oO+=<>^v()[]{}x#@%&";
+
+  const GL_ATTRS = { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, powerPreference: "low-power", failIfMajorPerformanceCaveat: true };
+
+  class GlyphGL {
+    // Only on a real graphics card: where WebGL would run in software it is slower than plain canvas.
+    // ?render=2d or ?render=gl picks a path by hand, for testing.
+    static make(canvas) {
+      const want = new URLSearchParams(location.search).get("render");
+      if (want === "2d") return null;
+      GL_ATTRS.failIfMajorPerformanceCaveat = want !== "gl";
+      try {
+        const probe = document.createElement("canvas").getContext("webgl", GL_ATTRS);
+        if (!probe || !GlyphGL.program(probe)) return null;
+        const info = probe.getExtension("WEBGL_debug_renderer_info");
+        const name = info ? String(probe.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
+        if (want !== "gl" && /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name)) return null;
+        const lose = probe.getExtension("WEBGL_lose_context");
+        if (lose) lose.loseContext();
+        const g = new GlyphGL(canvas);
+        return g.gl ? g : null;
+      } catch {
+        return null;
+      }
+    }
+    static program(gl) {
+      const sh = (type, src) => {
+        const o = gl.createShader(type);
+        gl.shaderSource(o, src);
+        gl.compileShader(o);
+        return gl.getShaderParameter(o, gl.COMPILE_STATUS) ? o : null;
+      };
+      const v = sh(gl.VERTEX_SHADER, VERT), f = sh(gl.FRAGMENT_SHADER, FRAG);
+      if (!v || !f) return null;
+      const pr = gl.createProgram();
+      gl.attachShader(pr, v);
+      gl.attachShader(pr, f);
+      gl.bindAttribLocation(pr, 0, "p");
+      gl.linkProgram(pr);
+      return gl.getProgramParameter(pr, gl.LINK_STATUS) ? pr : null;
+    }
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.sheet = document.createElement("canvas");
+      this.sheetCtx = this.sheet.getContext("2d");
+      canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this.lost = true; });
+      canvas.addEventListener("webglcontextrestored", () => { this.lost = false; this.init(); if (this.r) this.resize(this.r); });
+      this.gl = canvas.getContext("webgl", GL_ATTRS);
+      if (this.gl) this.init();
+    }
+    init() {
+      const gl = this.gl;
+      this.prog = GlyphGL.program(gl);
+      if (!this.prog) { this.gl = null; return; }
+      gl.useProgram(this.prog);
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      const tex = (unit) => {
+        const t = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        return t;
+      };
+      this.tTile = tex(0); this.tInk = tex(1); this.tSheet = tex(2);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      this.u = {};
+      for (const k of ["uTile", "uInk", "uSheet", "uGrid", "uCell", "uSlot", "uSheetPx", "uPad", "uPerRow", "uHeight"]) this.u[k] = gl.getUniformLocation(this.prog, k);
+      gl.uniform1i(this.u.uTile, 0);
+      gl.uniform1i(this.u.uInk, 1);
+      gl.uniform1i(this.u.uSheet, 2);
+      gl.uniform1f(this.u.uPerRow, PER_ROW);
+    }
+    // New grid: size the pictures to it and redraw the glyph sheet at this cell size and pixel ratio.
+    resize(r) {
+      this.r = r;
+      const gl = this.gl;
+      if (!gl || this.lost) return;
+      const { cols, rows, cw, ch, dpr } = r;
+      const n = cols * rows;
+      // Clamped arrays round and clamp on write, just as ImageData did.
+      this.tile = new Uint8ClampedArray(n * 4);
+      this.ink = new Uint8ClampedArray(n * 4);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.tile);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.ink);
+      // One slot per glyph: a cell wide, a cell tall plus room above and below for the bits that spill.
+      const cellW = cw * dpr, cellH = ch * dpr;
+      this.pad = Math.ceil(cellH / 2);
+      this.slotW = Math.ceil(cellW);
+      this.slotH = Math.ceil(cellH) + 2 * this.pad;
+      this.sheet.width = this.slotW * PER_ROW;
+      this.sheet.height = this.slotH * 16;
+      const sc = this.sheetCtx;
+      sc.setTransform(1, 0, 0, 1, 0, 0);
+      sc.clearRect(0, 0, this.sheet.width, this.sheet.height);
+      sc.font = `600 ${Math.max(5, Math.round(ch * 0.85)) * dpr}px ${FONT}`;
+      sc.textAlign = "center";
+      sc.textBaseline = "middle";
+      sc.fillStyle = "#fff";
+      this.index = new Map();
+      this.next = 1;
+      for (const g of KNOWN) this.add(g);
+      gl.uniform2f(this.u.uGrid, cols, rows);
+      gl.uniform2f(this.u.uCell, cellW, cellH);
+      gl.uniform2f(this.u.uSlot, this.slotW, this.slotH);
+      gl.uniform2f(this.u.uSheetPx, this.sheet.width, this.sheet.height);
+      gl.uniform1f(this.u.uPad, this.pad);
+      gl.uniform1f(this.u.uHeight, r.canvas.height);
+      gl.viewport(0, 0, r.canvas.width, r.canvas.height);
+    }
+    // Draw a glyph into its slot exactly where fillText used to put it inside a cell.
+    add(g) {
+      if (!g || g === " " || this.index.has(g)) return this.index.get(g) || 0;
+      if (this.next > 255) return 0;
+      const k = this.next++;
+      const { cw, ch, dpr } = this.r;
+      const x = (k % PER_ROW) * this.slotW, y = Math.floor(k / PER_ROW) * this.slotH;
+      const sc = this.sheetCtx;
+      sc.save();
+      sc.beginPath();
+      sc.rect(x, y, this.slotW, this.slotH);
+      sc.clip();
+      sc.fillText(g, x + (cw * dpr) / 2, y + this.pad + (ch / 2 + 0.5) * dpr);
+      sc.restore();
+      this.index.set(g, k);
+      this.sheetDirty = true;
+      return k;
+    }
+    present(r) {
+      const gl = this.gl;
+      if (this.lost || gl.isContextLost()) return;
+      const { tr, tg, tb, gl: glyphs, gr, gg, gb, cols, rows } = r;
+      const tile = this.tile, ink = this.ink, index = this.index;
+      for (let i = 0, o = 0, n = cols * rows; i < n; i++, o += 4) {
+        tile[o] = tr[i];
+        tile[o + 1] = tg[i];
+        tile[o + 2] = tb[i];
+        const g = glyphs[i];
+        if (!g) { tile[o + 3] = 0; continue; }
+        tile[o + 3] = index.get(g) || this.add(g);
+        // Glyph colours were rounded down to 32 levels for the fillStyle cache; keep that look.
+        ink[o] = (gr[i] >> 3) << 3;
+        ink[o + 1] = (gg[i] >> 3) << 3;
+        ink[o + 2] = (gb[i] >> 3) << 3;
+      }
+      gl.activeTexture(gl.TEXTURE0);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RGBA, gl.UNSIGNED_BYTE, tile);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RGBA, gl.UNSIGNED_BYTE, ink);
+      if (this.sheetDirty) {
+        gl.activeTexture(gl.TEXTURE2);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.sheet);
+        this.sheetDirty = false;
+      }
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+  }
+
   class Renderer {
     constructor(canvas) {
       this.canvas = canvas;
-      this.ctx = canvas.getContext("2d");
+      // The graphics card path when the browser has WebGL; otherwise the canvas draws text as before.
+      this.gpu = GlyphGL.make(canvas);
+      this.ctx = this.gpu ? null : canvas.getContext("2d");
       this.tileCanvas = document.createElement("canvas");
       this.tileCtx = this.tileCanvas.getContext("2d");
       this.styles = new Map();
@@ -606,6 +828,21 @@
       this.gb = new Float32Array(n);
       this.shadow = new Float32Array(n);
       this.crackMap = this.buildCracks();
+      // Parts of the water and ice that never change: worked out once per size, not every frame.
+      this.deep = new Float32Array(n);
+      this.speck = new Uint8Array(n);
+      this.drift = new Float32Array(n);
+      this.rowWave = new Float32Array(this.rows);
+      this.colWave = new Float32Array(this.cols);
+      for (let r = 0; r < this.rows; r++) {
+        for (let q = 0; q < this.cols; q++) {
+          const i = r * this.cols + q, x = q * this.cw, y = r * this.ch;
+          this.deep[i] = 0.5 + 0.5 * Math.sin(x * 0.004 + y * 0.003 + 1.3);
+          this.speck[i] = hash2(q, r) < 0.012 ? (hash2(r, q) < 0.25 ? 2 : 1) : 0;
+          this.drift[i] = smooth(0.78, 0.97, 0.5 + 0.25 * Math.sin(x * 0.006 + Math.sin(y * 0.004) * 2) + 0.25 * Math.sin(y * 0.009 - x * 0.002 + 1.7));
+        }
+      }
+      if (this.gpu) this.gpu.resize(this);
     }
 
     // A few long jagged cracks in the ice, with the odd branch, laid out once per size.
@@ -635,35 +872,42 @@
     }
 
     water(t) {
-      const { cols, rows, cw, ch, tr, tg, tb, gl, gr, gg, gb } = this;
+      const { cols, rows, cw, ch, tr, tg, tb, gl, gr, gg, gb, deep, speck, shadow, rowWave, colWave } = this;
+      const n = this.night;
+      // The inner waves depend only on the row or only on the column, so work them out once per line.
+      for (let r = 0; r < rows; r++) rowWave[r] = Math.sin(r * ch * 0.017 - t * 0.13) * 2.1;
+      for (let q = 0; q < cols; q++) colWave[q] = Math.sin(q * cw * 0.014 + t * 0.11) * 2.3;
+      const cr = mix(96, 20, n), cg = mix(170, 46, n), cb = mix(180, 64, n);
+      const glowOk = n > 0.5, sr = mix(70, 26, n), sg = mix(140, 50, n), sb = mix(156, 66, n);
       for (let r = 0; r < rows; r++) {
+        const y = r * ch, rw = rowWave[r];
         for (let q = 0; q < cols; q++) {
           const i = r * cols + q;
-          const x = q * cw, y = r * ch;
+          const x = q * cw;
           // Slow caustic web: two drifting wave fields crossing.
-          const w1 = Math.sin(x * 0.021 + t * 0.21 + Math.sin(y * 0.017 - t * 0.13) * 2.1);
-          const w2 = Math.sin(y * 0.026 - t * 0.17 + Math.sin(x * 0.014 + t * 0.11) * 2.3);
+          const w1 = Math.sin(x * 0.021 + t * 0.21 + rw);
+          const w2 = Math.sin(y * 0.026 - t * 0.17 + colWave[q]);
           const w3 = Math.sin(x * 0.047 - y * 0.031 + t * 0.19 + w1);
           const caustic = Math.pow(1 - Math.abs(w1 * w2), 9) * (0.55 + 0.45 * w3 * w3);
-          const deep = 0.5 + 0.5 * Math.sin(x * 0.004 + y * 0.003 + 1.3);
-          const n = this.night;
-          tr[i] = mix(24 + 10 * deep + 22 * caustic, 3 + 3 * deep + 4 * caustic, n);
-          tg[i] = mix(100 + 22 * deep + 34 * caustic, 10 + 6 * deep + 8 * caustic, n);
-          tb[i] = mix(120 + 20 * deep + 30 * caustic, 20 + 8 * deep + 12 * caustic, n);
-          const s = this.shadow[i];
+          const d = deep[i];
+          let R = mix(24 + 10 * d + 22 * caustic, 3 + 3 * d + 4 * caustic, n);
+          let G = mix(100 + 22 * d + 34 * caustic, 10 + 6 * d + 8 * caustic, n);
+          let B = mix(120 + 20 * d + 30 * caustic, 20 + 8 * d + 12 * caustic, n);
+          const s = shadow[i];
           if (s > 0) {
-            tr[i] *= 1 - s;
-            tg[i] *= 1 - s;
-            tb[i] *= 1 - s;
+            R *= 1 - s;
+            G *= 1 - s;
+            B *= 1 - s;
           }
+          tr[i] = R; tg[i] = G; tb[i] = B;
           if (caustic > 0.62) {
             gl[i] = caustic > 0.85 ? "~" : "-";
-            gr[i] = mix(96, 20, this.night); gg[i] = mix(170, 46, this.night); gb[i] = mix(180, 64, this.night);
-          } else if (hash2(q, r) < 0.012) {
+            gr[i] = cr; gg[i] = cg; gb[i] = cb;
+          } else if (speck[i]) {
             // Drifting specks; at night a few of them glow.
-            const glowing = this.night > 0.5 && hash2(r, q) < 0.25;
+            const glowing = glowOk && speck[i] === 2;
             gl[i] = ".";
-            gr[i] = glowing ? 90 : mix(70, 26, this.night); gg[i] = glowing ? 220 : mix(140, 50, this.night); gb[i] = glowing ? 230 : mix(156, 66, this.night);
+            gr[i] = glowing ? 90 : sr; gg[i] = glowing ? 220 : sg; gb[i] = glowing ? 230 : sb;
           } else gl[i] = "";
         }
       }
@@ -679,7 +923,10 @@
       const nodes = c.nodes;
       // Bounding box from spine plus reach.
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      for (let i = 0; i < NODES; i++) {
+      // Radial creatures (jellies, lotus pads, leaves) only keep their first node up to date; the rest
+      // stay where they were laid out, which made their boxes stretch back to where they started.
+      const nn = sp.radial ? 1 : NODES;
+      for (let i = 0; i < nn; i++) {
         x0 = Math.min(x0, nodes[i * 2]); x1 = Math.max(x1, nodes[i * 2]);
         y0 = Math.min(y0, nodes[i * 2 + 1]); y1 = Math.max(y1, nodes[i * 2 + 1]);
       }
@@ -821,6 +1068,7 @@
 
     present() {
       this.sunGlow();
+      if (this.gpu) { this.gpu.present(this); return; }
       const { ctx, cols, rows, cw, ch, dpr, img } = this;
       const d = img.data;
       for (let i = 0, n = cols * rows; i < n; i++) {
@@ -886,21 +1134,21 @@
     // Frozen over: tiles and glyphs frost towards the ice so creatures show only as shapes beneath it,
     // with long hairline cracks, drifts of snow and a sparkle of frost on top. The ice never moves.
     ice() {
-      const { cols, rows, cw, ch, tr, tg, tb, gl, gr, gg, gb } = this;
+      const { cols, rows, tr, tg, tb, gl, gr, gg, gb } = this;
       const n = this.night;
       const iceCol = mixc([200, 224, 236], [30, 46, 66], n);
       const cover = mix(0.66, 0.55, n);
+      const snowCol = mixc([244, 247, 250], [70, 84, 104], n);
+      const crackCol = mixc([255, 255, 255], [150, 176, 200], n);
+      const dr = this.drift;
       for (let r = 0; r < rows; r++) {
         for (let q = 0; q < cols; q++) {
           const i = r * cols + q;
-          const x = q * cw, y = r * ch;
-          const drift = smooth(0.78, 0.97, 0.5 + 0.25 * Math.sin(x * 0.006 + Math.sin(y * 0.004) * 2) + 0.25 * Math.sin(y * 0.009 - x * 0.002 + 1.7));
+          const drift = dr[i];
           const k = cover + 0.22 * drift;
-          const snowCol = mixc([244, 247, 250], [70, 84, 104], n);
-          const base = mixc(iceCol, snowCol, drift);
-          tr[i] = mix(tr[i], base[0], k); tg[i] = mix(tg[i], base[1], k); tb[i] = mix(tb[i], base[2], k);
-          if (gl[i]) { gr[i] = mix(gr[i], base[0], k * 0.85); gg[i] = mix(gg[i], base[1], k * 0.85); gb[i] = mix(gb[i], base[2], k * 0.85); }
-          const crackCol = mixc([255, 255, 255], [150, 176, 200], n);
+          const b0 = mix(iceCol[0], snowCol[0], drift), b1 = mix(iceCol[1], snowCol[1], drift), b2 = mix(iceCol[2], snowCol[2], drift);
+          tr[i] = mix(tr[i], b0, k); tg[i] = mix(tg[i], b1, k); tb[i] = mix(tb[i], b2, k);
+          if (gl[i]) { gr[i] = mix(gr[i], b0, k * 0.85); gg[i] = mix(gg[i], b1, k * 0.85); gb[i] = mix(gb[i], b2, k * 0.85); }
           const cg = this.crackMap && this.crackMap[i];
           if (cg && drift < 0.5) {
             gl[i] = cg;
@@ -1474,17 +1722,24 @@
     document.documentElement.addEventListener("pointerleave", () => { tank.pointer.on = false; });
     new ResizeObserver(() => tank.resize()).observe(canvas);
 
-    // Draw at about 30 frames a second: the motion is slow, and it keeps phones cool.
+    // Draw up to 60 frames a second: every frame on a 60 or 90 Hz screen, every other one at 120 Hz.
+    // A device that can't keep that up drops back to 30, which is even and still smooth for slow
+    // swimmers, rather than stuttering somewhere between; it tries 60 again later if it has room.
     let last = performance.now(), acc = 0, raf = 0;
+    const FAST = 1 / 95, SLOW = 1 / 31;
+    let gap = FAST, cost = 0, gapAvg = 1 / 60, lastDrawn = 0, slowSince = 0, drops = 0;
     function loop(now) {
       raf = requestAnimationFrame(loop);
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       acc += dt;
-      if (acc < 1 / 31) return;
+      if (acc < gap) return;
       const step = acc * (reduced.matches ? 0.35 : 1);
       acc = 0;
       if (global.__fpsDrew) global.__fpsDrew(); // tells the hidden FPS meter (/fps.js) this frame is drawn
+      const t0 = performance.now();
+      if (lastDrawn && now - lastDrawn < 100) gapAvg += ((now - lastDrawn) / 1000 - gapAvg) * 0.05;
+      lastDrawn = now;
       stepClock(now, dt);
       const sk = sky();
       tank.night += clamp(sk.night - tank.night, -step * 0.8, step * 0.8);
@@ -1492,13 +1747,21 @@
       tank.warmCol = sk.col; tank.warmTop = sk.top;
       tank.step(step);
       tank.render();
+      cost += (performance.now() - t0 - cost) * 0.05;
+      if (gap === FAST && (cost > 11 || gapAvg > 1 / 42)) { gap = SLOW; slowSince = now; drops++; }
+      else if (gap === SLOW && drops < 4 && now - slowSince > 15000 && cost < 5) { gap = FAST; gapAvg = 1 / 60; }
     }
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) cancelAnimationFrame(raf);
       else { last = performance.now(); raf = requestAnimationFrame(loop); }
     });
     // Let the mono font arrive before the first glyphs are drawn.
-    const start = () => { tank.step(0.01); tank.render(); raf = requestAnimationFrame(loop); };
+    const start = () => {
+      // The glyph sheet was drawn at load; draw it again now the mono font is here.
+      const gpu = tank.renderer.gpu;
+      if (gpu) gpu.resize(tank.renderer);
+      tank.step(0.01); tank.render(); raf = requestAnimationFrame(loop);
+    };
     if (document.fonts && document.fonts.load) document.fonts.load('600 14px "IBM Plex Mono"').then(start, start);
     else start();
     global.__tank = tank;
