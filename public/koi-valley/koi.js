@@ -530,6 +530,7 @@ const GROUND = {
   winter: { meadow: [[236, 240, 244], [224, 230, 238], [214, 222, 230], [230, 234, 240]], high: [[230, 234, 240], [212, 218, 228]], shore: [206, 214, 220], snow: -3.5 },
 };
 function triPrep(t, isUnder) {
+  t.tri = true;
   const [a, b, c] = t.v.map(i => verts[i]);
   const e1 = [b.x - a.x, b.y - a.y, (b.h - a.h) * 0.588], e2 = [c.x - a.x, c.y - a.y, (c.h - a.h) * 0.588];
   const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], nl = Math.hypot(...n) || 1;
@@ -701,10 +702,34 @@ let W = 0, H = 0, DPR = 1, TW = 40, BASE_S = 28, SC = 28, OX = 0, OY = 0, BASE_O
 // opening a place eases the camera in on it, framed beside the drawer; closing eases back out
 const camFocus = { on: false, amt: 0, x: 0, y: 0, h: 0, tx: 0, ty: 0, th: 0 };
 let cosY = 1, sinY = 0, cosP = 1, sinP = 0, V = [0, 0, 1], CAMPOS = [0, 0, 0];
+// Sharpness while the island moves: a device that can't keep up at full sharpness draws moving frames with fewer
+// pixels (2x -> 1.5x -> 1.25x), and snaps back to full sharpness as soon as the island holds still.
+// Fast devices never drop. ?sharp=1 turns this off.
+const RES = { base: 1, level: 0, key: "", same: 0, n: 0, sum: 0, last: 0, off: false };
+try { RES.off = new URLSearchParams(location.search).get("sharp") === "1"; } catch (_) {}
+function setDPR(d) {
+  DPR = d;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+}
+function adaptRes(now) {
+  const key = [cam.yaw, cam.pitch, cam.zoom, cam.persp].map(v => Math.round(v * 400)).join() + "," + Math.round(OX * 8) + "," + Math.round(OY * 8);
+  RES.same = key === RES.key ? RES.same + 1 : 0; RES.key = key;
+  const moving = RES.same < 3, gap = now - RES.last; RES.last = now;
+  if (moving && !RES.off && RES.base > 1) {
+    // average frame gap over about half a second of movement; skip hitches such as a hidden tab
+    if (gap < 120) { RES.sum += gap; RES.n++; }
+    if (RES.sum > 500 && RES.n >= 8) {
+      if (RES.sum / RES.n > 22 && RES.level < 2) RES.level++;
+      RES.sum = 0; RES.n = 0;
+    }
+  } else { RES.sum = 0; RES.n = 0; }
+  const want = moving && !RES.off ? Math.max(1, RES.base * [1, 0.75, 0.625][RES.level]) : RES.base;
+  if (want !== DPR) { setDPR(want); RES.sum = 0; RES.n = 0; }
+}
 function resize() {
-  DPR = Math.min(2, window.devicePixelRatio || 1);
+  RES.base = Math.min(2, window.devicePixelRatio || 1); RES.level = 0;
   W = innerWidth; H = innerHeight;
-  cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + "px"; cv.style.height = H + "px";
+  setDPR(RES.base); cv.style.width = W + "px"; cv.style.height = H + "px";
   const narrow = W < 640;
   TW = Math.min(W / (N * (narrow ? 0.76 : 1.0)), (H * (narrow ? 0.66 : 1.06)) / (N * 0.5 + 8.5));
   TW = Math.max(16, Math.min(TW, 84));
@@ -793,9 +818,9 @@ function box(x0, y0, x1, y1, z0, z1, col, boost) {
 // ---------- mesh drawing ----------
 function projectVerts() { for (const v of verts) { const p = P(v.x, v.y, v.h); v.sx = p[0]; v.sy = p[1]; } }
 const depthKey = (x, y, h) => ((x - CX) * sinY + (y - CY) * cosY) * cosP + (h - CZ) * ZU * sinP;
-function drawTri(t) {
-  const a = verts[t.v[0]], b = verts[t.v[1]], c = verts[t.v[2]];
-  if ((b.sx - a.sx) * (c.sy - a.sy) - (b.sy - a.sy) * (c.sx - a.sx) <= 0) return;
+// a triangle's colour only changes with the light or the season, so it is worked out once per change, not every frame
+let LIGHT_V = 0;
+function triFill(t) {
   let sh = 0.58 + 0.5 * Math.max(0, t.n[0] * SUN[0] + t.n[1] * SUN[1] + t.n[2] * SUN[2]);
   let col = t.water ? mix(t.col, S.bot, 0.12) : t.col;
   if (ALPEN > 0.01 && t.peak) {
@@ -806,9 +831,31 @@ function drawTri(t) {
       col = mix(mix(col, [176, 186, 228], g * 0.22 * (1 - lit1)), [255, 160, 152], g * 0.55 * w); sh *= 1 + g * 0.38 * w;
     } else { const g = ALPEN * t.peak; col = mix(col, [255, 170, 156], g * 0.42); sh *= 1 + g * 0.3; }
   }
-  const fill = rgb(lit(col, t.water ? Math.max(sh, 0.92) : sh));
-  ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.lineTo(c.sx, c.sy); ctx.closePath();
-  ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = fill; ctx.lineWidth = 0.8; ctx.stroke();
+  t.fill = rgb(lit(col, t.water ? Math.max(sh, 0.92) : sh)); t.fillV = LIGHT_V;
+  return t.fill;
+}
+// Each triangle is filled once, grown outward by 0.4 px on every edge so neighbours overlap and no hairline
+// seams show: the same cover, corners included, that a 0.8 px outline in the fill colour gave, at half the drawing work.
+const SEAM = 0.4;
+function drawTri(t) {
+  const a = verts[t.v[0]], b = verts[t.v[1]], c = verts[t.v[2]];
+  const ax = a.sx, ay = a.sy, bx = b.sx, by = b.sy, cx = c.sx, cy = c.sy;
+  const area2 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  if (area2 <= 0) return;
+  ctx.fillStyle = t.fillV === LIGHT_V ? t.fill : triFill(t);
+  // outward unit normals of the three edges (screen y points down, triangle winds clockwise on screen)
+  const l0 = Math.hypot(bx - ax, by - ay) || 1, l1 = Math.hypot(cx - bx, cy - by) || 1, l2 = Math.hypot(ax - cx, ay - cy) || 1;
+  const n0x = (by - ay) / l0, n0y = (ax - bx) / l0, n1x = (cy - by) / l1, n1y = (bx - cx) / l1, n2x = (ay - cy) / l2, n2y = (cx - ax) / l2;
+  const da = 1 + n2x * n0x + n2y * n0y, db = 1 + n0x * n1x + n0y * n1y, dc = 1 + n1x * n2x + n1y * n2y;
+  // each corner moves along the sum of its two edge normals, far enough that both edges shift by SEAM; past the
+  // outline's mitre limit (corners under about 11 degrees) the corner is bevelled instead, just as the outline did
+  const corner = (x, y, px, py, qx, qy, d, first) => {
+    if (d >= 0.02) { const k = SEAM / d, X = x + (px + qx) * k, Y = y + (py + qy) * k; first ? ctx.moveTo(X, Y) : ctx.lineTo(X, Y); }
+    else { first ? ctx.moveTo(x + px * SEAM, y + py * SEAM) : ctx.lineTo(x + px * SEAM, y + py * SEAM); ctx.lineTo(x + qx * SEAM, y + qy * SEAM); }
+  };
+  ctx.beginPath();
+  corner(ax, ay, n2x, n2y, n0x, n0y, da, true); corner(bx, by, n0x, n0y, n1x, n1y, db); corner(cx, cy, n1x, n1y, n2x, n2y, dc);
+  ctx.closePath(); ctx.fill();
 }
 function drawLakeSurface() {
   const pts = SHORE.map(([x, y]) => P(x, y, WATER_H));
@@ -851,10 +898,12 @@ function makeLeaves(t) {
 }
 // Leafy crowns are many small shapes, so while the view holds still each tree is drawn once into its own
 // small canvas and stamped from there; while the island turns, zooms or the light changes they draw live.
-let TREE_KEY = "", treeStable = false;
+// The view must hold for a few frames first: a drag that pauses for a single frame would otherwise redraw
+// every tree into its picture and throw them all away on the next frame.
+let TREE_KEY = "", treeStable = false, treeSame = 0;
 function treeCacheKey() {
   const key = [cam.yaw, cam.pitch, cam.zoom, cam.persp].map(v => Math.round(v * 400)).join() + "," + Math.round(hourNow * 30) + SEASON + W + "x" + H + DPR;
-  treeStable = key === TREE_KEY; TREE_KEY = key;
+  treeSame = key === TREE_KEY ? treeSame + 1 : 0; treeStable = treeSame >= 4; TREE_KEY = key;
 }
 function drawTreeCached(t) {
   if (!treeStable) { t.spr && (t.spr.key = ""); return drawTree(t); }
@@ -864,7 +913,7 @@ function drawTreeCached(t) {
     sp = t.spr || (t.spr = { c: document.createElement("canvas") });
     sp.c.width = Math.ceil(w * DPR); sp.c.height = Math.ceil(h * DPR); sp.w = w; sp.h = h; sp.ox = ox; sp.oy = oy; sp.key = TREE_KEY;
     const g = sp.c.getContext("2d"); g.setTransform(DPR, 0, 0, DPR, (ox - bx) * DPR, (oy - by) * DPR);
-    ctx = g; try { drawTree(t); } finally { ctx = mainCtx; }
+    const prev = ctx; ctx = g; try { drawTree(t); } finally { ctx = prev; }
   }
   ctx.drawImage(sp.c, bx - sp.ox, by - sp.oy, sp.w, sp.h);
 }
@@ -1936,21 +1985,23 @@ function drawNightLights(t) {
 function renderScene(t) {
   projectVerts();
   const byKey = (a, b) => a[0] - b[0];
+  // Everything is gathered into one list in drawing order. Entries with a third field never change while the
+  // view and the light hold still (ground, trees, buildings, stones...), so the scene cache below can keep them.
+  const seq = [];
   // underside of the floating island, then the pond bed and far shore, then the water
-  under.map(tr => [depthKey(tr.cx, tr.cy, tr.ch), tr]).sort(byKey).forEach(([, tr]) => drawTri(tr));
+  under.map(tr => [depthKey(tr.cx, tr.cy, tr.ch), tr]).sort(byKey).forEach(([, tr]) => seq.push([0, () => drawTri(tr), tr]));
   const lakeKey = depthKey(LAKE.cx, LAKE.cy, WATER_H);
   const items = [], early = [];
   for (const tr of tris) {
     const k = depthKey(tr.cx, tr.cy, tr.ch);
     if (tr.role === "bed" || (tr.role === "shore" && k < lakeKey)) early.push([k, tr]);
-    else items.push([k, () => drawTri(tr)]);
+    else items.push([k, () => drawTri(tr), tr]);
   }
-  early.sort(byKey).forEach(([, tr]) => drawTri(tr));
-  drawLakeSurface();
-  drawWater(t);
+  early.sort(byKey).forEach(([, tr]) => seq.push([0, () => drawTri(tr), tr]));
+  seq.push([0, drawLakeSurface, LAKE], [0, () => drawWater(t)]);
   const bias = 0.35;
-  for (const tr of trees) if (!tr.gone) items.push([depthKey(tr.i, tr.j, tr.h) + bias, () => drawTreeCached(tr)]);
-  for (const m of MARKS) items.push([depthKey(m.i + 0.5, m.j + 0.5, m.h) + bias + 0.1, () => drawMark(m)]);
+  for (const tr of trees) if (!tr.gone) items.push([depthKey(tr.i, tr.j, tr.h) + bias, () => drawTreeCached(tr), tr]);
+  for (const m of MARKS) items.push([depthKey(m.i + 0.5, m.j + 0.5, m.h) + bias + 0.1, () => drawMark(m), m]);
   for (const f of koi) items.push([depthKey(f.x, f.y, WATER_H) + 0.05, () => { if (SEASON === "winter") ctx.globalAlpha = 0.45; drawKoi(f); ctx.globalAlpha = 1; }]);
   for (let k = 0; k < RIBBON.length - 1; k++) { const a = RIBBON[k], b = RIBBON[k + 1]; items.push([depthKey((a.x + b.x) / 2, (a.y + b.y) / 2, (a.h + b.h) / 2) + 0.3, () => drawRibbonSeg(k, t)]); }
   const RN = 10;
@@ -1958,15 +2009,15 @@ function renderScene(t) {
   const frontKey = (pts, h) => Math.max(...pts.map(([x, y]) => depthKey(x, y, h)));
   let rk;
   { const { a, b, rad } = RUNWAY, w = 0.3; rk = frontKey([[a[0] + rad[0] * w, a[1] + rad[1] * w], [a[0] - rad[0] * w, a[1] - rad[1] * w], [b[0] + rad[0] * w, b[1] + rad[1] * w], [b[0] - rad[0] * w, b[1] - rad[1] * w]], RUNWAY.h) + 0.05;
-    items.push([rk, () => { for (let q = 0; q < RN; q++) drawRunwaySeg(q, RN); }]); RWY_KEY = rk; }
+    items.push([rk, () => { for (let q = 0; q < RN; q++) drawRunwaySeg(q, RN); }, RUNWAY]); RWY_KEY = rk; }
   items.push([Math.max(depthKey(TOWER[0], TOWER[1], RUNWAY.h) + bias, rk + 0.01), drawTower]); // stands beside the runway, so never under it
   items.push([frontKey([[-0.6, -0.55], [0.8, -0.55], [0.8, 0.55], [-0.6, 0.55]].map(([u, v]) => CW([u, v, 0])), CAVE.h) + 0.05, () => drawMe(t)]);
   items.push([frontKey(MINI_RIM, MINI.h) + 0.05, () => drawMiniPond(t)]);
   items.push([depthKey(SWING.x, SWING.y, SWING.z - SWING.rope) + 0.35, drawSwing]);
-  for (const s2 of STONES) items.push([depthKey(s2.x, s2.y, s2.h) + 0.25, () => drawStone(s2)]);
-  items.push([depthKey(DOCK.x + DOCK.ax * 0.4, DOCK.y + DOCK.ay * 0.4, WATER_H) + 0.35, drawDockParts]);
+  for (const s2 of STONES) items.push([depthKey(s2.x, s2.y, s2.h) + 0.25, () => drawStone(s2), s2]);
+  items.push([depthKey(DOCK.x + DOCK.ax * 0.4, DOCK.y + DOCK.ay * 0.4, WATER_H) + 0.35, drawDockParts, DOCK]);
   const zk = frontKey([[ZEN.x0 - 0.1, ZEN.y0 - 0.1], [ZEN.x1 + 0.1, ZEN.y0 - 0.1], [ZEN.x1 + 0.1, ZEN.y1 + 0.1], [ZEN.x0 - 0.1, ZEN.y1 + 0.1]], ZEN.h) + 0.05;
-  items.push([zk, () => { drawZen(t); ZEN_ROCKS.map((r, k) => [depthKey(r[0], r[1], ZEN.h), k]).sort((a, b) => a[0] - b[0]).forEach(([, k]) => drawZenRock(k)); drawZenFront(); }]);
+  items.push([zk, () => { drawZen(t); ZEN_ROCKS.map((r, k) => [depthKey(r[0], r[1], ZEN.h), k]).sort((a, b) => a[0] - b[0]).forEach(([, k]) => drawZenRock(k)); drawZenFront(); }, ZEN]);
   for (const f of foxes) items.push([depthKey(f.x, f.y, hf(f.x, f.y)) + bias, () => drawFox(f)]);
   if (SEASON === "autumn") for (const b of bears) items.push([depthKey(b.x, b.y, hf(b.x, b.y)) + bias, () => drawBear(b)]);
   if (SEASON === "spring") for (const r of rabbits) items.push([depthKey(r.x, r.y, hf(r.x, r.y)) + bias, () => drawRabbit(r)]);
@@ -1976,9 +2027,143 @@ function renderScene(t) {
   if (!airborne) items.push([Math.max(depthKey(pp.x, pp.y, pp.h) + bias + 0.1, rk + 0.01), drawPlane]);
   seasonalItems(items, t, bias); moreSeasonalItems(items, t, bias);
   items.sort(byKey);
-  for (const it of items) it[1]();
+  for (const it of items) seq.push(it);
+  drawSeq(seq);
   if (airborne) drawPlane();
 }
+// ---------- scene cache ----------
+// While the island holds still, the parts that never move (ground, trees, buildings, stones...) are drawn once into
+// a picture the size of the screen. Each frame stamps that picture, then redraws only the screen squares where
+// something moves (koi, water, stream, animals, the swing...): in those squares everything is drawn again in the
+// usual back-to-front order, so a fox behind a tree or a koi under the dock still looks exactly as before.
+const SCN = { c: document.createElement("canvas"), key: "", same: 0, ok: false, dyn: null, cell: 16, gw: 0, gh: 0, mark: null, sat: null };
+let NO_CACHE = false;
+try { NO_CACHE = new URLSearchParams(location.search).get("cache") === "0"; } catch (_) {}
+// A stand-in for the canvas that passes every call through and notes the screen box it touches.
+const TRK = { x0: 0, y0: 0, x1: 0, y1: 0, m: [1, 0, 0, 1, 0, 0], st: [], lw: 1, out: null };
+// each shape gets its own box, so rings scattered over the pond don't mark the whole pond
+function trkCut() {
+  if (TRK.x1 >= TRK.x0) { const g = TRK.lw / 2 + 3; TRK.out.push([TRK.x0 - g, TRK.y0 - g, TRK.x1 + g, TRK.y1 + g]); }
+  TRK.x0 = TRK.y0 = Infinity; TRK.x1 = TRK.y1 = -Infinity;
+}
+function trkPt(x, y, r = 0) {
+  const m = TRK.m, X = m[0] * x + m[2] * y + m[4], Y = m[1] * x + m[3] * y + m[5];
+  if (r) r *= Math.max(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3]));
+  if (X - r < TRK.x0) TRK.x0 = X - r; if (X + r > TRK.x1) TRK.x1 = X + r;
+  if (Y - r < TRK.y0) TRK.y0 = Y - r; if (Y + r > TRK.y1) TRK.y1 = Y + r;
+}
+function trkMul(a, b, c, d, e, f) { const m = TRK.m; TRK.m = [m[0] * a + m[2] * b, m[1] * a + m[3] * b, m[0] * c + m[2] * d, m[1] * c + m[3] * d, m[0] * e + m[2] * f + m[4], m[1] * e + m[3] * f + m[5]]; }
+const TRK_FN = {
+  moveTo: (x, y) => trkPt(x, y), lineTo: (x, y) => trkPt(x, y),
+  quadraticCurveTo: (a, b, x, y) => { trkPt(a, b); trkPt(x, y); },
+  bezierCurveTo: (a, b, c, d, x, y) => { trkPt(a, b); trkPt(c, d); trkPt(x, y); },
+  arc: (x, y, r) => trkPt(x, y, Math.abs(r)), arcTo: (a, b, c, d) => { trkPt(a, b); trkPt(c, d); },
+  ellipse: (x, y, rx, ry) => trkPt(x, y, Math.max(Math.abs(rx), Math.abs(ry))),
+  rect: (x, y, w, h) => { trkPt(x, y); trkPt(x + w, y + h); trkPt(x + w, y); trkPt(x, y + h); },
+  fillText: (s, x, y) => trkPt(x, y, (TRK.real.measureText(s).width || 0) + 40), strokeText: (s, x, y) => trkPt(x, y, (TRK.real.measureText(s).width || 0) + 40),
+  drawImage: (img, ...a) => { const [x, y, w, h] = a.length >= 8 ? a.slice(4, 8) : a.length >= 4 ? a : [a[0], a[1], img.width, img.height]; trkPt(x, y); trkPt(x + w, y + h); trkPt(x + w, y); trkPt(x, y + h); },
+  stroke: () => { TRK.lw = Math.max(TRK.lw, TRK.real.lineWidth); }, beginPath: () => trkCut(),
+  save: () => TRK.st.push(TRK.m), restore: () => { if (TRK.st.length) TRK.m = TRK.st.pop(); },
+  translate: (x, y) => trkMul(1, 0, 0, 1, x, y), scale: (x, y) => trkMul(x, 0, 0, y, 0, 0),
+  rotate: a => { const c = Math.cos(a), s2 = Math.sin(a); trkMul(c, s2, -s2, c, 0, 0); },
+  transform: (a, b, c, d, e, f) => trkMul(a, b, c, d, e, f),
+};
+TRK_FN.fillRect = TRK_FN.strokeRect = TRK_FN.clearRect = TRK_FN.rect;
+const trkBound = new Map();
+const trkCtx = new Proxy({}, {
+  get(_, k) {
+    const real = TRK.real, v = real[k];
+    if (typeof v !== "function") return v;
+    let f = trkBound.get(k);
+    if (!f) { const hook = TRK_FN[k]; f = hook ? function (...a) { hook(...a); return TRK.real[k](...a); } : function (...a) { return TRK.real[k](...a); }; trkBound.set(k, f); }
+    return f;
+  },
+  set(_, k, v) { TRK.real[k] = v; return true; },
+});
+// draw one entry while noting the screen boxes it touches (CSS px), widened by its outlines and a safety margin
+function tracked(fn, real, out) {
+  TRK.real = real; TRK.m = [1, 0, 0, 1, 0, 0]; TRK.st.length = 0; TRK.lw = 1; TRK.out = out;
+  TRK.x0 = TRK.y0 = Infinity; TRK.x1 = TRK.y1 = -Infinity;
+  const prev = ctx; ctx = trkCtx;
+  try { fn(); } finally { ctx = prev; trkCut(); }
+  return out;
+}
+// one box around everything an entry drew
+function trackedBox(fn, real) {
+  const bs = tracked(fn, real, []);
+  if (!bs.length) return null;
+  const b = bs[0].slice(); for (const c of bs) { b[0] = Math.min(b[0], c[0]); b[1] = Math.min(b[1], c[1]); b[2] = Math.max(b[2], c[2]); b[3] = Math.max(b[3], c[3]); }
+  return b;
+}
+function triBox(tr) {
+  const a = verts[tr.v[0]], b = verts[tr.v[1]], c = verts[tr.v[2]];
+  return [Math.min(a.sx, b.sx, c.sx) - 2, Math.min(a.sy, b.sy, c.sy) - 2, Math.max(a.sx, b.sx, c.sx) + 2, Math.max(a.sy, b.sy, c.sy) + 2];
+}
+function sceneKey() { return TREE_KEY + "|" + Math.round(OX * 8) + "," + Math.round(OY * 8) + "|" + LIGHT_V + "|" + cv.width + "x" + cv.height; }
+function drawSeq(seq) {
+  const key = sceneKey();
+  SCN.same = key === SCN.key ? SCN.same + 1 : 0; SCN.key = key;
+  if (NO_CACHE || SCN.same < 4) {
+    // the view is moving: draw everything straight to the screen, as always
+    SCN.ok = false; SCN.dyn = null;
+    for (const e of seq) e[1]();
+    return;
+  }
+  if (!SCN.ok) {
+    // the view has settled: draw the still parts into the picture, noting where each one lands
+    const c = SCN.c;
+    if (c.width !== cv.width || c.height !== cv.height) { c.width = cv.width; c.height = cv.height; }
+    const g = c.getContext("2d");
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.lineCap = mainCtx.lineCap; g.lineJoin = mainCtx.lineJoin; g.globalAlpha = 1;
+    for (const e of seq) if (e[2]) e[2].bb = e[2].tri ? (ctxDraw(g, e[1]), triBox(e[2])) : trackedBox(e[1], g);
+    SCN.ok = true;
+    SCN.gw = Math.ceil(cv.width / SCN.cell); SCN.gh = Math.ceil(cv.height / SCN.cell);
+    SCN.mark = new Uint8Array(SCN.gw * SCN.gh); SCN.sat = new Int32Array((SCN.gw + 1) * (SCN.gh + 1));
+    SCN.dyn = null;
+  }
+  if (!SCN.dyn) {
+    // first frame on the picture: no moving parts measured yet, so draw everything and measure them
+    const dyn = [];
+    for (const e of seq) { if (e[2]) e[1](); else tracked(e[1], mainCtx, dyn); }
+    SCN.dyn = dyn;
+    return;
+  }
+  // squares to redraw: wherever a moving part was last frame, with room to move
+  const { gw, gh, mark, sat } = SCN, cs = SCN.cell / DPR, pad = 10;
+  mark.fill(0);
+  for (const b of SCN.dyn) {
+    const i0 = Math.max(0, Math.floor((b[0] - pad) / cs)), i1 = Math.min(gw - 1, Math.floor((b[2] + pad) / cs));
+    const j0 = Math.max(0, Math.floor((b[1] - pad) / cs)), j1 = Math.min(gh - 1, Math.floor((b[3] + pad) / cs));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) mark[j * gw + i] = 1;
+  }
+  for (let j = 0; j < gh; j++) { let row = 0; for (let i = 0; i < gw; i++) { row += mark[j * gw + i]; sat[(j + 1) * (gw + 1) + i + 1] = sat[j * (gw + 1) + i + 1] + row; } }
+  const hit = (b) => {
+    const i0 = Math.max(0, Math.floor(b[0] / cs)), i1 = Math.min(gw - 1, Math.floor(b[2] / cs)), j0 = Math.max(0, Math.floor(b[1] / cs)), j1 = Math.min(gh - 1, Math.floor(b[3] / cs));
+    if (i1 < i0 || j1 < j0) return false;
+    const W1 = gw + 1;
+    return sat[(j1 + 1) * W1 + i1 + 1] - sat[j0 * W1 + i1 + 1] - sat[(j1 + 1) * W1 + i0] + sat[j0 * W1 + i0] > 0;
+  };
+  // the marked squares as runs along each row, on whole device pixels so the two passes meet without a seam
+  const runs = [];
+  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) if (mark[j * gw + i]) { let e = i; while (e + 1 < gw && mark[j * gw + e + 1]) e++; runs.push(i * cs, j * cs, (e - i + 1) * cs, cs); i = e; }
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H);
+  for (let q = 0; q < runs.length; q += 4) ctx.rect(runs[q], runs[q + 1], runs[q + 2], runs[q + 3]);
+  ctx.clip("evenodd"); ctx.drawImage(SCN.c, 0, 0, W, H); ctx.restore();
+  if (!runs.length) return;
+  ctx.save(); ctx.beginPath();
+  for (let q = 0; q < runs.length; q += 4) ctx.rect(runs[q], runs[q + 1], runs[q + 2], runs[q + 3]);
+  ctx.clip();
+  const dyn = [];
+  for (const e of seq) {
+    if (e[2]) { const b = e[2].bb; if (b && hit(b)) e[1](); }
+    else tracked(e[1], mainCtx, dyn);
+  }
+  ctx.restore();
+  // anything that moved further than the room allowed, or just appeared, is in these boxes, so the next frame covers it
+  SCN.dyn = dyn;
+}
+function ctxDraw(g, fn) { const prev = ctx; ctx = g; try { fn(); } finally { ctx = prev; } }
 
 
 // ---------- tags (HTML buttons over the scene) ----------
@@ -2163,6 +2348,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") foldClock(fa
 function setSeason(v) {
   SEASON = v;
   for (const t of tris) triPrep(t, false);
+  LIGHT_V++;
   applyTreeSeason();
   leaves.length = 0;
   document.querySelectorAll(".chip[data-season]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.season === v)));
@@ -2376,8 +2562,8 @@ function drawFireworks() {
   ctx.restore();
 }
 function seasonalItems(items, t, bias) {
-  if (SEASON === "spring") { for (const f of FLOWERS) items.push([depthKey(f.x, f.y, f.h) + 0.03, () => drawFlower(f)]); if (S.light > 0.6) for (const b of butterflies) items.push([Math.max(depthKey(b.x, b.y, b.z) + 0.4, runwayD(b.x, b.y) < 1 ? RWY_KEY + 0.02 : -1e9), () => drawButterfly(b)]); }
-  if (SEASON === "autumn") { for (const f of FALLEN) items.push([depthKey(f.x, f.y, f.h) + 0.01, () => drawFallen(f)]); for (const p of PUMPKINS) items.push([depthKey(p.x, p.y, p.h) + bias, () => drawPumpkin(p)]); }
+  if (SEASON === "spring") { for (const f of FLOWERS) items.push([depthKey(f.x, f.y, f.h) + 0.03, () => drawFlower(f), f]); if (S.light > 0.6) for (const b of butterflies) items.push([Math.max(depthKey(b.x, b.y, b.z) + 0.4, runwayD(b.x, b.y) < 1 ? RWY_KEY + 0.02 : -1e9), () => drawButterfly(b)]); }
+  if (SEASON === "autumn") { for (const f of FALLEN) items.push([depthKey(f.x, f.y, f.h) + 0.01, () => drawFallen(f), f]); for (const p of PUMPKINS) items.push([depthKey(p.x, p.y, p.h) + bias, () => drawPumpkin(p)]); }
   if (SEASON === "winter") {
     if (XMAS) items.push([depthKey(XMAS.i, XMAS.j, XMAS.h) + bias, () => drawXmasTree(XMAS)]);
     const m = MARKS[0]; items.push([depthKey(m.i + 0.5, m.j + 0.5, m.h) + bias + 0.12, drawEaveLights]);
@@ -2596,7 +2782,7 @@ function drawMushroom(m) {
 }
 function moreSeasonalItems(items, t, bias) {
   if (SEASON === "winter") {
-    if (SNOWMAN) items.push([depthKey(SNOWMAN.x, SNOWMAN.y, SNOWMAN.h) + bias, () => drawSnowman(SNOWMAN)]);
+    if (SNOWMAN) items.push([depthKey(SNOWMAN.x, SNOWMAN.y, SNOWMAN.h) + bias, () => drawSnowman(SNOWMAN), SNOWMAN]);
     const m = MARKS[0]; items.push([depthKey(m.i + 0.5, m.j + 0.5, m.h) + bias + 0.13, drawChimney]);
   }
   if (SEASON === "spring") {
@@ -2608,7 +2794,7 @@ function moreSeasonalItems(items, t, bias) {
   }
   if (SEASON === "autumn") {
     if (SCARECROW) items.push([depthKey(SCARECROW.x, SCARECROW.y, SCARECROW.h) + bias, () => drawScarecrow(SCARECROW, t)]);
-    for (const mu of MUSHROOMS) items.push([depthKey(mu.x, mu.y, mu.h) + 0.05, () => drawMushroom(mu)]);
+    for (const mu of MUSHROOMS) items.push([depthKey(mu.x, mu.y, mu.h) + 0.05, () => drawMushroom(mu), mu]);
   }
 }
 function stepSeasonal(dt) {
@@ -2624,8 +2810,9 @@ function frame(now) {
     const ahead = ((localHour() - hourNow) % 24 + 24) % 24;
     tween = { from: hourNow, d: ahead, t0: now, dur: reduceMotion ? 1 : clamp(ahead * 450, 2500, 9000), done: () => { live = true; } };
   }
-  if (dirty) { sunUpdate(); dirty = false; }
+  if (dirty) { sunUpdate(); LIGHT_V++; dirty = false; }
   stepCamera(dt);
+  adaptRes(now);
   treeCacheKey();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   drawSky(now);
