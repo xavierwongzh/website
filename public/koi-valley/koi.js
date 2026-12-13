@@ -530,6 +530,7 @@ const GROUND = {
   winter: { meadow: [[236, 240, 244], [224, 230, 238], [214, 222, 230], [230, 234, 240]], high: [[230, 234, 240], [212, 218, 228]], shore: [206, 214, 220], snow: -3.5 },
 };
 function triPrep(t, isUnder) {
+  t.tri = true;
   const [a, b, c] = t.v.map(i => verts[i]);
   const e1 = [b.x - a.x, b.y - a.y, (b.h - a.h) * 0.588], e2 = [c.x - a.x, c.y - a.y, (c.h - a.h) * 0.588];
   const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], nl = Math.hypot(...n) || 1;
@@ -701,10 +702,34 @@ let W = 0, H = 0, DPR = 1, TW = 40, BASE_S = 28, SC = 28, OX = 0, OY = 0, BASE_O
 // opening a place eases the camera in on it, framed beside the drawer; closing eases back out
 const camFocus = { on: false, amt: 0, x: 0, y: 0, h: 0, tx: 0, ty: 0, th: 0 };
 let cosY = 1, sinY = 0, cosP = 1, sinP = 0, V = [0, 0, 1], CAMPOS = [0, 0, 0];
+// Sharpness while the island moves: a device that can't keep up at full sharpness draws moving frames with fewer
+// pixels (2x -> 1.5x -> 1.25x), and snaps back to full sharpness as soon as the island holds still.
+// Fast devices never drop. ?sharp=1 turns this off.
+const RES = { base: 1, level: 0, key: "", same: 0, n: 0, sum: 0, last: 0, off: false };
+try { RES.off = new URLSearchParams(location.search).get("sharp") === "1"; } catch (_) {}
+function setDPR(d) {
+  DPR = d;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+}
+function adaptRes(now) {
+  const key = [cam.yaw, cam.pitch, cam.zoom, cam.persp].map(v => Math.round(v * 400)).join() + "," + Math.round(OX * 8) + "," + Math.round(OY * 8);
+  RES.same = key === RES.key ? RES.same + 1 : 0; RES.key = key;
+  const moving = RES.same < 3, gap = now - RES.last; RES.last = now;
+  if (moving && !RES.off && RES.base > 1) {
+    // average frame gap over about half a second of movement; skip hitches such as a hidden tab
+    if (gap < 120) { RES.sum += gap; RES.n++; }
+    if (RES.sum > 500 && RES.n >= 8) {
+      if (RES.sum / RES.n > 22 && RES.level < 2) RES.level++;
+      RES.sum = 0; RES.n = 0;
+    }
+  } else { RES.sum = 0; RES.n = 0; }
+  const want = moving && !RES.off ? Math.max(1, RES.base * [1, 0.75, 0.625][RES.level]) : RES.base;
+  if (want !== DPR) { setDPR(want); RES.sum = 0; RES.n = 0; }
+}
 function resize() {
-  DPR = Math.min(2, window.devicePixelRatio || 1);
+  RES.base = Math.min(2, window.devicePixelRatio || 1); RES.level = 0;
   W = innerWidth; H = innerHeight;
-  cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + "px"; cv.style.height = H + "px";
+  setDPR(RES.base); cv.style.width = W + "px"; cv.style.height = H + "px";
   const narrow = W < 640;
   TW = Math.min(W / (N * (narrow ? 0.76 : 1.0)), (H * (narrow ? 0.66 : 1.06)) / (N * 0.5 + 8.5));
   TW = Math.max(16, Math.min(TW, 84));
@@ -793,9 +818,9 @@ function box(x0, y0, x1, y1, z0, z1, col, boost) {
 // ---------- mesh drawing ----------
 function projectVerts() { for (const v of verts) { const p = P(v.x, v.y, v.h); v.sx = p[0]; v.sy = p[1]; } }
 const depthKey = (x, y, h) => ((x - CX) * sinY + (y - CY) * cosY) * cosP + (h - CZ) * ZU * sinP;
-function drawTri(t) {
-  const a = verts[t.v[0]], b = verts[t.v[1]], c = verts[t.v[2]];
-  if ((b.sx - a.sx) * (c.sy - a.sy) - (b.sy - a.sy) * (c.sx - a.sx) <= 0) return;
+// a triangle's colour only changes with the light or the season, so it is worked out once per change, not every frame
+let LIGHT_V = 0;
+function triFill(t) {
   let sh = 0.58 + 0.5 * Math.max(0, t.n[0] * SUN[0] + t.n[1] * SUN[1] + t.n[2] * SUN[2]);
   let col = t.water ? mix(t.col, S.bot, 0.12) : t.col;
   if (ALPEN > 0.01 && t.peak) {
@@ -806,9 +831,31 @@ function drawTri(t) {
       col = mix(mix(col, [176, 186, 228], g * 0.22 * (1 - lit1)), [255, 160, 152], g * 0.55 * w); sh *= 1 + g * 0.38 * w;
     } else { const g = ALPEN * t.peak; col = mix(col, [255, 170, 156], g * 0.42); sh *= 1 + g * 0.3; }
   }
-  const fill = rgb(lit(col, t.water ? Math.max(sh, 0.92) : sh));
-  ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.lineTo(c.sx, c.sy); ctx.closePath();
-  ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = fill; ctx.lineWidth = 0.8; ctx.stroke();
+  t.c3 = lit(col, t.water ? Math.max(sh, 0.92) : sh); t.fill = rgb(t.c3); t.fillV = LIGHT_V;
+  return t.fill;
+}
+// Each triangle is filled once, grown outward by 0.4 px on every edge so neighbours overlap and no hairline
+// seams show: the same cover, corners included, that a 0.8 px outline in the fill colour gave, at half the drawing work.
+const SEAM = 0.4;
+function drawTri(t) {
+  const a = verts[t.v[0]], b = verts[t.v[1]], c = verts[t.v[2]];
+  const ax = a.sx, ay = a.sy, bx = b.sx, by = b.sy, cx = c.sx, cy = c.sy;
+  const area2 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  if (area2 <= 0) return;
+  ctx.fillStyle = t.fillV === LIGHT_V ? t.fill : triFill(t);
+  // outward unit normals of the three edges (screen y points down, triangle winds clockwise on screen)
+  const l0 = Math.hypot(bx - ax, by - ay) || 1, l1 = Math.hypot(cx - bx, cy - by) || 1, l2 = Math.hypot(ax - cx, ay - cy) || 1;
+  const n0x = (by - ay) / l0, n0y = (ax - bx) / l0, n1x = (cy - by) / l1, n1y = (bx - cx) / l1, n2x = (ay - cy) / l2, n2y = (cx - ax) / l2;
+  const da = 1 + n2x * n0x + n2y * n0y, db = 1 + n0x * n1x + n0y * n1y, dc = 1 + n1x * n2x + n1y * n2y;
+  // each corner moves along the sum of its two edge normals, far enough that both edges shift by SEAM; past the
+  // outline's mitre limit (corners under about 11 degrees) the corner is bevelled instead, just as the outline did
+  const corner = (x, y, px, py, qx, qy, d, first) => {
+    if (d >= 0.02) { const k = SEAM / d, X = x + (px + qx) * k, Y = y + (py + qy) * k; first ? ctx.moveTo(X, Y) : ctx.lineTo(X, Y); }
+    else { first ? ctx.moveTo(x + px * SEAM, y + py * SEAM) : ctx.lineTo(x + px * SEAM, y + py * SEAM); ctx.lineTo(x + qx * SEAM, y + qy * SEAM); }
+  };
+  ctx.beginPath();
+  corner(ax, ay, n2x, n2y, n0x, n0y, da, true); corner(bx, by, n0x, n0y, n1x, n1y, db); corner(cx, cy, n1x, n1y, n2x, n2y, dc);
+  ctx.closePath(); ctx.fill();
 }
 function drawLakeSurface() {
   const pts = SHORE.map(([x, y]) => P(x, y, WATER_H));
@@ -851,10 +898,12 @@ function makeLeaves(t) {
 }
 // Leafy crowns are many small shapes, so while the view holds still each tree is drawn once into its own
 // small canvas and stamped from there; while the island turns, zooms or the light changes they draw live.
-let TREE_KEY = "", treeStable = false;
+// The view must hold for a few frames first: a drag that pauses for a single frame would otherwise redraw
+// every tree into its picture and throw them all away on the next frame.
+let TREE_KEY = "", treeStable = false, treeSame = 0;
 function treeCacheKey() {
   const key = [cam.yaw, cam.pitch, cam.zoom, cam.persp].map(v => Math.round(v * 400)).join() + "," + Math.round(hourNow * 30) + SEASON + W + "x" + H + DPR;
-  treeStable = key === TREE_KEY; TREE_KEY = key;
+  treeSame = key === TREE_KEY ? treeSame + 1 : 0; treeStable = treeSame >= 4; TREE_KEY = key;
 }
 function drawTreeCached(t) {
   if (!treeStable) { t.spr && (t.spr.key = ""); return drawTree(t); }
@@ -864,10 +913,12 @@ function drawTreeCached(t) {
     sp = t.spr || (t.spr = { c: document.createElement("canvas") });
     sp.c.width = Math.ceil(w * DPR); sp.c.height = Math.ceil(h * DPR); sp.w = w; sp.h = h; sp.ox = ox; sp.oy = oy; sp.key = TREE_KEY;
     const g = sp.c.getContext("2d"); g.setTransform(DPR, 0, 0, DPR, (ox - bx) * DPR, (oy - by) * DPR);
-    ctx = g; try { drawTree(t); } finally { ctx = mainCtx; }
+    const prev = ctx; ctx = g; try { drawTree(t); } finally { ctx = prev; }
   }
   ctx.drawImage(sp.c, bx - sp.ox, by - sp.oy, sp.w, sp.h);
 }
+// when set, only leaves touching these screen boxes are drawn (a tree drawn again inside a few squares)
+let LEAF_BOX = null;
 function drawTree(t) {
   const k = t.s * 2.78, R0 = t.s * Math.SQRT2, base = [t.i, t.j, t.h];
   groundShadow(t.i + 0.05, t.j + 0.05, t.h, (t.kind === "ginkgo" ? 0.17 : t.kind === "bush" ? 0.2 : 0.24) * t.s);
@@ -899,6 +950,7 @@ function drawTree(t) {
     const mid = depthKey(t.i, t.j, t.h + k * 0.5);
     const leaf = ([, x, y, z, L, c]) => {
       const [px, py, f] = P(x, y, z), r = L.s * c.R * sc * f;
+      if (LEAF_BOX && !LEAF_BOX.some(b => px + r >= b[0] && px - r <= b[2] && py + r >= b[1] && py - r <= b[3])) return;
       // lit by the sun on the outside of the cloud, darker toward its core and underside
       const sh = clamp(0.62 + 0.42 * Math.max(0, L.dx * SUN[0] + L.dy * SUN[1] + L.dz * SUN[2]) * L.out + 0.16 * L.dz + L.j, 0.45, 1.2);
       const lv = Math.round(sh * 12);
@@ -1936,21 +1988,23 @@ function drawNightLights(t) {
 function renderScene(t) {
   projectVerts();
   const byKey = (a, b) => a[0] - b[0];
+  // Everything is gathered into one list in drawing order. Entries with a third field never change while the
+  // view and the light hold still (ground, trees, buildings, stones...), so the scene cache below can keep them.
+  const seq = [];
   // underside of the floating island, then the pond bed and far shore, then the water
-  under.map(tr => [depthKey(tr.cx, tr.cy, tr.ch), tr]).sort(byKey).forEach(([, tr]) => drawTri(tr));
+  under.map(tr => [depthKey(tr.cx, tr.cy, tr.ch), tr]).sort(byKey).forEach(([, tr]) => seq.push([0, () => drawTri(tr), tr]));
   const lakeKey = depthKey(LAKE.cx, LAKE.cy, WATER_H);
   const items = [], early = [];
   for (const tr of tris) {
     const k = depthKey(tr.cx, tr.cy, tr.ch);
     if (tr.role === "bed" || (tr.role === "shore" && k < lakeKey)) early.push([k, tr]);
-    else items.push([k, () => drawTri(tr)]);
+    else items.push([k, () => drawTri(tr), tr]);
   }
-  early.sort(byKey).forEach(([, tr]) => drawTri(tr));
-  drawLakeSurface();
-  drawWater(t);
+  early.sort(byKey).forEach(([, tr]) => seq.push([0, () => drawTri(tr), tr]));
+  seq.push([lakeKey, drawLakeSurface, LAKE], [lakeKey, () => drawWater(t)]);
   const bias = 0.35;
-  for (const tr of trees) if (!tr.gone) items.push([depthKey(tr.i, tr.j, tr.h) + bias, () => drawTreeCached(tr)]);
-  for (const m of MARKS) items.push([depthKey(m.i + 0.5, m.j + 0.5, m.h) + bias + 0.1, () => drawMark(m)]);
+  for (const tr of trees) if (!tr.gone) items.push([depthKey(tr.i, tr.j, tr.h) + bias, () => drawTreeCached(tr), tr]);
+  for (const m of MARKS) items.push([depthKey(m.i + 0.5, m.j + 0.5, m.h) + bias + 0.1, () => drawMark(m), m]);
   for (const f of koi) items.push([depthKey(f.x, f.y, WATER_H) + 0.05, () => { if (SEASON === "winter") ctx.globalAlpha = 0.45; drawKoi(f); ctx.globalAlpha = 1; }]);
   for (let k = 0; k < RIBBON.length - 1; k++) { const a = RIBBON[k], b = RIBBON[k + 1]; items.push([depthKey((a.x + b.x) / 2, (a.y + b.y) / 2, (a.h + b.h) / 2) + 0.3, () => drawRibbonSeg(k, t)]); }
   const RN = 10;
@@ -1958,15 +2012,15 @@ function renderScene(t) {
   const frontKey = (pts, h) => Math.max(...pts.map(([x, y]) => depthKey(x, y, h)));
   let rk;
   { const { a, b, rad } = RUNWAY, w = 0.3; rk = frontKey([[a[0] + rad[0] * w, a[1] + rad[1] * w], [a[0] - rad[0] * w, a[1] - rad[1] * w], [b[0] + rad[0] * w, b[1] + rad[1] * w], [b[0] - rad[0] * w, b[1] - rad[1] * w]], RUNWAY.h) + 0.05;
-    items.push([rk, () => { for (let q = 0; q < RN; q++) drawRunwaySeg(q, RN); }]); RWY_KEY = rk; }
+    items.push([rk, () => { for (let q = 0; q < RN; q++) drawRunwaySeg(q, RN); }, RUNWAY]); RWY_KEY = rk; }
   items.push([Math.max(depthKey(TOWER[0], TOWER[1], RUNWAY.h) + bias, rk + 0.01), drawTower]); // stands beside the runway, so never under it
   items.push([frontKey([[-0.6, -0.55], [0.8, -0.55], [0.8, 0.55], [-0.6, 0.55]].map(([u, v]) => CW([u, v, 0])), CAVE.h) + 0.05, () => drawMe(t)]);
   items.push([frontKey(MINI_RIM, MINI.h) + 0.05, () => drawMiniPond(t)]);
   items.push([depthKey(SWING.x, SWING.y, SWING.z - SWING.rope) + 0.35, drawSwing]);
-  for (const s2 of STONES) items.push([depthKey(s2.x, s2.y, s2.h) + 0.25, () => drawStone(s2)]);
-  items.push([depthKey(DOCK.x + DOCK.ax * 0.4, DOCK.y + DOCK.ay * 0.4, WATER_H) + 0.35, drawDockParts]);
+  for (const s2 of STONES) items.push([depthKey(s2.x, s2.y, s2.h) + 0.25, () => drawStone(s2), s2]);
+  items.push([depthKey(DOCK.x + DOCK.ax * 0.4, DOCK.y + DOCK.ay * 0.4, WATER_H) + 0.35, drawDockParts, DOCK]);
   const zk = frontKey([[ZEN.x0 - 0.1, ZEN.y0 - 0.1], [ZEN.x1 + 0.1, ZEN.y0 - 0.1], [ZEN.x1 + 0.1, ZEN.y1 + 0.1], [ZEN.x0 - 0.1, ZEN.y1 + 0.1]], ZEN.h) + 0.05;
-  items.push([zk, () => { drawZen(t); ZEN_ROCKS.map((r, k) => [depthKey(r[0], r[1], ZEN.h), k]).sort((a, b) => a[0] - b[0]).forEach(([, k]) => drawZenRock(k)); drawZenFront(); }]);
+  items.push([zk, () => { drawZen(t); ZEN_ROCKS.map((r, k) => [depthKey(r[0], r[1], ZEN.h), k]).sort((a, b) => a[0] - b[0]).forEach(([, k]) => drawZenRock(k)); drawZenFront(); }, ZEN]);
   for (const f of foxes) items.push([depthKey(f.x, f.y, hf(f.x, f.y)) + bias, () => drawFox(f)]);
   if (SEASON === "autumn") for (const b of bears) items.push([depthKey(b.x, b.y, hf(b.x, b.y)) + bias, () => drawBear(b)]);
   if (SEASON === "spring") for (const r of rabbits) items.push([depthKey(r.x, r.y, hf(r.x, r.y)) + bias, () => drawRabbit(r)]);
@@ -1976,10 +2030,529 @@ function renderScene(t) {
   if (!airborne) items.push([Math.max(depthKey(pp.x, pp.y, pp.h) + bias + 0.1, rk + 0.01), drawPlane]);
   seasonalItems(items, t, bias); moreSeasonalItems(items, t, bias);
   items.sort(byKey);
-  for (const it of items) it[1]();
+  for (const it of items) seq.push(it);
+  drawSeq(seq);
   if (airborne) drawPlane();
 }
+// ---------- scene cache ----------
+// While the island holds still, the parts that never move (ground, trees, buildings, stones...) are drawn once into
+// a picture the size of the screen. Each frame stamps that picture, then redraws only the screen squares where
+// something moves (koi, water, stream, animals, the swing...): in those squares everything is drawn again in the
+// usual back-to-front order, so a fox behind a tree or a koi under the dock still looks exactly as before.
+const SCN = { c: document.createElement("canvas"), key: "", same: 0, ok: false, dyn: null, cell: 16, gw: 0, gh: 0, mark: null, sat: null };
+let NO_CACHE = false;
+try { NO_CACHE = new URLSearchParams(location.search).get("cache") === "0"; } catch (_) {}
+// A stand-in for the canvas that passes every call through and notes the screen box it touches.
+const TRK = { x0: 0, y0: 0, x1: 0, y1: 0, m: [1, 0, 0, 1, 0, 0], st: [], lw: 1, out: null };
+// each shape gets its own box, so rings scattered over the pond don't mark the whole pond
+function trkCut() {
+  if (TRK.x1 >= TRK.x0) { const g = TRK.lw / 2 + 3; TRK.out.push([TRK.x0 - g, TRK.y0 - g, TRK.x1 + g, TRK.y1 + g]); }
+  TRK.x0 = TRK.y0 = Infinity; TRK.x1 = TRK.y1 = -Infinity;
+}
+function trkPt(x, y, r = 0) {
+  const m = TRK.m, X = m[0] * x + m[2] * y + m[4], Y = m[1] * x + m[3] * y + m[5];
+  if (r) r *= Math.max(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3]));
+  if (X - r < TRK.x0) TRK.x0 = X - r; if (X + r > TRK.x1) TRK.x1 = X + r;
+  if (Y - r < TRK.y0) TRK.y0 = Y - r; if (Y + r > TRK.y1) TRK.y1 = Y + r;
+}
+function trkMul(a, b, c, d, e, f) { const m = TRK.m; TRK.m = [m[0] * a + m[2] * b, m[1] * a + m[3] * b, m[0] * c + m[2] * d, m[1] * c + m[3] * d, m[0] * e + m[2] * f + m[4], m[1] * e + m[3] * f + m[5]]; }
+const TRK_FN = {
+  moveTo: (x, y) => trkPt(x, y), lineTo: (x, y) => trkPt(x, y),
+  quadraticCurveTo: (a, b, x, y) => { trkPt(a, b); trkPt(x, y); },
+  bezierCurveTo: (a, b, c, d, x, y) => { trkPt(a, b); trkPt(c, d); trkPt(x, y); },
+  arc: (x, y, r) => trkPt(x, y, Math.abs(r)), arcTo: (a, b, c, d) => { trkPt(a, b); trkPt(c, d); },
+  ellipse: (x, y, rx, ry) => trkPt(x, y, Math.max(Math.abs(rx), Math.abs(ry))),
+  rect: (x, y, w, h) => { trkPt(x, y); trkPt(x + w, y + h); trkPt(x + w, y); trkPt(x, y + h); },
+  fillText: (s, x, y) => trkPt(x, y, (TRK.real.measureText(s).width || 0) + 40), strokeText: (s, x, y) => trkPt(x, y, (TRK.real.measureText(s).width || 0) + 40),
+  drawImage: (img, ...a) => { const [x, y, w, h] = a.length >= 8 ? a.slice(4, 8) : a.length >= 4 ? a : [a[0], a[1], img.width, img.height]; trkPt(x, y); trkPt(x + w, y + h); trkPt(x + w, y); trkPt(x, y + h); },
+  stroke: () => { TRK.lw = Math.max(TRK.lw, TRK.real.lineWidth); }, beginPath: () => trkCut(),
+  save: () => TRK.st.push(TRK.m), restore: () => { if (TRK.st.length) TRK.m = TRK.st.pop(); },
+  translate: (x, y) => trkMul(1, 0, 0, 1, x, y), scale: (x, y) => trkMul(x, 0, 0, y, 0, 0),
+  rotate: a => { const c = Math.cos(a), s2 = Math.sin(a); trkMul(c, s2, -s2, c, 0, 0); },
+  transform: (a, b, c, d, e, f) => trkMul(a, b, c, d, e, f),
+};
+TRK_FN.fillRect = TRK_FN.strokeRect = TRK_FN.clearRect = TRK_FN.rect;
+// a plain object (not a Proxy, which is slow on every call) with each canvas method and property forwarded
+const trkCtx = {};
+for (let o = CanvasRenderingContext2D.prototype; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
+  for (const k of Object.getOwnPropertyNames(o)) {
+    if (k === "constructor" || Object.prototype.hasOwnProperty.call(trkCtx, k)) continue;
+    const d = Object.getOwnPropertyDescriptor(o, k);
+    if (typeof d.value === "function") {
+      const hook = TRK_FN[k], real = d.value;
+      trkCtx[k] = hook ? function () { hook.apply(null, arguments); return real.apply(TRK.real, arguments); } : function () { return real.apply(TRK.real, arguments); };
+    } else if (d.get || d.set) Object.defineProperty(trkCtx, k, { get() { return TRK.real[k]; }, set(v) { TRK.real[k] = v; } });
+  }
+}
+// draw one entry while noting the screen boxes it touches (CSS px), widened by its outlines and a safety margin
+function tracked(fn, real, out) {
+  TRK.real = real; TRK.m = [1, 0, 0, 1, 0, 0]; TRK.st.length = 0; TRK.lw = 1; TRK.out = out;
+  TRK.x0 = TRK.y0 = Infinity; TRK.x1 = TRK.y1 = -Infinity;
+  const prev = ctx; ctx = trkCtx;
+  try { fn(); } finally { ctx = prev; trkCut(); }
+  return out;
+}
+// one box around everything an entry drew
+function trackedBox(fn, real) {
+  const bs = tracked(fn, real, []);
+  if (!bs.length) return null;
+  const b = bs[0].slice(); for (const c of bs) { b[0] = Math.min(b[0], c[0]); b[1] = Math.min(b[1], c[1]); b[2] = Math.max(b[2], c[2]); b[3] = Math.max(b[3], c[3]); }
+  return b;
+}
+function triBox(tr) {
+  const a = verts[tr.v[0]], b = verts[tr.v[1]], c = verts[tr.v[2]];
+  return [Math.min(a.sx, b.sx, c.sx) - 2, Math.min(a.sy, b.sy, c.sy) - 2, Math.max(a.sx, b.sx, c.sx) + 2, Math.max(a.sy, b.sy, c.sy) + 2];
+}
+function sceneKey() { return TREE_KEY + "|" + Math.round(OX * 8) + "," + Math.round(OY * 8) + "|" + LIGHT_V + "|" + cv.width + "x" + cv.height; }
+function drawSeq(seq) {
+  if (GL.on) return drawSeqGL(seq);
+  const key = sceneKey();
+  SCN.same = key === SCN.key ? SCN.same + 1 : 0; SCN.key = key;
+  if (NO_CACHE || SCN.same < 4) {
+    // the view is moving: draw everything straight to the screen, as always
+    SCN.ok = false; SCN.dyn = null;
+    for (const e of seq) e[1]();
+    return;
+  }
+  if (!SCN.ok) {
+    // the view has settled: draw the still parts into the picture, noting where each one lands
+    const c = SCN.c;
+    if (c.width !== cv.width || c.height !== cv.height) { c.width = cv.width; c.height = cv.height; }
+    const g = c.getContext("2d");
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.lineCap = mainCtx.lineCap; g.lineJoin = mainCtx.lineJoin; g.globalAlpha = 1;
+    for (const e of seq) if (e[2]) e[2].bb = e[2].tri ? (ctxDraw(g, e[1]), triBox(e[2])) : trackedBox(e[1], g);
+    SCN.ok = true;
+    SCN.gw = Math.ceil(cv.width / SCN.cell); SCN.gh = Math.ceil(cv.height / SCN.cell);
+    SCN.mark = new Uint8Array(SCN.gw * SCN.gh); SCN.sat = new Int32Array((SCN.gw + 1) * (SCN.gh + 1));
+    SCN.dyn = null;
+  }
+  if (!SCN.dyn) {
+    // first frame on the picture: no moving parts measured yet, so draw everything and measure them
+    const dyn = [];
+    for (const e of seq) { if (e[2]) e[1](); else tracked(e[1], mainCtx, dyn); }
+    SCN.dyn = dyn;
+    return;
+  }
+  // squares to redraw: wherever a moving part was last frame, with room to move
+  const { gw, gh, mark, sat } = SCN, cs = SCN.cell / DPR, pad = 10;
+  mark.fill(0);
+  for (const b of SCN.dyn) {
+    const i0 = Math.max(0, Math.floor((b[0] - pad) / cs)), i1 = Math.min(gw - 1, Math.floor((b[2] + pad) / cs));
+    const j0 = Math.max(0, Math.floor((b[1] - pad) / cs)), j1 = Math.min(gh - 1, Math.floor((b[3] + pad) / cs));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) mark[j * gw + i] = 1;
+  }
+  for (let j = 0; j < gh; j++) { let row = 0; for (let i = 0; i < gw; i++) { row += mark[j * gw + i]; sat[(j + 1) * (gw + 1) + i + 1] = sat[j * (gw + 1) + i + 1] + row; } }
+  const hit = (b) => {
+    const i0 = Math.max(0, Math.floor(b[0] / cs)), i1 = Math.min(gw - 1, Math.floor(b[2] / cs)), j0 = Math.max(0, Math.floor(b[1] / cs)), j1 = Math.min(gh - 1, Math.floor(b[3] / cs));
+    if (i1 < i0 || j1 < j0) return false;
+    const W1 = gw + 1;
+    return sat[(j1 + 1) * W1 + i1 + 1] - sat[j0 * W1 + i1 + 1] - sat[(j1 + 1) * W1 + i0] + sat[j0 * W1 + i0] > 0;
+  };
+  // the marked squares as runs along each row, on whole device pixels so the two passes meet without a seam
+  const runs = [];
+  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) if (mark[j * gw + i]) { let e = i; while (e + 1 < gw && mark[j * gw + e + 1]) e++; runs.push(i * cs, j * cs, (e - i + 1) * cs, cs); i = e; }
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H);
+  for (let q = 0; q < runs.length; q += 4) ctx.rect(runs[q], runs[q + 1], runs[q + 2], runs[q + 3]);
+  ctx.clip("evenodd"); ctx.drawImage(SCN.c, 0, 0, W, H); ctx.restore();
+  if (!runs.length) return;
+  ctx.save(); ctx.beginPath();
+  for (let q = 0; q < runs.length; q += 4) ctx.rect(runs[q], runs[q + 1], runs[q + 2], runs[q + 3]);
+  ctx.clip();
+  const dyn = [];
+  for (const e of seq) {
+    if (e[2]) { const b = e[2].bb; if (b && hit(b)) e[1](); }
+    else tracked(e[1], mainCtx, dyn);
+  }
+  ctx.restore();
+  // anything that moved further than the room allowed, or just appeared, is in these boxes, so the next frame covers it
+  SCN.dyn = dyn;
+}
+function ctxDraw(g, fn) { const prev = ctx; ctx = g; try { fn(); } finally { ctx = prev; } }
 
+// ---------- WebGL island ----------
+// The ground (every terrain triangle, top and underside), the trees with their shadows, the pond's surface, and
+// autumn's fallen leaves and mushrooms are drawn by the graphics card on their own canvas, between the sky canvas
+// below and the scene canvas on top. Their shapes are uploaded once (again only when the season changes); each frame
+// only sends the camera, and the colours are refreshed when the light changes. Each piece sorts by the same key the
+// 2D painter uses, so what covers what is unchanged. Everything else still draws on the scene canvas in the usual
+// back-to-front order, and wherever a building, animal or koi sits behind a rise or a tree, that ground triangle or
+// tree is drawn again on top of it in 2D, inside just those screen squares, so it stays hidden exactly as before.
+// ?gl=0 turns this off; it also stays off by itself where WebGL is missing or runs in software.
+const GL = { on: false, cell: 16, gw: 0, gh: 0, near: null, colV: -1, treeSeason: "", treeV: -1 };
+const GLSL_PROJ = `
+  uniform vec4 rot; uniform vec4 cam; uniform vec4 scr; uniform vec3 ctr; uniform float lakeK;
+  // kp, kb: where the 2D painter would sort this piece. kp is the point its sort key comes from, kb.x the key's bias,
+  // kb.y how much of the piece's own depth is kept (trees keep a little, so their parts still sort among
+  // themselves), kb.z the ground's early groups: 1 the island's underside, 2 the pond bed, 3 shore (early only
+  // while behind the water). Unset, a piece keeps its own depth.
+  attribute vec3 kp; attribute vec3 kb;
+  // the same projection as P(): rot = (cosY, sinY, cosP, sinP), cam = (persp, DP, SC, ZU), scr = (OX, OY, W, H)
+  vec4 proj(vec3 p) {
+    float dx = p.x - ctr.x, dy = p.y - ctr.y, z = (p.z - ctr.z) * cam.w;
+    float rx = dx * rot.x - dy * rot.y, ry = dx * rot.y + dy * rot.x;
+    float d = ry * rot.z + z * rot.w, v = z * rot.z - ry * rot.w;
+    float f = 1.0 + cam.x * (cam.y / max(4.0, cam.y - d) - 1.0);
+    return vec4(scr.x + rx * cam.z * f, scr.y - v * cam.z * f, f, d);
+  }
+  float keyDepth(float d) {
+    float dx = kp.x - ctr.x, dy = kp.y - ctr.y, k0 = (dx * rot.y + dy * rot.x) * rot.z + (kp.z - ctr.z) * cam.w * rot.w, k = k0 + kb.x;
+    // 4 + h: a tree's wood, sorted as one piece at the crown's middle (h above the foot), as drawTree() does
+    if (kb.z > 3.5) return k + (kb.z - 4.0) * cam.w * rot.w * kb.y;
+    if (kb.z > 0.5 && (kb.z < 2.5 || k < lakeK)) return (kb.z < 1.5 ? -40.0 : -25.0) + k * 0.5;
+    return k + (d - k0) * kb.y;
+  }
+  // nearer (larger key, drawn later by the painter) wins the depth test
+  vec4 clip(vec2 s, float d) { return vec4(s.x / scr.z * 2.0 - 1.0, 1.0 - s.y / scr.w * 2.0, clamp(-keyDepth(d) / 64.0, -1.0, 1.0), 1.0); }
+`;
+const GL_SRC = {
+  // flat-coloured triangles: ground, trunks, pine cones, tree shadows
+  flat: [`attribute vec3 pos; attribute vec3 col; varying vec3 vc; ${GLSL_PROJ}
+    void main() { vec4 p = proj(pos); gl_Position = clip(p.xy, p.w); vc = col; }`,
+    `precision mediump float; varying vec3 vc; uniform float alpha; void main() { gl_FragColor = vec4(vc * alpha, alpha); }`],
+  // one small shape per instance: a leaf (the 2D path's two-curve leaf), a fallen leaf (a flat ellipse), or a part
+  // of a mushroom (a shape sized and placed in screen units)
+  sprite: [`attribute vec2 tpl; attribute vec3 at; attribute vec2 sr; attribute vec2 of; attribute vec3 col; varying vec3 vc;
+    uniform float mode; uniform float fallU; ${GLSL_PROJ}
+    void main() {
+      vec4 p = proj(at); vec2 o;
+      if (mode < 0.5) {
+        float r = sr.x * cam.z * p.z, ca = cos(sr.y) * r, sa = sin(sr.y) * r * rot.z;
+        o = tpl.x * vec2(ca, sa) + tpl.y * vec2(-sa * 1.1, ca * 1.1);
+      } else if (mode < 1.5) {
+        float c = cos(sr.y), s = sin(sr.y); vec2 e = tpl * vec2(fallU, fallU * 0.3);
+        o = vec2(e.x * c - e.y * s, e.x * s + e.y * c);
+      } else o = (tpl * sr + of) * fallU;
+      gl_Position = clip(p.xy + o, p.w); vc = col;
+    }`,
+    `precision mediump float; varying vec3 vc; void main() { gl_FragColor = vec4(vc, 1.0); }`],
+  // the pond's surface: the 2D path's radial gradient, from deep in the middle to shallow at the edge
+  lake: [`attribute vec3 pos; varying vec2 sp; ${GLSL_PROJ}
+    void main() { vec4 p = proj(pos); gl_Position = clip(p.xy, p.w); sp = p.xy; }`,
+    `precision mediump float; varying vec2 sp; uniform vec4 deep; uniform vec4 shallow; uniform vec3 mid;
+    void main() { vec4 c = mix(deep, shallow, clamp(length(sp - mid.xy) / mid.z, 0.0, 1.0)); gl_FragColor = vec4(c.rgb * c.a, c.a); }`],
+  // a straight stroke of a given width on screen: branches, birch bark marks, the pond's rim
+  line: [`attribute vec2 tpl; attribute vec3 pa; attribute vec3 pb; attribute float wf; attribute vec3 col; varying vec3 vc;
+    uniform float pxw; ${GLSL_PROJ}
+    void main() {
+      vec4 a = proj(pa), b = proj(pb), p = mix(a, b, tpl.x);
+      vec2 dir = b.xy - a.xy; float l = length(dir); dir = l > 0.001 ? dir / l : vec2(1.0, 0.0);
+      float w = max(1.0, wf * pxw) * 0.5;
+      gl_Position = clip(p.xy + vec2(-dir.y, dir.x) * w * tpl.y + dir * w * (tpl.x * 2.0 - 1.0), p.w); vc = col;
+    }`,
+    `precision mediump float; varying vec3 vc; uniform float alpha; void main() { gl_FragColor = vec4(vc * alpha, alpha); }`],
+};
+(function initGL() {
+  let want = null;
+  try { const q = new URLSearchParams(location.search).get("gl"); if (q === "0") want = false; if (q === "1") want = true; } catch (_) {}
+  if (want === false) return;
+  const c = document.createElement("canvas");
+  const g = c.getContext("webgl", { alpha: true, antialias: true, premultipliedAlpha: true, depth: true });
+  if (!g) return;
+  const inst = g.getExtension("ANGLE_instanced_arrays");
+  if (!inst) return;
+  if (want !== true) {
+    // software WebGL is slower than the 2D canvas, so keep the 2D path there
+    const dbg = g.getExtension("WEBGL_debug_renderer_info"), r = dbg ? String(g.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : "";
+    if (/swiftshader|llvmpipe|software|basic render/i.test(r)) return;
+  }
+  const sh = (type, src) => { const o = g.createShader(type); g.shaderSource(o, src); g.compileShader(o); if (!g.getShaderParameter(o, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(o)); return o; };
+  try {
+    for (const [name, [vs, fs]] of Object.entries(GL_SRC)) {
+      const prog = g.createProgram(); g.attachShader(prog, sh(g.VERTEX_SHADER, vs)); g.attachShader(prog, sh(g.FRAGMENT_SHADER, fs));
+      g.bindAttribLocation(prog, 0, (vs.match(/attribute vec\d (pos|tpl);/) || [])[1] || "pos"); g.linkProgram(prog);
+      if (!g.getProgramParameter(prog, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(prog));
+      const P2 = { prog, u: {}, a: {} };
+      for (let k = 0, n = g.getProgramParameter(prog, g.ACTIVE_UNIFORMS); k < n; k++) { const nm = g.getActiveUniform(prog, k).name; P2.u[nm] = g.getUniformLocation(prog, nm); }
+      for (let k = 0, n = g.getProgramParameter(prog, g.ACTIVE_ATTRIBUTES); k < n; k++) { const nm = g.getActiveAttrib(prog, k).name; P2.a[nm] = g.getAttribLocation(prog, nm); }
+      GL[name] = P2;
+    }
+  } catch (e) { console.warn("Koi Valley: WebGL off", e); return; }
+  GL.g = g; GL.inst = inst;
+  const buf = (data, usage = g.STATIC_DRAW) => { const b = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, b); g.bufferData(g.ARRAY_BUFFER, data, usage); return b; };
+  GL.buf = buf;
+  // ground: three corners per triangle, a flat colour each
+  const all = under.concat(tris), pos = new Float32Array(all.length * 9);
+  all.forEach((t, k) => t.v.forEach((vi, m) => { const v = verts[vi]; pos[k * 9 + m * 3] = v.x; pos[k * 9 + m * 3 + 1] = v.y; pos[k * 9 + m * 3 + 2] = v.h; }));
+  const kp = new Float32Array(all.length * 9), kb = new Float32Array(all.length * 9);
+  all.forEach((t, k) => { const code = k < under.length ? 1 : t.role === "bed" ? 2 : t.role === "shore" ? 3 : 0; for (let m = 0; m < 3; m++) { kp.set([t.cx, t.cy, t.ch], k * 9 + m * 3); kb[k * 9 + m * 3 + 2] = code; } });
+  GL.ground = { list: all, n: all.length * 3, pos: buf(pos), kp: buf(kp), kb: buf(kb), col: g.createBuffer(), cols: new Uint8Array(all.length * 9) };
+  // shape templates: a leaf outline in 4 steps per side (s along the leaf, q across), and a 12-sided ellipse
+  const leafT = [], ring = [];
+  for (let k = 0; k < 4; k++) {
+    const s0 = -1 + k * 0.5, s1 = s0 + 0.5, q0 = (1 - s0 * s0) / 2, q1 = (1 - s1 * s1) / 2;
+    leafT.push(s0, q0, s1, q1, s0, -q0, s0, -q0, s1, q1, s1, -q1);
+  }
+  for (let k = 0; k < 12; k++) { const a0 = k / 12 * Math.PI * 2, a1 = (k + 1) / 12 * Math.PI * 2; ring.push(0, 0, Math.cos(a0), Math.sin(a0), Math.cos(a1), Math.sin(a1)); }
+  GL.leafT = { b: buf(new Float32Array(leafT)), n: leafT.length / 2 };
+  GL.ringT = { b: buf(new Float32Array(ring)), n: ring.length / 2 };
+  GL.lineT = { b: buf(new Float32Array([0, -1, 1, -1, 1, 1, 0, -1, 1, 1, 0, 1])), n: 6 };
+  // a square and the top half of a disc, for mushrooms
+  GL.boxT = { b: buf(new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1])), n: 6 };
+  { const half = []; for (let k = 0; k < 8; k++) { const a0 = Math.PI + k / 8 * Math.PI, a1 = a0 + Math.PI / 8; half.push(0, 0, Math.cos(a0), Math.sin(a0), Math.cos(a1), Math.sin(a1)); } GL.halfT = { b: buf(new Float32Array(half)), n: half.length / 2 }; }
+  // pond: a fan from the middle to the shoreline, and the rim as 120 short strokes
+  { const fan = [], pa = [], pb = [];
+    SHORE.forEach(([x, y], k) => { const [x1, y1] = SHORE[(k + 1) % SHORE.length]; fan.push(LAKE.cx, LAKE.cy, WATER_H, x, y, WATER_H, x1, y1, WATER_H); pa.push(x, y, WATER_H); pb.push(x1, y1, WATER_H); });
+    GL.pond = { fan: buf(new Float32Array(fan)), n: fan.length / 3, pa: buf(new Float32Array(pa)), pb: buf(new Float32Array(pb)), wf: buf(new Float32Array(SHORE.length).fill(1.2)), col: buf(new Uint8Array(SHORE.length * 3)), cols: new Uint8Array(SHORE.length * 3), nRim: SHORE.length }; }
+  // the sky moves to its own canvas underneath; the scene canvas on top keeps all the pointer handling
+  const sky = document.createElement("canvas");
+  for (const el of [sky, c]) { el.setAttribute("aria-hidden", "true"); Object.assign(el.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none" }); cv.parentNode.insertBefore(el, cv); }
+  cv.style.position = "relative";
+  GL.cv = c; GL.sky = sky; GL.skyCtx = sky.getContext("2d"); GL.on = true;
+  c.addEventListener("webglcontextlost", e => { e.preventDefault(); GL.on = false; c.remove(); sky.remove(); cv.style.position = ""; });
+})();
+function glSize() {
+  for (const c of [GL.cv, GL.sky]) if (c.width !== cv.width || c.height !== cv.height) { c.width = cv.width; c.height = cv.height; }
+}
+// Which trees the graphics card draws: all but the swing's maple (its branch and ropes belong to the swing)
+const glTree = t => !t.gone && !t.swing;
+// Tree shapes in world space, the same maths as drawTree(); rebuilt when the season changes
+function glBuildTrees() {
+  const g = GL.g, solids = [], shadows = [], shadowT = [], leaves = [], lines = [], marks = [];
+  for (const t of trees) {
+    if (!glTree(t)) continue;
+    const k = t.s * 2.78, R0 = t.s * Math.SQRT2;
+    { const x = t.i + 0.05, y = t.j + 0.05, r = (t.kind === "ginkgo" ? 0.17 : t.kind === "bush" ? 0.2 : 0.24) * t.s;
+      for (let q = 0; q < 12; q++) { const a0 = q / 12 * Math.PI * 2, a1 = (q + 1) / 12 * Math.PI * 2; shadows.push(x, y, t.h, x + Math.cos(a1) * r, y + Math.sin(a1) * r, t.h, x + Math.cos(a0) * r, y + Math.sin(a0) * r, t.h); shadowT.push(t); } }
+    const lx = t.lean * t.s * 1.4, ly = t.lean * t.s * 0.6;
+    // leafy trees draw their wood between the leaves behind and in front of the crown's middle; pines keep depth
+    const woodMid = ["maple", "ginkgo", "birch", "bare"].includes(t.kind) ? k * 0.5 : -1;
+    const solid = (list, c, col, boost) => {
+      for (const tri of list) {
+        const [a, b, d] = tri, e1 = [b[0] - a[0], b[1] - a[1], (b[2] - a[2]) * ZU], e2 = [d[0] - a[0], d[1] - a[1], (d[2] - a[2]) * ZU];
+        const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+        const m = [(a[0] + b[0] + d[0]) / 3 - c[0], (a[1] + b[1] + d[1]) / 3 - c[1], ((a[2] + b[2] + d[2]) / 3 - c[2]) * ZU];
+        const out = n[0] * m[0] + n[1] * m[1] + n[2] * m[2] >= 0, nl = Math.hypot(...n) || 1;
+        const pts = out ? [a, b, d] : [a, d, b], nn = (out ? n : n.map(v => -v)).map(v => v / nl);
+        solids.push({ pts, n: nn, col, boost, t, mid: woodMid });
+      }
+    };
+    const trunk = (z, col, w) => {
+      const r0 = w * R0 * 0.36, r1 = r0 * 0.55, zt = t.h + z * k, tx = t.i + lx, ty = t.j + ly, list = [];
+      const B = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [t.i + a * r0, t.j + b * r0, t.h - 0.02]);
+      const T = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [tx + a * r1, ty + b * r1, zt]);
+      for (let q = 0; q < 4; q++) { const q1 = (q + 1) % 4; list.push([B[q], B[q1], T[q1]], [B[q], T[q1], T[q]]); }
+      solid(list, [(t.i + tx) / 2, (t.j + ty) / 2, (t.h + zt) / 2], col, 1);
+      return [tx, ty, zt];
+    };
+    const blobs = top => {
+      const bs = SEASON === "winter" ? 0.82 : 1;
+      if (!t.leaves) t.leaves = makeLeaves(t);
+      const cl = t.blobs.map(([bx, bz, br, col, ry], q) => {
+        const a = hash(t.i * 5.1 + q, t.j * 2.3 - q) * 6.28, off = Math.abs(bx) * R0, R = br * R0 * bs * 1.05;
+        return { x: t.i + Math.cos(a) * off + lx * bz * 2, y: t.j + Math.sin(a) * off + ly * bz * 2, z: t.h + bz * k, R, Hh: R * (ry || 1) / ZU * 0.8, col };
+      });
+      for (const L of t.leaves) { const c = cl[L.q]; leaves.push({ x: c.x + L.dx * c.R, y: c.y + L.dy * c.R, z: c.z + L.dz * c.Hh, s: L.s * c.R, rot: L.rot, L, col: c.col, t }); }
+      if (top) for (const c of cl) lines.push({ a: top, b: [c.x, c.y, c.z - c.Hh * 0.25], wf: t.s * 0.028, t, mid: k * 0.5 });
+    };
+    if (t.kind === "maple") blobs(trunk(0.36, C.bark, 0.07));
+    else if (t.kind === "ginkgo") blobs(trunk(0.42, C.bark, 0.055));
+    else if (t.kind === "birch") { const top = trunk(0.72, [230, 226, 216], 0.05); marks.push({ t, top }); blobs(top); }
+    else if (t.kind === "bush") blobs(null);
+    else if (t.kind === "bare") blobs(trunk(0.55, [92, 66, 50], 0.05));
+    else {
+      const col = t.pcol, L = t.layers, n = 7, a0 = hash(t.i, t.j) * 6.28;
+      trunk(0.2, C.bark, 0.05);
+      for (let q = 0; q < L; q++) {
+        const z0 = t.h + (0.12 + q * 0.6 / L) * k, z1 = z0 + (0.36 * 3 / L + 0.04) * k, w = (0.27 - q * (0.18 / L)) * R0;
+        const lc = SEASON === "winter" ? mix(col, [236, 240, 246], q === L - 1 ? 0.8 : 0.32) : col;
+        const apex = [t.i + lx * q / L, t.j + ly * q / L, z1], rim = Array.from({ length: n }, (_, m) => { const a = a0 + q * 0.4 + m / n * Math.PI * 2, j = 0.88 + 0.24 * hash(t.i * 3 + m, t.j + q); return [t.i + Math.cos(a) * w * j, t.j + Math.sin(a) * w * j, z0 - 0.04 * k]; });
+        const c = [t.i, t.j, z0 + 0.0001], list = [];
+        for (let m = 0; m < n; m++) list.push([apex, rim[m], rim[(m + 1) % n]], [c, rim[(m + 1) % n], rim[m]]);
+        solid(list, [t.i, t.j, (z0 + z1) / 2], lc, 1.02);
+      }
+    }
+  }
+  const T = GL.trees || (GL.trees = { solidPos: g.createBuffer(), solidCol: g.createBuffer(), shadowPos: g.createBuffer(), shadowCol: g.createBuffer(), leafAt: g.createBuffer(), leafSr: g.createBuffer(), leafCol: g.createBuffer(), linePa: g.createBuffer(), linePb: g.createBuffer(), lineWf: g.createBuffer(), lineCol: g.createBuffer(), markPa: g.createBuffer(), markPb: g.createBuffer(), markWf: g.createBuffer(), markCol: g.createBuffer(), fallAt: g.createBuffer(), fallSr: g.createBuffer(), fallCol: g.createBuffer(), kp: {}, kb: {}, mush: [0, 1, 2].map(() => ({ at: g.createBuffer(), sr: g.createBuffer(), of: g.createBuffer(), col: g.createBuffer() })) });
+  const up = (b, data, usage = g.STATIC_DRAW) => { g.bindBuffer(g.ARRAY_BUFFER, b); g.bufferData(g.ARRAY_BUFFER, data, usage); };
+  T.solids = solids; T.leaves = leaves; T.marks = marks;
+  // painter sort keys: each tree part sorts with its tree (key = its foot + 0.35, keeping 1% of its own depth so
+  // leaves still sort inside the crown); its shadow sits just behind it, as the 2D path draws it first
+  const keys = (name, list, per, bias, keep) => {
+    const P3 = new Float32Array(list.length * per * 3), B3 = new Float32Array(list.length * per * 3);
+    list.forEach((o, q) => { for (let m = 0; m < per; m++) { P3.set([o.x, o.y, o.h], (q * per + m) * 3); B3.set([bias, keep, o.mid >= 0 ? 4 + o.mid : 0], (q * per + m) * 3); } });
+    up(T.kp[name] || (T.kp[name] = g.createBuffer()), P3); up(T.kb[name] || (T.kb[name] = g.createBuffer()), B3);
+  };
+  const foot = (t, mid = -1) => ({ x: t.i, y: t.j, h: t.h, mid });
+  keys("solid", solids.map(s => foot(s.t, s.mid)), 3, 0.35, 0.01);
+  keys("shadow", shadowT.map(t => foot(t)), 3, 0.31, 0);
+  keys("leaf", leaves.map(l => foot(l.t)), 1, 0.35, 0.01);
+  keys("line", lines.map(l => foot(l.t, l.mid)), 1, 0.35, 0.01);
+  keys("mark", marks.flatMap(m => { const f = foot(m.t, m.t.s * 2.78 * 0.5); return [f, f, f]; }), 1, 0.35, 0.01);
+  keys("fall", FALLEN, 1, 0.01, 0);
+  up(T.solidPos, new Float32Array(solids.flatMap(s => s.pts.flat()))); T.nSolid = solids.length * 3;
+  up(T.shadowPos, new Float32Array(shadows)); up(T.shadowCol, new Uint8Array(shadows.length)); T.nShadow = shadows.length / 3;
+  up(T.leafAt, new Float32Array(leaves.flatMap(l => [l.x, l.y, l.z]))); up(T.leafSr, new Float32Array(leaves.flatMap(l => [l.s, l.rot]))); T.nLeaf = leaves.length;
+  up(T.linePa, new Float32Array(lines.flatMap(l => l.a))); up(T.linePb, new Float32Array(lines.flatMap(l => l.b))); up(T.lineWf, new Float32Array(lines.map(l => l.wf))); T.nLine = lines.length; T.lineCols = new Uint8Array(lines.length * 3);
+  for (const f of FALLEN) f.glFall = true;
+  up(T.fallAt, new Float32Array(FALLEN.flatMap(f => [f.x, f.y, f.h + 0.015]))); up(T.fallSr, new Float32Array(FALLEN.flatMap(f => [0, Math.sin(f.a) * 0.5]))); T.nFall = FALLEN.length;
+  // mushrooms (autumn): stems, caps and the white spots on red caps, sized like drawMushroom (u = TW * zoom * 0.05 * s)
+  { const parts = [[], [], []];
+    for (const m of MUSHROOMS) { m.glMush = true; const s = m.s;
+      parts[0].push({ m, sr: [0.25 * s, 0.5 * s], of: [0, -0.5 * s], col: [240, 230, 210] });
+      parts[1].push({ m, sr: [0.85 * s, 0.6 * s], of: [0, -s], col: m.red ? [210, 50, 40] : [180, 130, 80] });
+      if (m.red) for (const dx of [-0.35, 0.25]) parts[2].push({ m, sr: [0.13 * s, 0.13 * s], of: [dx * s, -1.25 * s], col: [250, 250, 250] }); }
+    parts.forEach((L, q) => { const B = T.mush[q]; B.list = L; B.n = L.length;
+      up(B.at, new Float32Array(L.flatMap(p => [p.m.x, p.m.y, p.m.h]))); up(B.sr, new Float32Array(L.flatMap(p => p.sr))); up(B.of, new Float32Array(L.flatMap(p => p.of)));
+      B.cols = new Uint8Array(L.length * 3); up(B.col, B.cols); keys("mush" + q, L.map(p => p.m), 1, 0.05, 0); }); }
+  T.markPaA = new Float32Array(marks.length * 9); T.markPbA = new Float32Array(marks.length * 9); T.markWfA = new Float32Array(marks.length * 3);
+  marks.forEach((m, q) => T.markWfA.fill(m.t.s * 0.02, q * 3, q * 3 + 3)); up(T.markWf, T.markWfA); T.nMark = marks.length * 3;
+  GL.treeSeason = SEASON; GL.treeV = -1;
+}
+// colours follow the light: the same shades as the 2D drawing
+function glColourTrees() {
+  const T = GL.trees, g = GL.g, up = (b, data) => { g.bindBuffer(g.ARRAY_BUFFER, b); g.bufferData(g.ARRAY_BUFFER, data, g.DYNAMIC_DRAW); };
+  const sc = new Uint8Array(T.solids.length * 9);
+  T.solids.forEach((s, q) => { const c = lit(s.col, (0.6 + 0.46 * Math.max(0, s.n[0] * SUN[0] + s.n[1] * SUN[1] + s.n[2] * SUN[2])) * s.boost); for (let m = 0; m < 3; m++) sc.set([c[0], c[1], c[2]], q * 9 + m * 3); });
+  up(T.solidCol, sc);
+  const lc = new Uint8Array(T.leaves.length * 3);
+  T.leaves.forEach((l, q) => {
+    const L = l.L, sh = clamp(0.62 + 0.42 * Math.max(0, L.dx * SUN[0] + L.dy * SUN[1] + L.dz * SUN[2]) * L.out + 0.16 * L.dz + L.j, 0.45, 1.2);
+    const c = lit(l.col, Math.round(sh * 12) / 12); lc[q * 3] = c[0]; lc[q * 3 + 1] = c[1]; lc[q * 3 + 2] = c[2];
+  });
+  up(T.leafCol, lc);
+  const bark = lit(C.bark, 0.8), lic = new Uint8Array(T.nLine * 3); for (let q = 0; q < T.nLine; q++) lic.set(bark, q * 3); up(T.lineCol, lic);
+  const mk = lit([60, 52, 50]), mc = new Uint8Array(T.nMark * 3); for (let q = 0; q < T.nMark; q++) mc.set(mk, q * 3); up(T.markCol, mc);
+  const fc = new Uint8Array(T.nFall * 3); FALLEN.forEach((f, q) => fc.set(lit(f.b[5] || LEAF_FALL_COLS[((f.a * 10) | 0) % 4], 0.92).map(v => v | 0), q * 3)); up(T.fallCol, fc);
+  for (const B of T.mush) { B.list.forEach((p, q) => B.cols.set(lit(p.col).map(v => Math.round(v)), q * 3)); up(B.col, B.cols); }
+  GL.treeV = LIGHT_V;
+}
+function glUse(P2) {
+  const g = GL.g;
+  g.useProgram(P2.prog);
+  g.uniform4f(P2.u.rot, cosY, sinY, cosP, sinP); g.uniform4f(P2.u.cam, cam.persp, DP, SC, ZU);
+  g.uniform4f(P2.u.scr, OX, OY, W, H); g.uniform3f(P2.u.ctr, CX, CY, CZ); g.uniform1f(P2.u.lakeK, depthKey(LAKE.cx, LAKE.cy, WATER_H));
+  glKey(P2, 0, 0, 0, 0, 1);
+}
+// one sort key for everything a draw call sends (unless kp/kb come per piece)
+function glKey(P2, x, y, h, bias, keep = 0) { const g = GL.g; if (P2.a.kp >= 0) g.vertexAttrib3f(P2.a.kp, x, y, h); if (P2.a.kb >= 0) g.vertexAttrib3f(P2.a.kb, bias, keep, 0); }
+function glKeys(P2, name, div) { const T = GL.trees, F = GL.g.FLOAT; glAttr(P2, "kp", T.kp[name], 3, F, false, div); glAttr(P2, "kb", T.kb[name], 3, F, false, div); }
+// bind an attribute; per-instance when div is 1
+function glAttr(P2, name, b, size, type, norm, div) {
+  const g = GL.g, a = P2.a[name]; if (a === undefined || a < 0) return;
+  g.bindBuffer(g.ARRAY_BUFFER, b); g.enableVertexAttribArray(a); g.vertexAttribPointer(a, size, type, norm, 0, 0); GL.inst.vertexAttribDivisorANGLE(a, div);
+  (GL.used || (GL.used = new Set())).add(a);
+}
+function glDone() { const g = GL.g; if (GL.used) for (const a of GL.used) { GL.inst.vertexAttribDivisorANGLE(a, 0); g.disableVertexAttribArray(a); } GL.used = null; }
+function glDraw() {
+  const g = GL.g, G2 = GL.ground;
+  glSize();
+  if (GL.colV !== LIGHT_V) {
+    // colours change only with the light or the season: the same flat colour per triangle as the 2D path
+    G2.list.forEach((t, k) => { if (t.fillV !== LIGHT_V) triFill(t); const c = t.c3; for (let m = 0; m < 3; m++) { G2.cols[k * 9 + m * 3] = c[0]; G2.cols[k * 9 + m * 3 + 1] = c[1]; G2.cols[k * 9 + m * 3 + 2] = c[2]; } });
+    g.bindBuffer(g.ARRAY_BUFFER, G2.col); g.bufferData(g.ARRAY_BUFFER, G2.cols, g.DYNAMIC_DRAW); GL.colV = LIGHT_V;
+  }
+  if (GL.treeSeason !== SEASON || !GL.trees) glBuildTrees();
+  if (GL.treeV !== LIGHT_V) glColourTrees();
+  const T = GL.trees, F = g.FLOAT, UB = g.UNSIGNED_BYTE;
+  g.viewport(0, 0, GL.cv.width, GL.cv.height);
+  g.clearColor(0, 0, 0, 0); g.clearDepth(1); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
+  g.enable(g.DEPTH_TEST); g.depthFunc(g.LEQUAL); g.depthMask(true); g.disable(g.BLEND);
+  // ground, culled like the 2D path: clockwise in GL is its front (its y points down)
+  g.enable(g.CULL_FACE); g.frontFace(g.CW); g.cullFace(g.BACK);
+  glUse(GL.flat); g.uniform1f(GL.flat.u.alpha, 1);
+  glAttr(GL.flat, "pos", G2.pos, 3, F, false, 0); glAttr(GL.flat, "col", G2.col, 3, UB, true, 0); glAttr(GL.flat, "kp", G2.kp, 3, F, false, 0); glAttr(GL.flat, "kb", G2.kb, 3, F, false, 0);
+  g.drawArrays(g.TRIANGLES, 0, G2.n); glDone();
+  // trunks and pine cones: faces turned outward, so the same culling hides their far sides
+  glAttr(GL.flat, "pos", T.solidPos, 3, F, false, 0); glAttr(GL.flat, "col", T.solidCol, 3, UB, true, 0); glKeys(GL.flat, "solid", 0);
+  g.drawArrays(g.TRIANGLES, 0, T.nSolid); glDone();
+  g.disable(g.CULL_FACE);
+  // fallen leaves lie on the ground, pulled a little toward the camera so the slope doesn't cut them
+  if (SEASON === "autumn" && T.nFall) {
+    glUse(GL.sprite); g.uniform1f(GL.sprite.u.mode, 1); glKeys(GL.sprite, "fall", 1); g.uniform1f(GL.sprite.u.fallU, TW * cam.zoom * 0.06);
+    glAttr(GL.sprite, "tpl", GL.ringT.b, 2, F, false, 0); glAttr(GL.sprite, "at", T.fallAt, 3, F, false, 1); glAttr(GL.sprite, "sr", T.fallSr, 2, F, false, 1); glAttr(GL.sprite, "col", T.fallCol, 3, UB, true, 1);
+    GL.inst.drawArraysInstancedANGLE(g.TRIANGLES, 0, GL.ringT.n, T.nFall); glDone();
+    // mushrooms: stem, then cap, then spots, at the same depth (LEQUAL lets each draw over the last)
+    glUse(GL.sprite); g.uniform1f(GL.sprite.u.mode, 2); g.uniform1f(GL.sprite.u.fallU, TW * cam.zoom * 0.05);
+    [GL.boxT, GL.halfT, GL.ringT].forEach((tp, q) => { const B = T.mush[q]; if (!B.n) return;
+      glAttr(GL.sprite, "tpl", tp.b, 2, F, false, 0); glAttr(GL.sprite, "at", B.at, 3, F, false, 1); glAttr(GL.sprite, "sr", B.sr, 2, F, false, 1); glAttr(GL.sprite, "of", B.of, 2, F, false, 1); glAttr(GL.sprite, "col", B.col, 3, UB, true, 1); glKeys(GL.sprite, "mush" + q, 1);
+      GL.inst.drawArraysInstancedANGLE(g.TRIANGLES, 0, tp.n, B.n); glDone(); });
+  }
+  // tree shadows: see-through, on top of the ground and the fallen leaves. They and the pond write their sort key
+  // too, so canvas things behind them stay under them, as with the painter
+  g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+  glUse(GL.flat); g.uniform1f(GL.flat.u.alpha, 0.15 * S.light);
+  glAttr(GL.flat, "pos", T.shadowPos, 3, F, false, 0); glAttr(GL.flat, "col", T.shadowCol, 3, UB, true, 0); glKeys(GL.flat, "shadow", 0);
+  g.drawArrays(g.TRIANGLES, 0, T.nShadow); glDone();
+  // the pond's surface and rim, see-through like the 2D path (the same colours as drawLakeSurface)
+  { const ice = SEASON === "winter", Pd = GL.pond, c = P(LAKE.cx, LAKE.cy, WATER_H);
+    const deep = lit(mix(ice ? [170, 202, 220] : [40, 98, 126], S.top, 0.2)), shallow = lit(mix(ice ? [206, 226, 236] : [78, 140, 156], S.bot, 0.25));
+    glUse(GL.lake); glKey(GL.lake, LAKE.cx, LAKE.cy, WATER_H, 0);
+    g.uniform4f(GL.lake.u.deep, deep[0] / 255, deep[1] / 255, deep[2] / 255, ice ? 0.8 : 0.86); g.uniform4f(GL.lake.u.shallow, shallow[0] / 255, shallow[1] / 255, shallow[2] / 255, ice ? 0.9 : 0.78);
+    g.uniform3f(GL.lake.u.mid, c[0], c[1], Math.max(TW * 3, 40) * cam.zoom);
+    glAttr(GL.lake, "pos", Pd.fan, 3, F, false, 0); g.drawArrays(g.TRIANGLES, 0, Pd.n); glDone();
+    const rim = lit([236, 244, 246]); for (let q = 0; q < Pd.nRim; q++) Pd.cols.set(rim, q * 3);
+    g.bindBuffer(g.ARRAY_BUFFER, Pd.col); g.bufferData(g.ARRAY_BUFFER, Pd.cols, g.DYNAMIC_DRAW);
+    glUse(GL.line); glKey(GL.line, LAKE.cx, LAKE.cy, WATER_H, 0); g.uniform1f(GL.line.u.pxw, 1); g.uniform1f(GL.line.u.alpha, 0.35);
+    glAttr(GL.line, "tpl", GL.lineT.b, 2, F, false, 0); glAttr(GL.line, "pa", Pd.pa, 3, F, false, 1); glAttr(GL.line, "pb", Pd.pb, 3, F, false, 1); glAttr(GL.line, "wf", Pd.wf, 1, F, false, 1); glAttr(GL.line, "col", Pd.col, 3, UB, true, 1);
+    GL.inst.drawArraysInstancedANGLE(g.TRIANGLES, 0, GL.lineT.n, Pd.nRim); glDone(); }
+  g.disable(g.BLEND); g.depthMask(true);
+  // branches, then birch bark marks on the side facing the camera (they move with the view, so they're refreshed here)
+  glUse(GL.line); g.uniform1f(GL.line.u.pxw, TW * cam.zoom); g.uniform1f(GL.line.u.alpha, 1);
+  glAttr(GL.line, "tpl", GL.lineT.b, 2, F, false, 0); glAttr(GL.line, "pa", T.linePa, 3, F, false, 1); glAttr(GL.line, "pb", T.linePb, 3, F, false, 1); glAttr(GL.line, "wf", T.lineWf, 1, F, false, 1); glAttr(GL.line, "col", T.lineCol, 3, UB, true, 1); glKeys(GL.line, "line", 1);
+  GL.inst.drawArraysInstancedANGLE(g.TRIANGLES, 0, GL.lineT.n, T.nLine);
+  if (T.nMark) {
+    const fx = Math.sin(cam.yaw), fy = Math.cos(cam.yaw);
+    T.marks.forEach(({ t, top: [tx, ty, zt] }, q) => {
+      const r = 0.05 * t.s * Math.SQRT2 * 0.5;
+      [0.25, 0.45, 0.65].forEach((u, m) => {
+        const px = t.i + (tx - t.i) * u + fx * r, py = t.j + (ty - t.j) * u + fy * r, pz = t.h + (zt - t.h) * u, o = (q * 3 + m) * 3;
+        T.markPaA[o] = px - fy * r * 0.8; T.markPaA[o + 1] = py + fx * r * 0.8; T.markPaA[o + 2] = pz;
+        T.markPbA[o] = px + fy * r * 0.6; T.markPbA[o + 1] = py - fx * r * 0.6; T.markPbA[o + 2] = pz;
+      });
+    });
+    g.bindBuffer(g.ARRAY_BUFFER, T.markPa); g.bufferData(g.ARRAY_BUFFER, T.markPaA, g.DYNAMIC_DRAW);
+    g.bindBuffer(g.ARRAY_BUFFER, T.markPb); g.bufferData(g.ARRAY_BUFFER, T.markPbA, g.DYNAMIC_DRAW);
+    glAttr(GL.line, "pa", T.markPa, 3, F, false, 1); glAttr(GL.line, "pb", T.markPb, 3, F, false, 1); glAttr(GL.line, "wf", T.markWf, 1, F, false, 1); glAttr(GL.line, "col", T.markCol, 3, UB, true, 1); glKeys(GL.line, "mark", 1);
+    GL.inst.drawArraysInstancedANGLE(g.TRIANGLES, 0, GL.lineT.n, T.nMark);
+  }
+  glDone();
+  // leaves
+  glUse(GL.sprite); g.uniform1f(GL.sprite.u.mode, 0);
+  glAttr(GL.sprite, "tpl", GL.leafT.b, 2, F, false, 0); glAttr(GL.sprite, "at", T.leafAt, 3, F, false, 1); glAttr(GL.sprite, "sr", T.leafSr, 2, F, false, 1); glAttr(GL.sprite, "col", T.leafCol, 3, UB, true, 1); glKeys(GL.sprite, "leaf", 1);
+  GL.inst.drawArraysInstancedANGLE(g.TRIANGLES, 0, GL.leafT.n, T.nLeaf); glDone();
+}
+// the screen box a tree's picture takes, as in drawTreeCached()
+function treeBox(t) {
+  const [bx, by, f] = P(t.i, t.j, t.h), sz = Math.max(4, t.s * TW * cam.zoom * f), w = sz * 2.4, h = sz * 3.6;
+  return [bx - w / 2, by - h * 0.86, bx + w / 2, by + h * 0.14];
+}
+// The scene canvas sits over the WebGL picture and holds everything the graphics card doesn't draw (animals,
+// buildings, koi, water rings...), in painter order. Each one notes the screen squares it covers and how far back
+// it sits. A ground triangle or tree that the painter would draw after something already in one of its squares (a
+// rise hiding a fox, the near bank over the pond, a maple in front of the cabin) is drawn again on the canvas,
+// clipped to just those squares; only the leaves that reach them are drawn.
+function drawSeqGL(seq) {
+  glDraw();
+  const cs = GL.cell / DPR, gw = Math.ceil(cv.width / GL.cell), gh = Math.ceil(cv.height / GL.cell);
+  if (!GL.near || GL.gw !== gw || GL.gh !== gh) { GL.gw = gw; GL.gh = gh; GL.near = new Float32Array(gw * gh); }
+  const near = GL.near, boxes = [], runs = []; near.fill(Infinity);
+  const span = b => [Math.max(0, Math.floor((b[0] - 1) / cs)), Math.max(0, Math.floor((b[1] - 1) / cs)), Math.min(gw - 1, Math.floor((b[2] + 1) / cs)), Math.min(gh - 1, Math.floor((b[3] + 1) / cs))];
+  // the squares of box b holding something that sits behind key, as runs along each row
+  const behind = (b, key) => {
+    runs.length = 0; const [i0, j0, i1, j1] = span(b);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      if (!(near[j * gw + i] < key)) continue;
+      const r = runs[runs.length - 1]; if (r && r[1] === j && r[2] === i - 1) r[2] = i; else runs.push([i, j, i]);
+    }
+    return runs.length > 0;
+  };
+  const again = draw => {
+    const x = mainCtx, bb = runs.map(([i, j, i2]) => [i * cs, j * cs, (i2 + 1) * cs, (j + 1) * cs]); x.save(); x.beginPath();
+    for (const b of bb) x.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+    x.clip(); LEAF_BOX = bb; try { draw(); } finally { x.restore(); LEAF_BOX = null; }
+  };
+  for (const e of seq) {
+    const st = e[2], key = e[0];
+    if (st && st.tri) { if (behind(triBox(st), key - GL_SLACK)) again(e[1]); continue; }
+    if (st && st.blobs && glTree(st)) { if (behind(treeBox(st), key)) again(() => drawTree(st)); continue; }
+    if (st && (st.glFall || st.glMush || st === LAKE)) continue;
+    boxes.length = 0; tracked(e[1], mainCtx, boxes);
+    for (const b of boxes) { const [i0, j0, i1, j1] = span(b); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (near[j * gw + i] > key) near[j * gw + i] = key; }
+  }
+}
+// ground a little in front of something standing on it doesn't cut it (the slope under a fox's feet)
+const GL_SLACK = 0.3;
 
 // ---------- tags (HTML buttons over the scene) ----------
 const tagsEl = document.getElementById("tags");
@@ -2163,6 +2736,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") foldClock(fa
 function setSeason(v) {
   SEASON = v;
   for (const t of tris) triPrep(t, false);
+  LIGHT_V++;
   applyTreeSeason();
   leaves.length = 0;
   document.querySelectorAll(".chip[data-season]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.season === v)));
@@ -2376,8 +2950,8 @@ function drawFireworks() {
   ctx.restore();
 }
 function seasonalItems(items, t, bias) {
-  if (SEASON === "spring") { for (const f of FLOWERS) items.push([depthKey(f.x, f.y, f.h) + 0.03, () => drawFlower(f)]); if (S.light > 0.6) for (const b of butterflies) items.push([Math.max(depthKey(b.x, b.y, b.z) + 0.4, runwayD(b.x, b.y) < 1 ? RWY_KEY + 0.02 : -1e9), () => drawButterfly(b)]); }
-  if (SEASON === "autumn") { for (const f of FALLEN) items.push([depthKey(f.x, f.y, f.h) + 0.01, () => drawFallen(f)]); for (const p of PUMPKINS) items.push([depthKey(p.x, p.y, p.h) + bias, () => drawPumpkin(p)]); }
+  if (SEASON === "spring") { for (const f of FLOWERS) items.push([depthKey(f.x, f.y, f.h) + 0.03, () => drawFlower(f), f]); if (S.light > 0.6) for (const b of butterflies) items.push([Math.max(depthKey(b.x, b.y, b.z) + 0.4, runwayD(b.x, b.y) < 1 ? RWY_KEY + 0.02 : -1e9), () => drawButterfly(b)]); }
+  if (SEASON === "autumn") { for (const f of FALLEN) items.push([depthKey(f.x, f.y, f.h) + 0.01, () => drawFallen(f), f]); for (const p of PUMPKINS) items.push([depthKey(p.x, p.y, p.h) + bias, () => drawPumpkin(p)]); }
   if (SEASON === "winter") {
     if (XMAS) items.push([depthKey(XMAS.i, XMAS.j, XMAS.h) + bias, () => drawXmasTree(XMAS)]);
     const m = MARKS[0]; items.push([depthKey(m.i + 0.5, m.j + 0.5, m.h) + bias + 0.12, drawEaveLights]);
@@ -2596,7 +3170,7 @@ function drawMushroom(m) {
 }
 function moreSeasonalItems(items, t, bias) {
   if (SEASON === "winter") {
-    if (SNOWMAN) items.push([depthKey(SNOWMAN.x, SNOWMAN.y, SNOWMAN.h) + bias, () => drawSnowman(SNOWMAN)]);
+    if (SNOWMAN) items.push([depthKey(SNOWMAN.x, SNOWMAN.y, SNOWMAN.h) + bias, () => drawSnowman(SNOWMAN), SNOWMAN]);
     const m = MARKS[0]; items.push([depthKey(m.i + 0.5, m.j + 0.5, m.h) + bias + 0.13, drawChimney]);
   }
   if (SEASON === "spring") {
@@ -2608,7 +3182,7 @@ function moreSeasonalItems(items, t, bias) {
   }
   if (SEASON === "autumn") {
     if (SCARECROW) items.push([depthKey(SCARECROW.x, SCARECROW.y, SCARECROW.h) + bias, () => drawScarecrow(SCARECROW, t)]);
-    for (const mu of MUSHROOMS) items.push([depthKey(mu.x, mu.y, mu.h) + 0.05, () => drawMushroom(mu)]);
+    for (const mu of MUSHROOMS) items.push([depthKey(mu.x, mu.y, mu.h) + 0.05, () => drawMushroom(mu), mu]);
   }
 }
 function stepSeasonal(dt) {
@@ -2624,13 +3198,16 @@ function frame(now) {
     const ahead = ((localHour() - hourNow) % 24 + 24) % 24;
     tween = { from: hourNow, d: ahead, t0: now, dur: reduceMotion ? 1 : clamp(ahead * 450, 2500, 9000), done: () => { live = true; } };
   }
-  if (dirty) { sunUpdate(); dirty = false; }
+  if (dirty) { sunUpdate(); LIGHT_V++; dirty = false; }
   stepCamera(dt);
+  adaptRes(now);
   treeCacheKey();
+  if (GL.on) { glSize(); ctx = GL.skyCtx; }
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   drawSky(now);
   stepKoi(reduceMotion ? dt * 0.4 : dt); stepLeaves(dt); stepFoxes(dt); stepSwing(now, dt); stepPlane(dt); stepSeasonal(dt);
   drawFireworks();
+  if (GL.on) { ctx = mainCtx; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.setTransform(DPR, 0, 0, DPR, 0, 0); }
   renderScene(now);
   if (SEASON === "summer") drawBirds(now);
   drawLeaves();
