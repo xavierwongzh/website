@@ -7,6 +7,8 @@ export default function Forest() {
   return (
     <>
       <canvas id="forest" aria-label="A dark forest where spirits of light, a stag, a fox, an owl and rabbits, wander between tall trees" role="img" />
+      {/* The vignette sits over the canvas as a fixed layer, so the page doesn't repaint it every frame. */}
+      <div id="fo-vignette" aria-hidden="true" />
       <header className="fo-head">
         <h1>The Forest</h1>
         <p>Spirits of light</p>
