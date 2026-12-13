@@ -27,7 +27,24 @@
   const params = new URLSearchParams(location.search);
 
   const canvas = document.getElementById("forest");
-  const ctx = canvas.getContext("2d");
+  // The wood is drawn with WebGL, a few batched draws on the graphics card a frame. Without a graphics
+  // card (or with ?gl=0) it falls back to the 2D canvas, which draws the same picture one shape at a time.
+  // ?gl=1 forces WebGL even when it runs in software.
+  let gl = null;
+  if (params.get("gl") !== "0") {
+    // A throwaway canvas first: WebGL that runs in software (no usable graphics card) is slower than the 2D canvas.
+    try {
+      const probe = document.createElement("canvas").getContext("webgl");
+      const info = probe && probe.getExtension("WEBGL_debug_renderer_info");
+      const name = probe ? String(probe.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : probe.RENDERER)) : "";
+      if (probe && (params.get("gl") === "1" || !/swiftshader|llvmpipe|softpipe|software|basic render/i.test(name))) {
+        gl = canvas.getContext("webgl", { alpha: false, antialias: true, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: "high-performance" });
+      }
+      const lose = probe && probe.getExtension("WEBGL_lose_context");
+      if (lose) lose.loseContext();
+    } catch (e) { gl = null; }
+  }
+  const ctx = gl ? null : canvas.getContext("2d");
   let W = 0, H = 0, DPR = 1, U = 1;
 
   /* ── light through the day ────────────────────────────────────────── */
@@ -499,8 +516,7 @@
         }
       }
     }
-    ctx.save();
-    ctx.globalCompositeOperation = L.night ? "lighter" : "screen";
+    const blend = L.night ? "lighter" : "screen";
     const r0 = Math.max(1.6, sh.u * 0.02);
     for (const p of s.particles) {
       const q = sh.parts[p.pi];
@@ -515,11 +531,9 @@
       p.ox += p.vx * dt;
       p.oy += p.vy * dt;
       const tw = 0.55 + 0.45 * Math.sin(t * 0.002 + p.tw);
-      dot(x0 + p.ox, y0 + p.oy, r0 * p.sz, p.col, (p.d ? 0.5 : 0.55) * tw * q.k * str);
+      D.glow(x0 + p.ox, y0 + p.oy, r0 * p.sz, p.col, (p.d ? 0.5 : 0.55) * tw * q.k * str, blend);
     }
-    for (const [x, y] of sh.eyes) dot(x, y, sh.u * (s.kind === "owl" ? 0.04 : 0.035), s.kind === "owl" ? [255, 214, 130] : [255, 255, 255], 0.8 * str);
-    ctx.restore();
-    ctx.globalAlpha = 1;
+    for (const [x, y] of sh.eyes) D.glow(x, y, sh.u * (s.kind === "owl" ? 0.04 : 0.035), s.kind === "owl" ? [255, 214, 130] : [255, 255, 255], 0.8 * str, blend);
   }
   function scatter(s, x, y) {
     if (!s.particles) return;
@@ -585,18 +599,13 @@
       if (age < 0) continue;
       const grow = smooth(0, 1.6, age), fade = 1 - smooth(6, 9, age);
       const gy = groundY(layer, f.x) + 2, top = gy - f.h * grow;
-      ctx.strokeStyle = rgba(mixc(f.col, [140, 255, 200], 0.5), 0.5 * fade);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(f.x, gy);
-      ctx.quadraticCurveTo(f.x + f.h * 0.15, mix(gy, top, 0.5), f.x, top);
-      ctx.stroke();
+      D.stem(f.x, gy, f.x + f.h * 0.15, mix(gy, top, 0.5), f.x, top, mixc(f.col, [140, 255, 200], 0.5), 0.5 * fade);
       const open = smooth(1, 2.4, age), pr = f.h * 0.22 * open;
       for (let k = 0; k < f.petals; k++) {
         const a = (k / f.petals) * TAU + age * 0.1;
-        dot(f.x + Math.cos(a) * pr, top + Math.sin(a) * pr * 0.7, Math.max(2, f.h * 0.15), f.col, 0.8 * fade);
+        D.glow(f.x + Math.cos(a) * pr, top + Math.sin(a) * pr * 0.7, Math.max(2, f.h * 0.15), f.col, 0.8 * fade, "over");
       }
-      dot(f.x, top, Math.max(2, f.h * 0.22 * open), [255, 250, 230], 0.8 * fade);
+      D.glow(f.x, top, Math.max(2, f.h * 0.22 * open), [255, 250, 230], 0.8 * fade, "over");
     }
   }
 
@@ -617,10 +626,383 @@
     for (let k = 0; k < n; k++) fall.push({ x: Math.random() * W, y: Math.random() * H, r: Math.random() * TAU, v: 8 + Math.random() * 14, s: 0.6 + Math.random() * 0.8 });
   }
 
+  /* ── drawing: the same picture on WebGL or on the 2D canvas ──────── */
+
+  const OPS = { over: "source-over", lighter: "lighter", screen: "screen" };
+
+  // The 2D canvas, one shape at a time (the original renderer, kept for devices without WebGL).
+  function canvas2D() {
+    return {
+      begin() {
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
+      },
+      sky(hi, lo, fog) {
+        const g = ctx.createLinearGradient(0, 0, 0, H);
+        g.addColorStop(0, rgba(hi));
+        g.addColorStop(0.62, rgba(lo));
+        g.addColorStop(1, rgba(fog));
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+      },
+      layer(i, off) {
+        tintLayer(i);
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
+        ctx.drawImage(layers[i].tint, off, 0, W + PAD * 2, H);
+      },
+      glow(x, y, r, col, a, blend) {
+        ctx.globalCompositeOperation = OPS[blend];
+        dot(x, y, r, col, a);
+      },
+      mist(x, y, w, h, col, a) {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(w / h, 1);
+        const mg = ctx.createRadialGradient(0, 0, 0, 0, 0, h);
+        mg.addColorStop(0, rgba(col, a));
+        mg.addColorStop(1, rgba(col, 0));
+        ctx.fillStyle = mg;
+        ctx.fillRect(-h, -h, h * 2, h * 2);
+        ctx.restore();
+      },
+      shaft(x0, w, a, col) {
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = 1;
+        const sg = ctx.createLinearGradient(0, 0, 0, H * 0.85);
+        sg.addColorStop(0, rgba(col, a));
+        sg.addColorStop(1, rgba(col, 0));
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.moveTo(x0, 0);
+        ctx.lineTo(x0 + w, 0);
+        ctx.lineTo(x0 - W * 0.12 + w * 2.4, H * 0.85);
+        ctx.lineTo(x0 - W * 0.12, H * 0.85);
+        ctx.closePath();
+        ctx.fill();
+      },
+      rect(x, y, w, h, col) {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = rgba(col);
+        ctx.fillRect(x, y, w, h);
+      },
+      cap(x, y, rx, ry, col) {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = rgba(col);
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx, ry, 0, Math.PI, TAU);
+        ctx.fill();
+      },
+      stem(x0, y0, cx, cy, x1, y1, col, a) {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = rgba(col, a);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(cx, cy, x1, y1);
+        ctx.stroke();
+      },
+      perch(x0, y, sx, u, col) {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = rgba(col);
+        ctx.beginPath();
+        ctx.moveTo(x0, y - u * 0.06);
+        ctx.quadraticCurveTo(sx, y - u * 0.02, sx + u * 0.45, y - u * 0.05);
+        ctx.lineTo(sx + u * 0.45, y - u * 0.02);
+        ctx.quadraticCurveTo(sx, y + u * 0.05, x0, y + u * 0.08);
+        ctx.fill();
+      },
+      disc(x, y, r, col, a) {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = a;
+        ctx.fillStyle = rgba(col);
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.fill();
+      },
+      leaf(x, y, rot, sx, s, col, a) {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = a;
+        ctx.fillStyle = rgba(col);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.scale(sx, 1);
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) { const an = (k / 10) * TAU, r = k % 2 ? s * 0.45 : s; ctx.lineTo(Math.cos(an) * r, Math.sin(an) * r); }
+        ctx.fill();
+        ctx.restore();
+      },
+      end() { ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over"; },
+      setLayers() {},
+    };
+  }
+
+  // WebGL: every glow, mote, mist bank and leaf of a frame goes into one vertex buffer and is drawn
+  // in a handful of batches (a new batch only where the blend changes); the tree layers are masks
+  // uploaded once and coloured for the time of day on the graphics card.
+  function canvasGL() {
+    const hp = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT).precision > 0 ? "highp" : "mediump";
+    function program(vs, fs) {
+      const pr = gl.createProgram();
+      for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, "precision " + hp + " float;\n" + fs]]) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        gl.attachShader(pr, sh);
+      }
+      ["p", "uv", "c", "m"].forEach((name, k) => gl.bindAttribLocation(pr, k, name));
+      gl.linkProgram(pr);
+      const u = {};
+      const n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS);
+      for (let k = 0; k < n; k++) { const name = gl.getActiveUniform(pr, k).name; u[name] = gl.getUniformLocation(pr, name); }
+      return { pr, u };
+    }
+    const VS = `attribute vec2 p; attribute vec2 uv; attribute vec4 c; attribute vec2 m;
+      uniform vec2 view; varying vec2 vUv; varying vec4 vC; varying vec2 vM;
+      void main() { gl_Position = vec4(p.x / view.x * 2.0 - 1.0, 1.0 - p.y / view.y * 2.0, 0.0, 1.0); vUv = uv; vC = c; vM = m; }`;
+    // Shapes: m.x picks the look. 0 solid, 1 glow (the sprite's gradient stops), 2 round dot with a soft
+    // edge m.y pixels wide, 3 mist (fading straight out from the middle).
+    const shapes = program(VS, `varying vec2 vUv; varying vec4 vC; varying vec2 vM;
+      void main() {
+        float d = length(vUv), a = vC.a;
+        if (vM.x > 0.5 && vM.x < 1.5) a *= d < 0.25 ? mix(1.0, 0.45, d / 0.25) : d < 0.6 ? mix(0.45, 0.1, (d - 0.25) / 0.35) : mix(0.1, 0.0, clamp((d - 0.6) / 0.4, 0.0, 1.0));
+        else if (vM.x > 1.5 && vM.x < 2.5) a *= clamp((1.0 - d) * vM.y + 0.5, 0.0, 1.0);
+        else if (vM.x > 2.5) a *= max(0.0, 1.0 - d);
+        gl_FragColor = vec4(vC.rgb * a, a);
+      }`);
+    // A tree layer: red is the trees and ground, green the lit edge of the trunks, blue the ground for snow.
+    const layerP = program(VS, `uniform sampler2D tex; uniform vec3 col, fog, rim, snow; uniform float fogA, g0, g1, winter;
+      varying vec2 vUv;
+      void main() {
+        vec3 k = texture2D(tex, vUv).rgb;
+        float ga = clamp((vUv.y - g0) / (g1 - g0), 0.0, 1.0) * fogA;
+        vec4 o = vec4(mix(col, fog, ga) * k.r, k.r);
+        o = vec4(rim * k.g, k.g) + o * (1.0 - k.g);
+        if (winter > 0.5) o = vec4(snow * k.b, k.b) + o * (1.0 - k.b);
+        gl_FragColor = o;
+      }`);
+    // Sky: three stops like the 2D gradient, with a whisper of noise so the dark blues don't band.
+    const skyP = program(VS, `uniform vec3 hi, lo, fog; varying vec2 vUv;
+      void main() {
+        float t = vUv.y;
+        vec3 c = t < 0.62 ? mix(hi, lo, t / 0.62) : mix(lo, fog, (t - 0.62) / 0.38);
+        float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+        gl_FragColor = vec4(c + (n - 0.5) / 255.0, 1.0);
+      }`);
+
+    const MAXQ = 16000, FL = 10;
+    const data = new Float32Array(MAXQ * 4 * FL);
+    const idx = new Uint16Array(MAXQ * 6);
+    for (let q = 0; q < MAXQ; q++) idx.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6);
+    const vbuf = gl.createBuffer(), ibuf = gl.createBuffer(), qbuf = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    const quad = new Float32Array(16);
+    let nq = 0, blend = "over", tex = [];
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+
+    function setBlend(b) {
+      if (b === "lighter") gl.blendFunc(gl.ONE, gl.ONE);
+      else if (b === "screen") gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
+      else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
+    function use(P, buf, stride, n) {
+      gl.useProgram(P.pr);
+      gl.uniform2f(P.u.view, W, H);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      const sizes = [2, 2, 4, 2];
+      let off = 0;
+      for (let k = 0; k < 4; k++) {
+        if (k < n) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, sizes[k], gl.FLOAT, false, stride, off); off += sizes[k] * 4; }
+        else gl.disableVertexAttribArray(k);
+      }
+    }
+    function flush() {
+      if (!nq) return;
+      use(shapes, vbuf, FL * 4, 4);
+      setBlend(blend);
+      gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, nq * 4 * FL), gl.STREAM_DRAW);
+      gl.drawElements(gl.TRIANGLES, nq * 6, gl.UNSIGNED_SHORT, 0);
+      nq = 0;
+    }
+    function want(b) {
+      if (b !== blend) { flush(); blend = b; }
+      if (nq >= MAXQ) flush();
+    }
+    // One corner: position, shape coordinates, colour (0..255) and alpha, look.
+    function v(o, x, y, u, w, col, a, mode, edge) {
+      data[o] = x; data[o + 1] = y; data[o + 2] = u; data[o + 3] = w;
+      data[o + 4] = col[0] / 255; data[o + 5] = col[1] / 255; data[o + 6] = col[2] / 255; data[o + 7] = a;
+      data[o + 8] = mode; data[o + 9] = edge;
+    }
+    // Four corners in order round the shape; alphas per corner (a0..a3) so gradients can ride along.
+    function q4(x0, y0, x1, y1, x2, y2, x3, y3, col, a0, a1, a2, a3, mode, edge, blendMode) {
+      want(blendMode);
+      const o = nq * 4 * FL;
+      v(o, x0, y0, -1, -1, col, a0, mode, edge);
+      v(o + FL, x1, y1, 1, -1, col, a1, mode, edge);
+      v(o + FL * 2, x2, y2, 1, 1, col, a2, mode, edge);
+      v(o + FL * 3, x3, y3, -1, 1, col, a3, mode, edge);
+      nq++;
+    }
+    function box(x, y, rx, ry, col, a, mode, edge, b) { q4(x - rx, y - ry, x + rx, y - ry, x + rx, y + ry, x - rx, y + ry, col, a, a, a, a, mode, edge, b); }
+    function fullQuad(P, x0, x1) {
+      quad.set([x0, 0, 0, 0, x1, 0, 1, 0, x1, H, 1, 1, x0, H, 0, 1]);
+      use(P, qbuf, 16, 2);
+      gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STREAM_DRAW);
+    }
+    // Triangles between two lines of points (a curved branch, a flower stem).
+    function strip(top, bot, col, a) {
+      for (let k = 0; k + 1 < top.length; k++) q4(top[k][0], top[k][1], top[k + 1][0], top[k + 1][1], bot[k + 1][0], bot[k + 1][1], bot[k][0], bot[k][1], col, a, a, a, a, 0, 0, "over");
+    }
+    const qc = (x0, y0, cx, cy, x1, y1, t) => [mix(mix(x0, cx, t), mix(cx, x1, t), t), mix(mix(y0, cy, t), mix(cy, y1, t), t)];
+    const unit = (c) => [c[0] / 255, c[1] / 255, c[2] / 255];
+    const quadIdx = (P) => { gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibuf); gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0); };
+
+    return {
+      begin() {
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibuf);
+        nq = 0;
+      },
+      sky(hi, lo, fog) {
+        flush();
+        fullQuad(skyP, 0, W);
+        gl.uniform3fv(skyP.u.hi, unit(hi));
+        gl.uniform3fv(skyP.u.lo, unit(lo));
+        gl.uniform3fv(skyP.u.fog, unit(fog));
+        gl.disable(gl.BLEND);
+        quadIdx();
+        gl.enable(gl.BLEND);
+      },
+      layer(i, off) {
+        flush();
+        if (!tex[i]) return;
+        const d = depthOf(i);
+        const col = mixc(L.tree, L.fog, d * 0.78);
+        const rimCol = mixc(col, L.shaft, 0.1 + 0.12 * (1 - d) * (L.night ? 0.6 : 1));
+        fullQuad(layerP, off, off + W + PAD * 2);
+        const U2 = layerP.u;
+        gl.uniform3fv(U2.col, unit(col));
+        gl.uniform3fv(U2.fog, unit(L.fog));
+        gl.uniform3fv(U2.rim, unit(rimCol));
+        gl.uniform3fv(U2.snow, unit(mixc(col, L.night ? [150, 170, 200] : [236, 242, 250], 0.55 - d * 0.25)));
+        gl.uniform1f(U2.fogA, 0.16 + 0.12 * d);
+        gl.uniform1f(U2.g0, GROUND[i] - 0.2);
+        gl.uniform1f(U2.g1, GROUND[i] + 0.02);
+        gl.uniform1f(U2.winter, season === "winter" ? 1 : 0);
+        gl.uniform1i(U2.tex, 0);
+        gl.bindTexture(gl.TEXTURE_2D, tex[i]);
+        setBlend("over");
+        quadIdx();
+      },
+      glow(x, y, r, col, a, b) { if (a > 0.001) box(x, y, r, r, col, a, 1, 0, b); },
+      mist(x, y, w, h, col, a) { box(x, y, w, h, col, a, 3, 0, "over"); },
+      shaft(x0, w, a, col) { q4(x0, 0, x0 + w, 0, x0 - W * 0.12 + w * 2.4, H * 0.85, x0 - W * 0.12, H * 0.85, col, a, a, 0, 0, 0, 0, "lighter"); },
+      rect(x, y, w, h, col) { q4(x, y, x + w, y, x + w, y + h, x, y + h, col, 1, 1, 1, 1, 0, 0, "over"); },
+      // The top half of an ellipse: the corners' shape coordinates run -1..1 across and -1..0 down.
+      cap(x, y, rx, ry, col) {
+        want("over");
+        const o = nq * 4 * FL, e = Math.min(rx, ry) * DPR;
+        v(o, x - rx, y - ry, -1, -1, col, 1, 2, e);
+        v(o + FL, x + rx, y - ry, 1, -1, col, 1, 2, e);
+        v(o + FL * 2, x + rx, y, 1, 0, col, 1, 2, e);
+        v(o + FL * 3, x - rx, y, -1, 0, col, 1, 2, e);
+        nq++;
+      },
+      stem(x0, y0, cx, cy, x1, y1, col, a) {
+        const top = [], bot = [], N = 8;
+        for (let k = 0; k <= N; k++) {
+          const [px, py] = qc(x0, y0, cx, cy, x1, y1, k / N), [nx2, ny2] = qc(x0, y0, cx, cy, x1, y1, Math.min(1, k / N + 0.01)), [bx2, by2] = qc(x0, y0, cx, cy, x1, y1, Math.max(0, k / N - 0.01));
+          const tx = nx2 - bx2, ty = ny2 - by2, l = Math.hypot(tx, ty) || 1, nx = -ty / l * 0.5, ny = tx / l * 0.5;
+          top.push([px + nx, py + ny]); bot.push([px - nx, py - ny]);
+        }
+        strip(top, bot, col, a);
+      },
+      perch(x0, y, sx, u, col) {
+        const top = [], bot = [], N = 12;
+        for (let k = 0; k <= N; k++) {
+          const t = k / N;
+          top.push(qc(x0, y - u * 0.06, sx, y - u * 0.02, sx + u * 0.45, y - u * 0.05, t));
+          bot.push(qc(x0, y + u * 0.08, sx, y + u * 0.05, sx + u * 0.45, y - u * 0.02, t));
+        }
+        strip(top, bot, col, 1);
+      },
+      disc(x, y, r, col, a) { box(x, y, r, r, col, a, 2, r * DPR, "over"); },
+      leaf(x, y, rot, sx, s, col, a) {
+        const c = Math.cos(rot), sn = Math.sin(rot), P = [];
+        for (let k = 0; k < 10; k++) { const an = (k / 10) * TAU, r = k % 2 ? s * 0.45 : s, px = Math.cos(an) * r * sx, py = Math.sin(an) * r; P.push([x + px * c - py * sn, y + px * sn + py * c]); }
+        for (let k = 0; k < 10; k++) { const p0 = P[k], p1 = P[(k + 1) % 10]; q4(x, y, p0[0], p0[1], p1[0], p1[1], p1[0], p1[1], col, a, a, a, a, 0, 0, "over"); }
+      },
+      end() { flush(); },
+      // Pack each layer's three masks into one texture (red, green, blue) and let the 2D copies go.
+      setLayers(list) {
+        for (const t of tex) if (t) gl.deleteTexture(t);
+        tex = [];
+        const max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+        const comp = document.createElement("canvas"), tmp = document.createElement("canvas");
+        for (const ly of list) {
+          const k = Math.min(1, max / ly.base.width, max / ly.base.height);
+          comp.width = tmp.width = Math.floor(ly.base.width * k);
+          comp.height = tmp.height = Math.floor(ly.base.height * k);
+          const c = comp.getContext("2d"), r = tmp.getContext("2d");
+          c.globalCompositeOperation = "lighter";
+          for (const [mask, fill] of [[ly.base, "#f00"], [ly.rim, "#0f0"], [ly.snow, "#00f"]]) {
+            r.globalCompositeOperation = "source-over";
+            r.clearRect(0, 0, tmp.width, tmp.height);
+            r.drawImage(mask, 0, 0, tmp.width, tmp.height);
+            r.globalCompositeOperation = "source-in";
+            r.fillStyle = fill;
+            r.fillRect(0, 0, tmp.width, tmp.height);
+            c.drawImage(tmp, 0, 0);
+          }
+          const t = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, t);
+          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, comp);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          tex.push(t);
+          for (const cv of [ly.base, ly.rim, ly.snow, ly.tint]) cv.width = cv.height = 0;
+        }
+        comp.width = comp.height = tmp.width = tmp.height = 0;
+      },
+    };
+  }
+  let D = gl ? canvasGL() : canvas2D();
+  if (gl) {
+    // If the graphics card resets, wait for it and rebuild.
+    canvas.addEventListener("webglcontextlost", (e) => e.preventDefault());
+    canvas.addEventListener("webglcontextrestored", () => { D = canvasGL(); resize(); });
+  }
+
   /* ── frame ────────────────────────────────────────────────────────── */
 
   const pointer = { x: -1e4, y: -1e4, active: false, px: 0 };
   let last = performance.now();
+  // The vignette that pulls the eye to the middle of the clearing is a fixed CSS layer over the canvas.
+  const vignette = document.getElementById("fo-vignette");
+  let vigKey = "";
+  function setVignette() {
+    const a = L.night ? 0.5 : 0.18, key = a + "," + W + "," + H;
+    if (!vignette || key === vigKey) return;
+    vigKey = key;
+    const r = Math.max(W, H) * 0.8;
+    vignette.style.background = `radial-gradient(circle ${r}px at ${W / 2}px ${H * 0.55}px, rgba(0,0,0,0) ${U * 0.3}px, rgba(0,0,0,${a}) ${r}px)`;
+  }
 
   function frame(t) {
     const dt = Math.min(0.05, (t - last) / 1000);
@@ -630,29 +1012,20 @@
     // Winter mist is colder and paler; summer air a touch greener.
     if (season === "winter") { L.fog = mixc(L.fog, L.night ? [70, 90, 120] : [214, 224, 236], 0.4); L.skyLo = mixc(L.skyLo, L.fog, 0.3); }
     else if (season === "summer") L.fog = mixc(L.fog, [120, 170, 120], L.night ? 0.08 : 0.15);
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = 1;
+    D.begin();
     // Sky between the trunks.
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, rgba(L.skyHi));
-    g.addColorStop(0.62, rgba(L.skyLo));
-    g.addColorStop(1, rgba(L.fog));
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
+    D.sky(L.skyHi, L.skyLo, L.fog);
     // Moon or sun behind the far trees.
     const sx = W * 0.66, sy = H * 0.2;
-    dot(sx, sy, U * 0.22, L.shaft, L.night ? 0.12 : 0.25);
-    if (L.night) dot(sx, sy, U * 0.03, [235, 240, 255], 0.7);
+    D.glow(sx, sy, U * 0.22, L.shaft, L.night ? 0.12 : 0.25, "over");
+    if (L.night) D.glow(sx, sy, U * 0.03, [235, 240, 255], 0.7, "over");
 
     pointer.px += ((pointer.active ? (pointer.x / W - 0.5) : 0) - pointer.px) * Math.min(1, dt * 1.5);
     for (const s of spirits) stepSpirit(s, dt);
 
     for (let i = 0; i < NL; i++) {
-      tintLayer(i);
       const off = -PAD - pointer.px * PAD * 0.8 * (1 - depthOf(i));
-      ctx.globalAlpha = 1;
-      ctx.drawImage(layers[i].tint, off, 0, W + PAD * 2, H);
+      D.layer(i, off);
       // Mist drifting just in front of this layer.
       if (i < NL - 1) {
         for (const m of mists) {
@@ -660,16 +1033,7 @@
           m.x += m.v * dt;
           if (m.x - m.w > W) m.x = -m.w;
           if (m.x + m.w < 0) m.x = W + m.w;
-          const my = groundY(i, m.x) - m.h * 0.3;
-          ctx.save();
-          ctx.translate(m.x, my);
-          ctx.scale(m.w / m.h, 1);
-          const mg = ctx.createRadialGradient(0, 0, 0, 0, 0, m.h);
-          mg.addColorStop(0, rgba(L.fog, L.night ? 0.16 : 0.22));
-          mg.addColorStop(1, rgba(L.fog, 0));
-          ctx.fillStyle = mg;
-          ctx.fillRect(-m.h, -m.h, m.h * 2, m.h * 2);
-          ctx.restore();
+          D.mist(m.x, groundY(i, m.x) - m.h * 0.3, m.w, m.h, L.fog, L.night ? 0.16 : 0.22);
         }
       }
       if (i === 1) drawShafts(t);
@@ -677,22 +1041,14 @@
       for (const m of mushrooms) {
         if (m.layer !== i) continue;
         const gy = groundY(i, m.x) + 2, pulse = 0.7 + 0.3 * Math.sin(t * 0.0009 + m.ph);
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = rgba(mixc(L.tree, m.col, 0.25));
-        ctx.fillRect(m.x - m.s * 0.12, gy - m.s, m.s * 0.24, m.s);
-        ctx.fillStyle = rgba(mixc(L.tree, m.col, L.night ? 0.95 : 0.35));
-        ctx.beginPath();
-        ctx.ellipse(m.x, gy - m.s, m.s * 0.55, m.s * 0.32, 0, Math.PI, TAU);
-        ctx.fill();
+        D.rect(m.x - m.s * 0.12, gy - m.s, m.s * 0.24, m.s, mixc(L.tree, m.col, 0.25));
+        D.cap(m.x, gy - m.s, m.s * 0.55, m.s * 0.32, mixc(L.tree, m.col, L.night ? 0.95 : 0.35));
         // After dark the caps light up: a bright cap, a soft halo and a glow on the ground below.
         if (L.night || L.spirit > 0.7) {
           const k = L.night ? 1 : 0.5;
-          ctx.save();
-          ctx.globalCompositeOperation = "lighter";
-          dot(m.x, gy, m.s * 2.4, m.col, 0.2 * pulse * k);
-          dot(m.x, gy - m.s, m.s * 2.2, m.col, 0.4 * pulse * k);
-          dot(m.x, gy - m.s * 1.05, m.s * 0.7, mixc(m.col, [255, 255, 255], 0.5), 0.9 * pulse * k);
-          ctx.restore();
+          D.glow(m.x, gy, m.s * 2.4, m.col, 0.2 * pulse * k, "lighter");
+          D.glow(m.x, gy - m.s, m.s * 2.2, m.col, 0.4 * pulse * k, "lighter");
+          D.glow(m.x, gy - m.s * 1.05, m.s * 0.7, mixc(m.col, [255, 255, 255], 0.5), 0.9 * pulse * k, "lighter");
         }
       }
       drawFlowers(i, t);
@@ -705,55 +1061,27 @@
     }
     drawMotes(t, dt);
     drawFall(dt);
-    // Vignette pulls the eye to the middle of the clearing.
-    const v = ctx.createRadialGradient(W / 2, H * 0.55, U * 0.3, W / 2, H * 0.55, Math.max(W, H) * 0.8);
-    v.addColorStop(0, "rgba(0,0,0,0)");
-    v.addColorStop(1, `rgba(0,0,0,${L.night ? 0.5 : 0.18})`);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = v;
-    ctx.fillRect(0, 0, W, H);
+    D.end();
+    setVignette();
     for (let k = flowers.length - 1; k >= 0; k--) if (t - flowers[k].born > 9500) flowers.splice(k, 1);
     requestAnimationFrame(frame);
   }
 
   function drawPerch(s, sh) {
     const col = mixc(L.tree, L.fog, depthOf(s.layer) * 0.78), y = s.perch, x0 = s.tree.x + s.tree.lean * (groundY(s.layer, s.tree.x) - y);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = rgba(col);
-    ctx.beginPath();
-    ctx.moveTo(x0, y - sh.u * 0.06);
-    ctx.quadraticCurveTo(s.x, y - sh.u * 0.02, s.x + sh.u * 0.45, y - sh.u * 0.05);
-    ctx.lineTo(s.x + sh.u * 0.45, y - sh.u * 0.02);
-    ctx.quadraticCurveTo(s.x, y + sh.u * 0.05, x0, y + sh.u * 0.08);
-    ctx.fill();
+    D.perch(x0, y, s.x, sh.u, col);
   }
 
   function drawShafts(t) {
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
     for (let k = 0; k < 4; k++) {
       const x0 = W * (0.42 + k * 0.12), w = W * (0.03 + 0.02 * (k % 2));
       const a = (L.night ? 0.035 : 0.06) * (0.7 + 0.3 * Math.sin(t * 0.0003 + k * 2));
-      const sg = ctx.createLinearGradient(0, 0, 0, H * 0.85);
-      sg.addColorStop(0, rgba(L.shaft, a));
-      sg.addColorStop(1, rgba(L.shaft, 0));
-      ctx.fillStyle = sg;
-      ctx.beginPath();
-      ctx.moveTo(x0, 0);
-      ctx.lineTo(x0 + w, 0);
-      ctx.lineTo(x0 - W * 0.12 + w * 2.4, H * 0.85);
-      ctx.lineTo(x0 - W * 0.12, H * 0.85);
-      ctx.closePath();
-      ctx.fill();
+      D.shaft(x0, w, a, L.shaft);
     }
-    ctx.restore();
   }
 
   function drawMotes(t, dt) {
-    ctx.save();
-    ctx.globalCompositeOperation = L.night ? "lighter" : "screen";
+    const blend = L.night ? "lighter" : "screen";
     const night = L.night ? (season === "summer" ? MOTE_SUMMER : season === "winter" ? MOTE_WINTER : MOTE_COLS) : null;
     for (const m of motes) {
       const n = m.seed;
@@ -775,49 +1103,23 @@
       if (m.x < -20) m.x = W + 20; if (m.x > W + 20) m.x = -20;
       if (m.y < H * 0.1) m.y = H * 0.95; if (m.y > H * 0.98) m.y = H * 0.12;
       const tw = 0.5 + 0.5 * Math.sin(t * 0.0015 + m.ph);
-      dot(m.x, m.y, (2 + 3 * m.z) * (W < 700 ? 0.9 : 1), night ? night[m.c % night.length] : [255, 250, 225], (L.night ? 0.55 : 0.3) * tw);
+      D.glow(m.x, m.y, (2 + 3 * m.z) * (W < 700 ? 0.9 : 1), night ? night[m.c % night.length] : [255, 250, 225], (L.night ? 0.55 : 0.3) * tw, blend);
     }
-    ctx.restore();
   }
 
+  const SNOW_DAY = [255, 255, 255], SNOW_NIGHT = [223, 232, 255], FLUFF = [255, 251, 232];
   function drawFall(dt) {
-    if (!fall.length) return;
-    ctx.save();
     for (const f of fall) {
       f.y += f.v * dt * f.s;
       f.x += Math.sin(f.y * 0.01 + f.r) * 10 * dt;
       f.r += dt * 0.8;
       if (f.y > H + 10) { f.y = -10; f.x = Math.random() * W; }
-      if (season === "winter") {
-        ctx.globalAlpha = 0.75;
-        ctx.fillStyle = L.night ? "#dfe8ff" : "#ffffff";
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, 1.2 + f.s, 0, TAU);
-        ctx.fill();
-      } else if (season === "autumn") {
-        // Maple leaves that carry a little light of their own after dark.
-        const c = L.night ? [255, 170, 90] : [214, 96, 40];
-        ctx.globalAlpha = L.night ? 0.55 : 0.85;
-        ctx.fillStyle = rgba(c);
-        ctx.save();
-        ctx.translate(f.x, f.y);
-        ctx.rotate(f.r);
-        ctx.scale(Math.cos(f.r * 1.7), 1);
-        const s = 4 * f.s;
-        ctx.beginPath();
-        for (let k = 0; k < 10; k++) { const a = (k / 10) * TAU, r = k % 2 ? s * 0.45 : s; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
-        ctx.fill();
-        ctx.restore();
-      } else {
-        // Spring: floating seed fluff.
-        ctx.globalAlpha = 0.6;
-        ctx.fillStyle = "#fffbe8";
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, 1.4 * f.s, 0, TAU);
-        ctx.fill();
-      }
+      if (season === "winter") D.disc(f.x, f.y, 1.2 + f.s, L.night ? SNOW_NIGHT : SNOW_DAY, 0.75);
+      // Maple leaves that carry a little light of their own after dark.
+      else if (season === "autumn") D.leaf(f.x, f.y, f.r, Math.cos(f.r * 1.7), 4 * f.s, L.night ? [255, 170, 90] : [214, 96, 40], L.night ? 0.55 : 0.85);
+      // Spring: floating seed fluff.
+      else D.disc(f.x, f.y, 1.4 * f.s, FLUFF, 0.6);
     }
-    ctx.restore();
   }
 
   /* ── the panel: same clock, scrubber and seasons as Koi Valley and The Pond ─ */
@@ -901,6 +1203,8 @@
     canvas.style.height = H + "px";
     layers.length = 0;
     for (let i = 0; i < NL; i++) layers.push(makeLayer(i));
+    D.setLayers(layers);
+    vigKey = "";
     placeSpirits();
     placeMotes();
     placeMushrooms();

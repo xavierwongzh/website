@@ -41,6 +41,14 @@ body {
   touch-action: none;
   cursor: crosshair;
 }
+/* Darkens the edges toward the middle of the clearing; forest.js sets the gradient for the screen size and time of day. */
+#fo-vignette {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  pointer-events: none;
+}
 
 .fo-head {
   position: fixed;
