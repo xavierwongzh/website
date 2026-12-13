@@ -1,4 +1,5 @@
 import Script from "next/script";
+import FpsMeter from "@/components/FpsMeter";
 
 // The wood is a self-contained canvas program (public/forest/forest.js);
 // React only renders the frame around it.
@@ -36,6 +37,7 @@ export default function Forest() {
       </nav>
       <div id="fo-caption" aria-live="polite" />
       <Script src="/forest/forest.js" strategy="afterInteractive" />
+      <FpsMeter />
     </>
   );
 }

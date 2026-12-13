@@ -1,4 +1,5 @@
 import Script from "next/script";
+import FpsMeter from "@/components/FpsMeter";
 
 // The wood is a self-contained canvas program (public/swing/swing.js);
 // React only renders the frame around it.
@@ -36,6 +37,7 @@ export default function Swing() {
       </nav>
       <div id="sw-caption" aria-live="polite" />
       <Script src="/swing/swing.js" strategy="afterInteractive" />
+      <FpsMeter />
     </>
   );
 }

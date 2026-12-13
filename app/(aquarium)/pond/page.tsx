@@ -1,4 +1,5 @@
 import Script from "next/script";
+import FpsMeter from "@/components/FpsMeter";
 
 // The tank is a self-contained canvas program (public/aquarium/aquarium.js);
 // React only renders the frame around it.
@@ -36,6 +37,7 @@ export default function Pond() {
       </nav>
       <div id="aq-caption" aria-live="polite" />
       <Script src="/aquarium/aquarium.js" strategy="afterInteractive" />
+      <FpsMeter />
     </>
   );
 }
