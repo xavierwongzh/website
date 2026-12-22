@@ -43,11 +43,13 @@ It shares Koi Valley's clock, sky and seasons. The "Scrub the day" slider works 
 
 ## The Forest
 
-![The Forest at night](docs/the-forest.jpg)
+![The Forest on a summer morning](docs/the-forest.jpg)
 
-[The Forest](https://xavierwongzh.vercel.app/forest) is a misty wood seen from the side, five layers of trees deep, where spirits made of light wander: a stag, a doe, a fox, two rabbits and an owl up on a branch. Each spirit is a cloud of glowing motes pinned to its limbs. Tap one and it scatters, shows its name, then gathers itself again. Tap the ground and a tight little cluster of flowers of light grows there. The wood shifts a little as you move across it, and the loose motes in the air drift toward your finger or cursor and circle it.
+[The Forest](https://xavierwongzh.vercel.app/forest) is a dark wood beside still water, seen from the side, five layers of trees deep. Stay a while and animals come out one by one and wander between the trunks: a stag, does and fawns, a tiger, a bear, a wolf, a boar, foxes, tanuki, cranes, squirrels, rabbits, and an owl up on a branch. In spring and summer they are made of flowers, in autumn of fallen leaves, and in winter of strokes of light. The water shows the whole wood upside down. Boughs, ferns and hanging vines close to the viewer slide past faster than the trees behind them, which gives the wood its depth.
 
-By day the wood is a deep green with shafts of light; after dark it turns blue, the spirits and mushrooms glow brighter and the motes take on colours. Autumn drops maple leaves that glow faintly at night, winter brings snow and spring brings drifting seed fluff. It has the same clock, scrubber, seasons and phone pill as The Pond, and you get there from the thick grove on the right of the island.
+Each animal changes the place as it walks. The stag brings a meadow up behind it, trees it brushes past break into blossom, and when it stops a wave runs along the bank and butterflies rise. The tiger's tread sends out rings of light and embers, the fox leaves foxfire, the wolf walks in mist, the bear shakes leaves down and leaves mushrooms in its prints, ferns uncurl behind the boar, the tanuki sets leaves whirling, and lotus opens beside the crane. In winter all of it turns to frost and light. Tap an animal and it scatters, shows its name, then gathers itself again. Tap the ground to grow flowers, or the water for a ring.
+
+The wood is deep green in spring and summer, with pink blossom among the leaves in spring; red and gold over dry grass in autumn; and under snow in winter, with the water frozen. It has the same clock, scrubber, seasons and phone pill as The Pond, and you get there from the thick grove on the right of the island.
 
 ## The Swing
 

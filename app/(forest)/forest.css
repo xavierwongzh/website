@@ -40,6 +40,8 @@ body {
   display: block;
   touch-action: none;
   cursor: crosshair;
+  /* a short fade while the wood is planted afresh for another season */
+  transition: opacity 0.32s ease;
 }
 /* Darkens the edges toward the middle of the clearing; forest.js sets the gradient for the screen size and time of day. */
 #fo-vignette {

@@ -6,13 +6,13 @@ import FpsMeter from "@/components/FpsMeter";
 export default function Forest() {
   return (
     <>
-      <canvas id="forest" aria-label="A dark forest where spirits of light, a stag, a fox, an owl and rabbits, wander between tall trees" role="img" />
+      <canvas id="forest" aria-label="A dark forest beside still water, where animals made of flowers, autumn leaves or light come out one by one and wander between tall trees" role="img" />
       {/* The vignette sits over the canvas as a fixed layer, so the page doesn't repaint it every frame. */}
       <div id="fo-vignette" aria-hidden="true" />
       <header className="fo-head">
         <h1>The Forest</h1>
         <p>Spirits of light</p>
-        <p className="tagline">Move through the trees, tap the ground, or tap a spirit.</p>
+        <p className="tagline">Stay a while and the animals come out. Tap the ground, the water or a spirit.</p>
       </header>
       <nav className="fo-panel" aria-label="Forest controls">
         {/* On phones the row folds the panel into a pill, like Koi Valley's clock; on desktop it is just the heading. */}
