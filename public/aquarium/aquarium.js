@@ -313,7 +313,7 @@
         return put(mixc(MANTA.back, MANTA.edge, smooth(0.6, 1, t)), l, 1, t > 0.75 ? lineGlyph(...headDir(-0.3, hy < 0 ? -1 : 1)) : "");
       }
       // Whip tail, rooted inside the back of the body so it never floats free when the spine bends.
-      if (s > 0.4 && s < 1.45 && Math.abs(a) < 0.006 + 0.024 * (1 - smooth(0.4, 1.45, s))) return put(MANTA.back, 0.8, 1, lineGlyph(F.tx, F.ty));
+      if (s > 0.4 && s < 1.45 && Math.abs(a) < Math.max(F.cell * 0.72, 0.006 + 0.024 * (1 - smooth(0.4, 1.45, s)))) return put(MANTA.back, 0.8, 1, lineGlyph(F.tx, F.ty));
       return false;
     },
   };
@@ -581,6 +581,7 @@
   const RAMP = ":;t%SX8#@";
   const SUB = [0.25, 0.3, 0.75, 0.3, 0.25, 0.72, 0.75, 0.72];
   const CENTRE = [0.5, 0.5];
+  const REACH = 1.42; // corner to corner: a creature's reach is measured as half the side of a box
   const FONT = '"IBM Plex Mono", "DejaVu Sans Mono", ui-monospace, Menlo, monospace';
 
   /* ── drawing on the graphics card ─────────────────────────────────── */
@@ -793,6 +794,37 @@ void main() {
     }
   }
 
+  // The web of light that the ripples throw on the bottom, drawn once into a tile that repeats without a seam:
+  // bright lines where the edges of uneven cells meet, wavering a little. Two copies drift slowly past each
+  // other every frame and only where both are bright does light fall, so it shifts and re-forms like the real thing.
+  const TW = 256, TH = 160;
+  let WEB = null;
+  function buildWeb() {
+    if (WEB) return WEB;
+    WEB = new Float32Array(TW * TH);
+    const gx = 17, gy = 17, px = [], py = [];
+    for (let k = 0; k < gx * gy; k++) { px.push(((k % gx) + hash2(k * 7 + 1, 3)) / gx); py.push((Math.floor(k / gx) + hash2(k * 5 + 2, 8)) / gy); }
+    for (let r = 0; r < TH; r++) for (let q = 0; q < TW; q++) {
+      const u0 = q / TW, v0 = r / TH;
+      const u = u0 + 0.016 * Math.sin(TAU * (3 * v0 + 0.2 + u0)) + 0.009 * Math.sin(TAU * (7 * v0 + 4 * u0)), v = v0 + 0.016 * Math.sin(TAU * (3 * u0 + 0.6 - 2 * v0)) + 0.009 * Math.sin(TAU * (8 * u0 - 5 * v0));
+      const cx = Math.floor(u * gx), cy = Math.floor(v * gy);
+      let a = 9, b = 9;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        const X = cx + i, Y = cy + j, mx = ((X % gx) + gx) % gx, my = ((Y % gy) + gy) % gy, k = my * gx + mx;
+        const d = Math.hypot((px[k] + (X - mx) / gx - u) * gx, (py[k] + (Y - my) / gy - v) * gy);
+        if (d < a) { b = a; a = d; } else if (d < b) b = d;
+      }
+      const e = clamp(1 - (b - a) * 1.5, 0, 1);
+      WEB[r * TW + q] = 0.3 * e + 0.7 * e * e * e * e;
+    }
+    return WEB;
+  }
+  // broad soft patches for the lie of the bottom, 0 shallow to 1 deep
+  function patch(x, y, seed) {
+    const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g);
+    return mix(mix(hash2(i + seed, j), hash2(i + 1 + seed, j), u), mix(hash2(i + seed, j + 1), hash2(i + 1 + seed, j + 1), u), v);
+  }
+
   class Renderer {
     constructor(canvas) {
       this.canvas = canvas;
@@ -832,12 +864,17 @@ void main() {
       this.deep = new Float32Array(n);
       this.speck = new Uint8Array(n);
       this.drift = new Float32Array(n);
-      this.rowWave = new Float32Array(this.rows);
-      this.colWave = new Float32Array(this.cols);
+      this.light = new Float32Array(n); // how much of the web of light falls on each cell this frame
+      this.blur = new Float32Array(n);
+      buildWeb();
+      const wide = Math.max(w, h) * 0.3;
       for (let r = 0; r < this.rows; r++) {
         for (let q = 0; q < this.cols; q++) {
           const i = r * this.cols + q, x = q * this.cw, y = r * this.ch;
-          this.deep[i] = 0.5 + 0.5 * Math.sin(x * 0.004 + y * 0.003 + 1.3);
+          // deeper toward the edges of the screen, shallower in broad uneven patches in the middle
+          const ex = (x / w - 0.5) * 2, ey = (y / h - 0.5) * 2;
+          const lie = 0.62 * patch(x / wide, y / wide, 5) + 0.27 * patch(x / wide * 2.3, y / wide * 2.3, 40) + 0.11 * patch(x / wide * 6, y / wide * 6, 90);
+          this.deep[i] = clamp(smooth(0.22, 0.78, lie) * 0.75 + 0.32 * (ex * ex * 0.6 + ey * ey * 0.5), 0, 1);
           this.speck[i] = hash2(q, r) < 0.012 ? (hash2(r, q) < 0.25 ? 2 : 1) : 0;
           this.drift[i] = smooth(0.78, 0.97, 0.5 + 0.25 * Math.sin(x * 0.006 + Math.sin(y * 0.004) * 2) + 0.25 * Math.sin(y * 0.009 - x * 0.002 + 1.7));
         }
@@ -872,36 +909,37 @@ void main() {
     }
 
     water(t) {
-      const { cols, rows, cw, ch, tr, tg, tb, gl, gr, gg, gb, deep, speck, shadow, rowWave, colWave } = this;
-      const n = this.night;
-      // The inner waves depend only on the row or only on the column, so work them out once per line.
-      for (let r = 0; r < rows; r++) rowWave[r] = Math.sin(r * ch * 0.017 - t * 0.13) * 2.1;
-      for (let q = 0; q < cols; q++) colWave[q] = Math.sin(q * cw * 0.014 + t * 0.11) * 2.3;
-      const cr = mix(96, 20, n), cg = mix(170, 46, n), cb = mix(180, 64, n);
+      const { cols, rows, tr, tg, tb, gl, gr, gg, gb, deep, speck, shadow, light } = this;
+      const n = this.night, W1 = WEB, calm = this.season === "winter" ? 0.4 : 0.88; // little light gets through the ice
+      const cr = mix(128, 30, n), cg = mix(200, 58, n), cb = mix(198, 82, n);
       const glowOk = n > 0.5, sr = mix(70, 26, n), sg = mix(140, 50, n), sb = mix(156, 66, n);
-      for (let r = 0; r < rows; r++) {
-        const y = r * ch, rw = rowWave[r];
-        for (let q = 0; q < cols; q++) {
-          const i = r * cols + q;
-          const x = q * cw;
-          // Slow caustic web: two drifting wave fields crossing.
-          const w1 = Math.sin(x * 0.021 + t * 0.21 + rw);
-          const w2 = Math.sin(y * 0.026 - t * 0.17 + colWave[q]);
-          const w3 = Math.sin(x * 0.047 - y * 0.031 + t * 0.19 + w1);
-          const caustic = Math.pow(1 - Math.abs(w1 * w2), 9) * (0.55 + 0.45 * w3 * w3);
-          const d = deep[i];
-          let R = mix(24 + 10 * d + 22 * caustic, 3 + 3 * d + 4 * caustic, n);
-          let G = mix(100 + 22 * d + 34 * caustic, 10 + 6 * d + 8 * caustic, n);
-          let B = mix(120 + 20 * d + 30 * caustic, 20 + 8 * d + 12 * caustic, n);
-          const s = shadow[i];
-          if (s > 0) {
-            R *= 1 - s;
-            G *= 1 - s;
-            B *= 1 - s;
-          }
-          tr[i] = R; tg[i] = G; tb[i] = B;
-          if (caustic > 0.62) {
-            gl[i] = caustic > 0.85 ? "~" : "-";
+      // shallow and deep water, and the colour of the light on the bottom, by day fading to night
+      const s0 = mix(44, 6, n), s1 = mix(146, 18, n), s2 = mix(152, 32, n), d0 = mix(10, 3, n), d1 = mix(78, 9, n), d2 = mix(108, 19, n);
+      const l0 = mix(66, 9, n), l1 = mix(76, 19, n), l2 = mix(60, 28, n);
+      // the two copies of the web and how far each has drifted, in cells; the fractions are the same for every
+      // cell, so sliding between cells is only a weighted sum of four neighbours
+      const k = 5 / this.cw;
+      const ax = t * 0.9 * k + 6 * Math.sin(t * 0.05), ay = t * 0.42 * k, bx = -t * 0.7 * k + 91, by = t * 0.5 * k + 5 * Math.sin(t * 0.043) + 57;
+      const fl = Math.floor, wrap = (v, m) => ((v % m) + m) % m;
+      const ax0 = fl(ax), ay0 = fl(ay), bx0 = fl(bx), by0 = fl(by), afx = ax - ax0, afy = ay - ay0, bfx = bx - bx0, bfy = by - by0;
+      const a00 = (1 - afx) * (1 - afy), a10 = afx * (1 - afy), a01 = (1 - afx) * afy, a11 = afx * afy;
+      const b00 = (1 - bfx) * (1 - bfy), b10 = bfx * (1 - bfy), b01 = (1 - bfx) * bfy, b11 = bfx * bfy;
+      for (let r = 0, i = 0; r < rows; r++) {
+        const ra = wrap(r + ay0, TH) * TW, ra1 = wrap(r + ay0 + 1, TH) * TW, rb = wrap(TH - 1 - r + by0, TH) * TW, rb1 = wrap(TH - r + by0, TH) * TW;
+        let qa = wrap(ax0, TW), qb = wrap(bx0, TW);
+        for (let q = 0; q < cols; q++, i++) {
+          const qa1 = qa + 1 === TW ? 0 : qa + 1, qb1 = qb + 1 === TW ? 0 : qb + 1;
+          const va = W1[ra + qa] * a00 + W1[ra + qa1] * a10 + W1[ra1 + qa] * a01 + W1[ra1 + qa1] * a11;
+          const vb = W1[rb + qb] * b00 + W1[rb + qb1] * b10 + W1[rb1 + qb] * b01 + W1[rb1 + qb1] * b11;
+          qa = qa1; qb = qb1;
+          const lo = va < vb ? va : vb, d = deep[i], s = 1 - shadow[i];
+          // thin bright lines over a soft glow; the light spreads and weakens in deep water
+          let c = lo * 0.5 + va * vb * 1.1; if (c > 1) c = 1;
+          c *= s * calm; light[i] = c;
+          const f = c * (1 - 0.62 * d);
+          tr[i] = (s0 + (d0 - s0) * d) * s + l0 * f; tg[i] = (s1 + (d1 - s1) * d) * s + l1 * f; tb[i] = (s2 + (d2 - s2) * d) * s + l2 * f;
+          if (f > 0.42) {
+            gl[i] = f > 0.66 ? "~" : "-";
             gr[i] = cr; gg[i] = cg; gb[i] = cb;
           } else if (speck[i]) {
             // Drifting specks; at night a few of them glow.
@@ -913,10 +951,34 @@ void main() {
       }
     }
 
+    // The shadow a creature throws on the bottom: the same cells it covered a moment ago, moved over by how
+    // high above the bottom it swims.
+    castShadow(c, drop) {
+      const m = c.mask;
+      if (!m || m.cols !== this.cols || m.rows !== this.rows) return;
+      const { cols, rows, shadow } = this, dq = Math.round((drop * 0.9) / this.cw), dr = Math.round(drop / this.ch), k = 0.36 - 0.12 * this.night;
+      for (let j = 0; j < m.n; j++) {
+        const i = m.cell[j], q = (i % cols) + dq, r = Math.floor(i / cols) + dr;
+        if (q >= cols || r >= rows) continue;
+        const o = r * cols + q, v = k * m.a[j];
+        if (v > shadow[o]) shadow[o] = v;
+      }
+    }
+
+    // Light spreads round things in the water, so their shadows have soft edges.
+    softenShadows() {
+      const { cols, rows, shadow, blur } = this;
+      for (let pass = 0; pass < 2; pass++) {
+        for (let r = 0; r < rows; r++) { const o = r * cols; blur[o] = shadow[o]; blur[o + cols - 1] = shadow[o + cols - 1]; for (let i = o + 1, e = o + cols - 1; i < e; i++) blur[i] = shadow[i] * 0.4 + (shadow[i - 1] + shadow[i + 1]) * 0.3; }
+        for (let i = 0; i < cols; i++) { shadow[i] = blur[i]; shadow[(rows - 1) * cols + i] = blur[(rows - 1) * cols + i]; }
+        for (let i = cols, e = (rows - 1) * cols; i < e; i++) shadow[i] = blur[i] * 0.56 + (blur[i - cols] + blur[i + cols]) * 0.22;
+      }
+    }
+
     // Sample a creature over the cells its bounding box covers.
-    draw(c, castShadow) {
-      const { cols, rows, cw, ch } = this;
-      const sp = c.sp;
+    draw(c) {
+      const { cols, rows, cw, ch, light } = this;
+      const sp = c.sp, night0 = this.night;
       const L = c.L;
       const scale = 1;
       const fog = c.depth * 0.42;
@@ -931,29 +993,44 @@ void main() {
         y0 = Math.min(y0, nodes[i * 2 + 1]); y1 = Math.max(y1, nodes[i * 2 + 1]);
       }
       const pad = (sp.reach + 0.05) * L * scale;
-      let offX = 0, offY = 0;
-      if (castShadow) {
-        offX = castShadow * 0.9;
-        offY = castShadow;
-      }
-      const c0 = Math.max(0, Math.floor((x0 - pad + offX) / cw)), c1 = Math.min(cols - 1, Math.floor((x1 + pad + offX) / cw));
-      const r0 = Math.max(0, Math.floor((y0 - pad + offY) / ch)), r1 = Math.min(rows - 1, Math.floor((y1 + pad + offY) / ch));
+      const c0 = Math.max(0, Math.floor((x0 - pad) / cw)), c1 = Math.min(cols - 1, Math.floor((x1 + pad) / cw));
+      const r0 = Math.max(0, Math.floor((y0 - pad) / ch)), r1 = Math.min(rows - 1, Math.floor((y1 + pad) / ch));
+      // the cells it covers are kept, for its shadow
+      let mask = c.mask;
+      if (!mask || mask.cols !== cols || mask.rows !== rows) mask = c.mask = { cols, rows, n: 0, cell: [], a: [] };
+      mask.n = 0;
+      // sunlight playing over its back: less the deeper it swims, none on what floats or glows
+      const play = sp.surface || sp.glow ? 0 : mix(0.75, 0.16, night0) * (1 - c.depth * 0.7);
       // Head frame from the first spine segment.
       let htx = nodes[0] - nodes[2], hty = nodes[1] - nodes[3];
       const hl = Math.hypot(htx, hty) || 1;
       htx /= hl; hty /= hl;
       if (sp.radial) { htx = Math.cos(c.heading); hty = Math.sin(c.heading); }
       F.htx = htx; F.hty = hty;
-      const night = this.night;
+      F.cell = cw / L; // so a thin tail is never thinner than a cell, which would leave gaps in it
+      const night = night0;
       const sub = this.cw <= 6 ? CENTRE : SUB;
       const water = mixc([30, 112, 128], [8, 22, 38], night);
+      // Along each row, only the stretch near some part of the spine can be covered: a long body lying
+      // slantwise leaves most of its box empty.
+      const near = pad * REACH + (sp.radial ? 0 : ((sp.len || 1) * L) / (NODES - 1) / 2) + cw;
       for (let r = r0; r <= r1; r++) {
-        for (let q = c0; q <= c1; q++) {
+        let xa = Infinity, xb = -Infinity;
+        const ym = (r + 0.5) * ch;
+        for (let i = 0; i < nn; i++) {
+          const dy = ym - nodes[i * 2 + 1], h2 = near * near - dy * dy;
+          if (h2 <= 0) continue;
+          const h = Math.sqrt(h2), x = nodes[i * 2];
+          if (x - h < xa) xa = x - h;
+          if (x + h > xb) xb = x + h;
+        }
+        const qa = Math.max(c0, Math.floor(xa / cw)), qb = Math.min(c1, Math.floor(xb / cw));
+        for (let q = qa; q <= qb; q++) {
           // Big cells take four samples so coverage can soften the outline; fine cells need only one.
           // The first hit gives the glyph.
           let n = 0, R = 0, G = 0, B = 0, A = 0, L0 = 0, ch0 = "", glow = 0, ink0 = null, first = true;
           for (let k = 0; k < sub.length; k += 2) {
-            const X = (q + sub[k]) * cw - offX, Y = (r + sub[k + 1]) * ch - offY;
+            const X = (q + sub[k]) * cw, Y = (r + sub[k + 1]) * ch;
             const dx = (X - nodes[0]) / L, dy = (Y - nodes[1]) / L;
             F.hx = dx * htx + dy * hty;
             F.hy = -dx * hty + dy * htx;
@@ -966,14 +1043,12 @@ void main() {
           if (!n) continue;
           const i = r * cols + q;
           const cover = (n * 2) / sub.length;
-          if (castShadow) {
-            this.shadow[i] = Math.max(this.shadow[i], (0.32 - 0.12 * night) * (A / n) * cover);
-            continue;
-          }
+          mask.cell[mask.n] = i; mask.a[mask.n++] = (A / n) * cover;
           R /= n; G /= n; B /= n;
           // Glowing creatures stay bright at night; everything else dims with the water.
           const dim = mix(1, mix(0.62, 1, glow > 0 ? 0.85 : 0), night);
-          R *= dim; G *= dim; B *= dim;
+          const lit = 1 + play * light[i];
+          R = R * dim * lit + 22 * (lit - 1); G = G * dim * lit + 30 * (lit - 1); B = B * dim * lit + 26 * (lit - 1);
           R = mix(R, water[0], fog); G = mix(G, water[1], fog); B = mix(B, water[2], fog);
           const a = (A / n) * cover * (1 - c.depth * 0.15);
           this.tr[i] = mix(this.tr[i], R, a);
@@ -1243,13 +1318,14 @@ void main() {
       this.shadow.fill(0);
       // Shadows on the sea floor for anything near the surface: the shallower, the further it falls.
       if (!winter) for (const c of creatures) {
-        if (c.depth < 0.5) this.draw(c, 6 + (0.5 - c.depth) * 40);
+        if (c.depth < 0.5) this.castShadow(c, 8 + (0.5 - c.depth) * 46);
       }
+      if (!winter) this.softenShadows();
       this.water(t);
       const order = [...creatures].sort((a, b) => b.depth - a.depth);
       if (winter) {
         // Everything swims under a sheet of ice: draw it all, frost it over, then crack and snow on top.
-        for (const c of order) { if (this.night > 0.05 && c.sp.radial) this.halo(c); this.draw(c, 0); }
+        for (const c of order) { if (this.night > 0.05 && c.sp.radial) this.halo(c); this.draw(c); }
         this.ice(t);
         if (ripples) this.drawCracks(ripples);
         if (flakes) this.snow(flakes);
@@ -1261,7 +1337,7 @@ void main() {
       for (const c of order) {
         if (!rippled && c.depth <= 0.02 && ripples) { this.drawRipples(ripples); rippled = true; }
         if (this.night > 0.05 && c.sp.radial && !c.sp.surface) this.halo(c);
-        this.draw(c, 0);
+        this.draw(c);
       }
       if (!rippled && ripples) this.drawRipples(ripples);
       this.present();
