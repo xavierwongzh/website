@@ -695,7 +695,7 @@
     const sunX = W * mix(0.08, 0.92, prog), sunY = S.yH - high * S.yH * 0.75;
     S.sunX = sunX; S.sunY = sunY;
     const sr = Math.min(W, H) * (day ? 0.05 : 0.026);
-    const disc = day ? mixc([255, 176, 104], [255, 246, 224], smooth(0.05, 0.85, high)) : [232, 236, 246];
+    const disc = day ? mixc([255, 172, 100], [255, 246, 224], smooth(0.3, 0.95, high)) : [232, 236, 246];
     const sc = sunC = day ? mixc(mixc([255, 190, 120], [255, 236, 190], smooth(0.1, 0.8, high)), L.hor, 0.2) : [214, 222, 240];
     // a wide faint glow in the air round the sun, and a closer one
     for (const [k, a] of day ? [[13, 0.3], [5, 0.45]] : [[5, 0.12]]) {
@@ -865,12 +865,12 @@
           if (cF > 0 && cM < 1) put(i, mixc(farC, L.hor, clamp((y - yF) / (H * 0.12), 0, 1) * 0.35), cF);
           if (cM > 0) {
             // ridges run down from the summit, spreading as they go; the side facing the sun is lit
-            const dep = (y - top) / H, fan = u / (dep + 0.05);
+            const dep = (y - top) / H, fan = u / (dep + 0.1);
             const ridge = noise2(fan * 2.6 + dep * 9, dep * 11, 3) * 0.6 + noise2(fan * 6 - dep * 14, dep * 26, 4) * 0.4;
             const face = clamp(0.5 + (ridge * 0.9 - side * clamp(u * 7, -0.55, 0.55)) * sunny, 0, 1);
             let c = mixc(dark, lit, face);
             // snow caps the summit and runs down the gullies in a ragged line
-            const line = (winter ? 0.1 : 0.036) + 0.026 * ridge + 0.01 * noise1(x / (W * 0.008), 5), sn = smooth(0.008, -0.004, dep - line);
+            const line = (winter ? 0.1 : 0.036) + 0.026 * ridge + 0.008 * noise1(x / (wide * 0.012), 5), sn = smooth(0.008, -0.004, dep - line);
             if (sn > 0) c = mixc(c, mixc(snowD, snowL, clamp(face * 1.25, 0, 1)), sn);
             // paler toward its foot, where more air lies in front of it
             put(i, mixc(c, L.hor, clamp((y - yM) / (S.yH - yM + 1), 0, 1) * 0.3), cM);
