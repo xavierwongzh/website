@@ -31,14 +31,14 @@ export const siteMetadata: Metadata = {
     description:
       "Aviation operations, optimization (OR/MILP), simulation, and data analytics projects.",
     siteName: "Xavier Wong Portfolio",
-    // a golden-hour shot of Koi Valley, shown when the link is shared
-    images: [{ url: "/og.png", width: 1200, height: 630, alt: "Xavier Wong's Koi Valley, a floating autumn island with a koi pond" }],
+    // an autumn afternoon in Koi Valley, shown when the link is shared
+    images: [{ url: "/og.jpg", width: 1200, height: 630, alt: "Xavier Wong's Koi Valley, a floating autumn island with a koi pond" }],
   },
   twitter: {
     card: "summary_large_image",
     title: "Xavier Wong | Portfolio",
     description:
       "Aviation operations, optimization (OR/MILP), simulation, and data analytics projects.",
-    images: ["/og.png"],
+    images: ["/og.jpg"],
   },
 };
