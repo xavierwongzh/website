@@ -2347,6 +2347,10 @@ const GLSL_LIGHT = `
     return mix(c, skyAt(sy), clamp(deep + low, 0.0, 0.85));
   }
 `;
+// Direct3D (every Windows browser) can't compare against a shadow map before the pixel stage, and loses the whole
+// context when asked to. Leaves, grass and small things are lit per corner, so they read the depth and compare it themselves.
+const GLSL_LIGHT_V = GLSL_LIGHT.replace("sampler2DShadow uShadow", "sampler2D uShadowV").replace("textureSize(uShadow, 0)", "textureSize(uShadowV, 0)")
+  .replace("return textureLod(uShadow, vec3(s.xy + o, s.z), 0.0);", "ivec2 n = textureSize(uShadowV, 0); return s.z <= texelFetch(uShadowV, clamp(ivec2((s.xy + o) * vec2(n)), ivec2(0), n - 1), 0).r ? 1.0 : 0.0;");
 const GL_SRC = {
   // ground, buildings, trunks, pines: flat faces, each with its own colour
   mesh: [`
@@ -2407,7 +2411,7 @@ const GL_SRC = {
       o = vec4((1.0 - 0.42 * near / 16.0 - 0.16 * over) * (1.0 - 0.5 * far / 16.0), 1.0 - over, 0.0, 1.0);
     }`],
   // a crown is thousands of small leaves, each lit once at its own spot, swaying a little in the wind
-  leaf: [`layout(location=0) in vec2 tpl; layout(location=1) in vec4 at; layout(location=2) in vec4 dr; layout(location=3) in vec4 col; uniform float uMirror; ${GLSL_LIGHT}
+  leaf: [`layout(location=0) in vec2 tpl; layout(location=1) in vec4 at; layout(location=2) in vec4 dr; layout(location=3) in vec4 col; uniform float uMirror; ${GLSL_LIGHT_V}
     out vec3 vc;
     void main() {
       vec3 p = at.xyz; float gust = sin(ctr.w * 0.9 + p.x * 0.7 + p.y * 0.5) + 0.5 * sin(ctr.w * 2.1 + p.x * 3.1 - p.y * 2.3), up = p.z - groundH(p.xy);
@@ -2423,7 +2427,7 @@ const GL_SRC = {
       vc = fog(shade(col.rgb, n, p, amb, (0.5 + 0.22 * sk3.w) * ndl * mix(0.35, 1.0, sh) + through), p, q.y / scr.w);
     }`, `in vec3 vc; out vec4 o; void main() { o = vec4(vc, 1.0); }`],
   // grass: three thin blades to a tuft, bending in the same wind
-  grass: [`layout(location=0) in vec3 tpl; layout(location=1) in vec4 at; layout(location=2) in vec4 col; ${GLSL_LIGHT} out vec3 vc;
+  grass: [`layout(location=0) in vec3 tpl; layout(location=1) in vec4 at; layout(location=2) in vec4 col; ${GLSL_LIGHT_V} out vec3 vc;
     void main() {
       float ph = at.x * 0.9 + at.y * 0.6, bend = (sin(ctr.w * 1.1 + ph) + 0.4 * sin(ctr.w * 2.7 + at.x * 5.0)) * tint.w * 0.02 + tpl.z * 0.035 * at.w;
       float t = tpl.y; vec3 p = at.xyz; p.xy += vec2(rot.x, -rot.y) * (tpl.x * 0.016 * at.w + tpl.z * 0.03 * at.w + bend * t * t); p.z += t * 0.26 * at.w * (1.0 - 0.3 * abs(tpl.z));
@@ -2432,7 +2436,7 @@ const GL_SRC = {
       vc = fog(shade(col.rgb * mix(0.86, 1.14, t), vec3(0.0, 0.0, 1.0), at.xyz, 0.62 * ao, 0.52 * sun.z * sh), p, q.y / scr.w);
     }`, `in vec3 vc; out vec4 o; void main() { o = vec4(vc, 1.0); }`],
   // small flat things on the ground: fallen leaves (mode 0), mushroom and flower parts (mode 1)
-  sprite: [`layout(location=0) in vec2 tpl; layout(location=1) in vec4 at; layout(location=2) in vec4 sz; layout(location=3) in vec4 col; uniform float uUnit; ${GLSL_LIGHT} out vec3 vc;
+  sprite: [`layout(location=0) in vec2 tpl; layout(location=1) in vec4 at; layout(location=2) in vec4 sz; layout(location=3) in vec4 col; uniform float uUnit; ${GLSL_LIGHT_V} out vec3 vc;
     void main() {
       vec4 q = proj(at.xyz); vec2 o;
       if (at.w < 0.5) { float c = cos(sz.x), s = sin(sz.x); vec2 e = tpl * vec2(1.0, 0.36) * uUnit * sz.y; o = vec2(e.x * c - e.y * s, e.x * s + e.y * c); }
@@ -2536,7 +2540,7 @@ const GL_SRC = {
       vec3 c = mix(skyAt(vY - 0.04), vec3(1.0) * lit.x * tint.rgb, 0.32) + lamps(vW, vec3(0.0, 0.0, 1.0)) * 0.25; o = vec4(c * a, a);
     }`],
   // canvas drawings turned into triangles; each one dims a little when it stands in shade
-  ink: [`layout(location=0) in vec3 pos; layout(location=1) in vec4 col; layout(location=2) in vec4 anc; ${GLSL_LIGHT} out vec4 vc;
+  ink: [`layout(location=0) in vec3 pos; layout(location=1) in vec4 col; layout(location=2) in vec4 anc; ${GLSL_LIGHT_V} out vec4 vc;
     void main() { gl_Position = clip(pos.xy, pos.z); float s = 1.0; if (anc.w > 0.5) s = mix(1.0, mix(0.72, 1.0, shadowAt(anc.xyz, 0.002, 2.5)), sun.w); vc = vec4(col.rgb * s, col.a); }`,
   `in vec4 vc; out vec4 o; void main() { o = vc; }`],
   // light shafts: walk each line of sight through the shadow map, a quarter size, only at golden hour
@@ -2767,7 +2771,7 @@ const meshH = (x, y) => GRID(x, y)?.h ?? hf(x, y);
       if (!g.getProgramParameter(prog, g.LINK_STATUS)) throw new Error(name + ": " + (g.getShaderInfoLog(a) || g.getShaderInfoLog(b) || g.getProgramInfoLog(prog)));
       const u = {}; for (let k = 0, n = g.getProgramParameter(prog, g.ACTIVE_UNIFORMS); k < n; k++) { const nm = g.getActiveUniform(prog, k).name; const l = g.getUniformLocation(prog, nm); if (l) u[nm] = l; }
       const bi = g.getUniformBlockIndex(prog, "Frame"); if (bi !== g.INVALID_INDEX) g.uniformBlockBinding(prog, bi, 0);
-      g.useProgram(prog); for (const [nm, unit] of Object.entries({ uShadow: 0, uAO: 1, uGround: 2, uNoise: 3, uFlow: 4, uRefl: 5, uDepth: 6, uEmis: 7, uTex: 7, uTopH: 7 })) if (u[nm]) g.uniform1i(u[nm], unit);
+      g.useProgram(prog); for (const [nm, unit] of Object.entries({ uShadow: 0, uAO: 1, uGround: 2, uNoise: 3, uFlow: 4, uRefl: 5, uDepth: 6, uEmis: 7, uTex: 7, uTopH: 7, uShadowV: 8 })) if (u[nm]) g.uniform1i(u[nm], unit);
       GL.p[name] = { prog, u };
     }
   } catch (e) { console.warn("Koi Valley: WebGL off", e); return; }
@@ -2825,6 +2829,8 @@ function glInit() {
   // shadow map, height pictures, contact shading
   const sm = GL.smN = GL_PHONE() ? 1024 : 2048, D = [g.DEPTH_COMPONENT24, g.DEPTH_COMPONENT, g.UNSIGNED_INT];
   GL.shadow = glTex(0, sm, sm, ...D, null, { compare: true }); GL.shadowF = glTarget(null, GL.shadow);
+  // the same map as plain depth, for the shaders that compare by themselves
+  { const s = g.createSampler(); g.samplerParameteri(s, g.TEXTURE_MIN_FILTER, g.NEAREST); g.samplerParameteri(s, g.TEXTURE_MAG_FILTER, g.NEAREST); g.samplerParameteri(s, g.TEXTURE_COMPARE_MODE, g.NONE); g.bindSampler(8, s); g.activeTexture(g.TEXTURE8); g.bindTexture(g.TEXTURE_2D, GL.shadow); }
   GL.ground = glTex(2, MAP.n, MAP.n, ...D, null, { near: true }); GL.groundF = glTarget(null, GL.ground);
   GL.topH = glTex(7, MAP.n, MAP.n, ...D, null, { near: true }); GL.topF = glTarget(null, GL.topH);
   GL.ao = glTex(1, MAP.n, MAP.n, g.RGBA8, g.RGBA, U, null); GL.aoF = glTarget(GL.ao);
