@@ -2195,9 +2195,9 @@ const INK = (() => {
     if (g.r) { // soft round glow: rings of falling light
       const steps = 5, seg = clamp(Math.ceil(Math.sqrt(g.r1) * 3), 12, 40), c0 = parse(g.s[0][1]), c1 = parse(g.s[g.s.length - 1][1]);
       const col = q => { const e = (1 - q) * (1 - q); return pack([lerp(c1[0], c0[0], e), lerp(c1[1], c0[1], e), lerp(c1[2], c0[2], e), lerp(c1[3], c0[3], e)]); };
-      const cx = X(g.x, g.y), cy = Y(g.x, g.y), sc = Math.hypot(m[0], m[1]);
-      for (let r = 0; r < steps; r++) { const r0 = r / steps, r1 = (r + 1) / steps, A = col(r0), B = col(r1), R0 = r0 * g.r1 * sc, R1 = r1 * g.r1 * sc;
-        for (let q = 0; q < seg; q++) { const a = q / seg * 6.28319, b = (q + 1) / seg * 6.28319, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+      const cx = X(g.x, g.y), cy = Y(g.x, g.y);
+      for (let r = 0; r < steps; r++) { const r0 = r / steps, r1 = (r + 1) / steps, A = col(r0), B = col(r1), R0 = r0 * g.r1, R1 = r1 * g.r1;
+        for (let q = 0; q < seg; q++) { const a = q / seg * 6.28319, b = (q + 1) / seg * 6.28319, ca = m[0] * Math.cos(a) + m[2] * Math.sin(a), sa = m[1] * Math.cos(a) + m[3] * Math.sin(a), cb = m[0] * Math.cos(b) + m[2] * Math.sin(b), sb = m[1] * Math.cos(b) + m[3] * Math.sin(b);
           vert(cx + ca * R0, cy + sa * R0, A); vert(cx + ca * R1, cy + sa * R1, B); vert(cx + cb * R1, cy + sb * R1, B);
           if (r) { vert(cx + ca * R0, cy + sa * R0, A); vert(cx + cb * R1, cy + sb * R1, B); vert(cx + cb * R0, cy + sb * R0, A); } } }
       return;
@@ -3713,6 +3713,7 @@ function glRender(t) {
   if (SEASON === "spring" && S.light > 0.6) butterflies.forEach(drawButterfly);
   if (SEASON === "summer" && KITE && !isNight()) drawKite3(t);
   if (SEASON === "winter" && S.light > 0.55) for (const sk of SKATERS) drawSkater(sk, t);
+  if (SEASON === "summer" && S.light < 0.62) for (const l of LANTERNS) drawPondLantern(l, t);
   CAP = null;
   const cuts = glInk(t); ctx = pc; INKON = false; GL.dynN = D.n;
   g.bindBuffer(g.ARRAY_BUFFER, GL.dynB); g.bufferData(g.ARRAY_BUFFER, D.bytes(), g.STREAM_DRAW); g.bindBuffer(g.ARRAY_BUFFER, GL.inkB); g.bufferData(g.ARRAY_BUFFER, INK.data, g.STREAM_DRAW);
@@ -3776,7 +3777,7 @@ function glInk(t) {
   { const e = RIBBON[RIBBON.length - 1]; add(e.x, e.y, WATER_H, () => drawSplash(t), "up", 0.55); }
   if (SEASON === "spring") for (const pt of POND_PETALS) add(LAKE.cx, LAKE.cy, WATER_H, () => drawPondPetal(pt, t), "flat", 0.04);
   if (SEASON === "summer") {
-    if (S.light < 0.6) for (const l of LANTERNS) add(LAKE.cx, LAKE.cy, WATER_H, () => drawPondLantern(l, t), "flat", 0.3);
+    if (S.light < 0.62) for (const l of LANTERNS) add(LAKE.cx, LAKE.cy, WATER_H, () => drawLanternGlow(l, t), "flat", 0.05);
     if (KITE && !isNight()) add(KITE.x, KITE.y, KITE.h, () => drawKiteString(t));
   }
   if (winter) {
@@ -4330,14 +4331,42 @@ function drawDuck(d, t) {
   ctx.restore();
 }
 // summer: floating lanterns at night, someone fishing off the dock, a kite
-const LANTERNS = Array.from({ length: 9 }, () => ({ a: r2() * 6.28, r: 0.2 + r2() * 0.6, sp: 0.4 + r2() }));
+// summer nights: paper lanterns set adrift. They circle in two rings at an even spacing, so they never bump into each
+// other, and swing wide of the pier and the lily pads.
+const LANTERNS = Array.from({ length: 9 }, (_, k) => ({ k, a: r2() * 6.28, r: r2(), sp: r2() }));
+const lanternSize = () => smooth(0.62, 0.54, S.light); // they fade in as dusk falls
+function lanternAt(l, t) {
+  const outer = l.k < 6, a = (outer ? l.k / 6 : l.k / 3) * 6.2832 + t * (outer ? 0.00002 : -0.000026) + (l.r - 0.5) * 0.3, r = (outer ? 0.56 : 0.24) + 0.045 * Math.sin(t * 0.00013 + l.a);
+  let x = LAKE.cx + Math.cos(a) * r * LAKE.rx, y = LAKE.cy + Math.sin(a) * r * LAKE.ry;
+  const keep = (px, py, d) => { const ex = x - px, ey = y - py, q = Math.hypot(ex, ey) || 1; if (q < d) { const m = (d - q) * (d - q) / d + q; x = px + ex / q * Math.max(m, d * 0.8); y = py + ey / q * Math.max(m, d * 0.8); } };
+  keep(DOCK.x + DOCK.ax * 0.95, DOCK.y + DOCK.ay * 0.95, 0.62); for (const q of POND_EDGE.pads) keep(q.x, q.y, 0.52);
+  return [x, y, WATER_H + (0.012 + 0.008 * Math.sin(t * 0.0011 + l.a)) / ZU];
+}
+// a wooden float, a frame of thin sticks and paper walls, brightest low down where the candle stands
+function makePondLantern(S2, k) {
+  const n = k === 2 ? 6 : 4, rot = Math.PI / n, WOOD = [126, 82, 52], DARK = [84, 54, 38], hot = [[244, 194, 104], [240, 178, 116], [242, 204, 132]][k], cool = [[216, 122, 50], [208, 100, 64], [212, 144, 72]][k], H = k === 1 ? 0.2 : 0.17, z0 = 0.026, R = n === 4 ? 0.092 : 0.082, R1 = R * 1.1, at = u => lerp(R, R1, u), o = { flat: true, rot };
+  for (const s of [-1, 1]) { S2.box(-0.1, 0.1, s * 0.056 - 0.012, s * 0.056 + 0.012, -0.014, 0.008, shadeC(WOOD, 1.1), 0.003); S2.box(s * 0.056 - 0.011, s * 0.056 + 0.011, -0.096, 0.096, 0.007, 0.02, shadeC(WOOD, 1.25), 0.003); }
+  S2.lathe(0, 0, [[R + 0.018, 0.018], [R + 0.018, 0.03], [0, 0.03]], shadeC(WOOD, 1.12), n, o);
+  // paper: rows of light, the middle ones warmest
+  const N = 7; for (let q = 0; q < N; q++) { const u = q / N, v = (q + 1) / N, m = (u + v) / 2, f = smooth(0.1, 1, Math.abs(m - 0.24) * 1.3), c = mixC(hot, cool, f), prof = [[at(u), z0 + u * H], [at(v), z0 + v * H]]; S2.lit(() => { S2.lathe(0, 0, prof, c, n, o); for (let j = 0; j < n; j++) { const e = (g, i) => { const a = rot + g / n * 6.283185, r = prof[i][0] - 0.004; return [Math.cos(a) * r, Math.sin(a) * r, prof[i][1]]; }; S2.poly([e(j + 1, 0), e(j, 0), e(j, 1), e(j + 1, 1)], mixC(c, hot, 0.4)); } }, 0.9 - 0.25 * f); }
+  for (let q = 0; q < n; q++) {
+    const c = Math.cos(rot + q / n * 6.283185), d = Math.sin(rot + q / n * 6.283185), c2 = Math.cos(rot + (q + 1) / n * 6.283185), d2 = Math.sin(rot + (q + 1) / n * 6.283185), P3 = (e, f, u, out = 0.002) => [lerp(c, c2, f) * (at(u) + out) , lerp(d, d2, f) * (at(u) + out), z0 + u * H];
+    S2.bar([c * (R + 0.002), d * (R + 0.002), 0.024], [c * (R1 + 0.003), d * (R1 + 0.003), z0 + H + 0.008], 0.0095, DARK, 0.008);
+    for (const [u, w] of [[0.01, 0.009], [1, 0.0095]]) S2.bar(P3(0, 0, u), P3(0, 1, u), w, DARK); S2.lit(() => S2.bar(P3(0, 0, 0.62), P3(0, 1, 0.62), 0.0032, [190, 112, 58]), 0.55);
+    // a red maple leaf brushed on every other wall
+    if (n === 4 && q % 2 === k % 2) { const cx = (c + c2) / 2, cy = (d + d2) / 2, l = Math.hypot(c2 - c, d2 - d), sx = (c2 - c) / l, sy = (d2 - d) / l, half = LEAF_CUT.maple, pts = [...half, ...half.slice(1).reverse().map(([a, r]) => [-a, r])].map(([a, r]) => { const h = Math.sin(a) * r * 0.034, v = 0.4 * H + Math.cos(a) * r * 0.034, m = at(v / H) + 0.0035; return [cx * m + sx * h, cy * m + sy * h, z0 + v]; }), mid = [cx * (at(0.4) + 0.0035), cy * (at(0.4) + 0.0035), z0 + 0.4 * H]; S2.lit(() => pts.forEach((p, e) => S2.poly2([mid, p, pts[(e + 1) % pts.length]], [190, 48, 30])), 0.8); }
+  }
+  S2.lathe(0, 0, [[0.02, 0.028], [0.018, 0.075], [0, 0.076]], [250, 240, 220], 8); S2.lit(() => S2.ball(0, 0, 0.1, 0.011, 0.011, 0.024, [255, 236, 150], 8, 6));
+}
 function drawPondLantern(l, t) {
-  const a = l.a + t * 0.00003 * l.sp, x = LAKE.cx + Math.cos(a) * l.r * LAKE.rx * 0.8, y = LAKE.cy + Math.sin(a) * l.r * LAKE.ry * 0.8;
-  if (lakeD(x, y) > 0.7) return;
-  const [sx, sy] = P(x, y, WATER_H), u = TW * cam.zoom * 0.07;
-  ctx.fillStyle = rgb(lit([110, 70, 50])); ctx.fillRect(sx - u * 0.6, sy - u * 0.25, u * 1.2, u * 0.3);
-  ctx.fillStyle = "rgba(255,196,110,0.95)"; ctx.fillRect(sx - u * 0.45, sy - u * 1.15, u * 0.9, u * 0.95);
-  ctx.save(); ctx.globalCompositeOperation = "lighter"; glow(sx, sy - u * 0.6, u * 4, [255, 170, 80], 0.35); glow(sx, sy + u * 0.6, u * 3, [255, 170, 80], 0.15); ctx.restore();
+  const s = lanternSize(); if (s < 0.02) return; const [x, y, h] = lanternAt(l, t), k = l.k % 3;
+  place3(model("pondlantern" + k, S2 => makePondLantern(S2, k)), x, y, h, l.a + t * 0.00004 * (l.k % 2 ? 1 : -1), s * (0.8 + 0.18 * l.sp), 0.035 * Math.sin(t * 0.0009 + l.a * 2), 0.035 * Math.cos(t * 0.0007 + l.a));
+}
+// its light on the water: a small warm pool, and the lantern's own image stretched below it
+function drawLanternGlow(l, t) {
+  const s = lanternSize(); if (s < 0.02) return; const [x, y] = lanternAt(l, t), [sx, sy, f] = P(x, y, WATER_H), u = SC * f * s, a = 0.93 + 0.07 * Math.sin(t * 0.0021 + l.a * 5);
+  ctx.save(); ctx.globalCompositeOperation = "lighter"; glow(sx, sy, u * 0.32, [255, 160, 76], 0.24 * a);
+  ctx.translate(sx + Math.sin(t * 0.0008 + l.a) * u * 0.008, sy + u * 0.13 * cosP); ctx.scale(0.4, 0.35 + 0.95 * cosP); glow(0, 0, u * 0.2, [255, 178, 92], 0.6 * a); ctx.restore();
 }
 const KITE = SNOWMAN ? { ...SNOWMAN } : null; // summer: the same open patch, so nothing hides the child
 // autumn: a scarecrow and mushrooms
@@ -4359,7 +4388,7 @@ function moreSeasonalItems(items, t, bias) {
     for (const pt of POND_PETALS) items.push([depthKey(LAKE.cx, LAKE.cy, WATER_H) + 0.02, () => drawPondPetal(pt, t)]);
   }
   if (SEASON === "summer") {
-    if (S.light < 0.6) for (const l of LANTERNS) items.push([depthKey(LAKE.cx, LAKE.cy, WATER_H) + 0.06, () => drawPondLantern(l, t)]);
+    if (S.light < 0.62) for (const l of LANTERNS) { const [x, y] = lanternAt(l, t); items.push([depthKey(x, y, WATER_H) + 0.4, () => { drawLanternGlow(l, t); drawPondLantern(l, t); }]); }
     if (S.light > 0.55 && KITE) items.push([depthKey(KITE.x, KITE.y, KITE.h) + bias, () => { drawKiteKid(); drawKite3(t); drawKiteString(t); }]);
   }
   if (SEASON === "autumn") {
