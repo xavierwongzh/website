@@ -1348,6 +1348,9 @@ const stars = Array.from({ length: 170 }, () => [Math.random(), Math.random() * 
 const clouds = Array.from({ length: 5 }, () => ({ x: Math.random(), y: 0.08 + Math.random() * 0.25, s: 0.6 + Math.random() * 0.8, v: 0.004 + Math.random() * 0.006 }));
 // the northern lights wait for a properly dark sky: over a blue dawn or a violet dusk they would only look like haze
 const auroraAmt = () => { if (SEASON !== "winter") return 0; const c = S.stops[1], q = clamp((0.2 - (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) / 255) / 0.09, 0, 1); return q * q * (3 - 2 * q); };
+// They cycle slowly between green (0) and pink (1), about a minute there and back. ?aurora=pink or ?aurora=green keeps one.
+const AURORA = { every: 64, turn: 13, keep: (() => { try { return { pink: 1, green: 0 }[new URLSearchParams(location.search).get("aurora")]; } catch (_) {} })() };
+const auroraPink = t => { if (AURORA.keep !== undefined) return AURORA.keep; const c = t / 1000 % AURORA.every, q = clamp(Math.min(c - AURORA.every / 2 + AURORA.turn, AURORA.every - c) / AURORA.turn, 0, 1); return q * q * (3 - 2 * q); };
 const nightAmt = () => clamp((0.72 - S.light) / 0.36, 0, 1);
 function drawStars(t, night) {
   if (night > 0) for (const [sx, sy, sr, ph] of stars) {
@@ -2069,8 +2072,9 @@ const GL_SRC = {
   // The curtains hang from two winding lines on a sheet high overhead. For each spot we climb down the light above it
   // and ask at every step whether a curtain's foot is there, so folds pass in front of each other and rays stand upright.
   aurora: [`layout(location=0) in vec2 pos; out vec2 uv; void main() { uv = vec2(pos.x * 0.5 + 0.5, 0.25 - pos.y * 0.25); gl_Position = vec4(pos, 0.0, 1.0); }`,
-  `in vec2 uv; out vec4 o; uniform sampler2D uNoise;
+  `in vec2 uv; out vec4 o; uniform sampler2D uNoise; uniform float uPink;
     void main() {
+      float pink = smoothstep(0.0, 1.0, uPink * 1.9 - uv.x * 0.9); // the colour turns from one side of the sky to the other
       vec2 p = vec2((uv.x - 0.5) * scr.z / scr.w, uv.y); const int N = 26; float t = ctr.w, j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); vec3 sum = vec3(0.0);
       for (int k = 0; k < N; k++) {
         float h = (float(k) + j) / float(N), y = p.y + h * h * 0.3; if (y > 0.46) break;
@@ -2082,6 +2086,9 @@ const GL_SRC = {
           float a = line * smoothstep(0.46, 0.34, y) * smoothstep(0.0, 0.05, h) * exp(-h * (5.2 - 3.4 * ray)) * (0.2 + 1.7 * ray * ray) * (0.22 + smoothstep(0.32, 0.6, big)) * (1.0 - 0.35 * fi);
           // a trace of rose at the foot, green, then teal, then violet where it thins out
           vec3 c = mix(vec3(0.2, 0.98, 0.56), vec3(0.14, 0.72, 0.78), smoothstep(0.12, 0.45, h)); c = mix(c, vec3(0.56, 0.32, 0.92), smoothstep(0.34, 0.8, h)); c = mix(vec3(0.85, 0.45, 0.6), c, smoothstep(0.02, 0.12, h));
+          // the pink kind: a little gold at the foot, rose, magenta, then deep violet
+          vec3 r = mix(vec3(1.0, 0.36, 0.6), vec3(0.94, 0.32, 0.74), smoothstep(0.12, 0.45, h)); r = mix(r, vec3(0.6, 0.32, 0.94), smoothstep(0.38, 0.85, h)); r = mix(vec3(1.0, 0.66, 0.52), r, smoothstep(0.02, 0.14, h));
+          vec3 v = vec3(0.36, 0.5, 1.0); c = pink < 0.5 ? mix(c, v, pink * 2.0) : mix(v, r, pink * 2.0 - 1.0); // by way of blue, as green and pink mixed would be grey
           sum += c * a * (0.4 + h);
         }
       }
@@ -3869,7 +3876,7 @@ function glRender(t) {
     g.useProgram(p.blur.prog); for (const [f, tx, x, y] of [[GL.bF, GL.a, 1, 0], [GL.aF, GL.b, 0, 1], [GL.bF, GL.a, 2.2, 0], [GL.aF, GL.b, 0, 2.2]]) { g.bindTexture(g.TEXTURE_2D, null); g.bindFramebuffer(g.FRAMEBUFFER, f); g.bindTexture(g.TEXTURE_2D, tx); g.uniform2f(p.blur.u.uStep, x / GL.lw, y / GL.lh); glFull(); }
   }
   const aurora = auroraAmt();
-  if (aurora > 0.01) { g.disable(g.DEPTH_TEST); g.activeTexture(g.TEXTURE7); g.bindTexture(g.TEXTURE_2D, null); g.bindFramebuffer(g.FRAMEBUFFER, GL.auF); g.viewport(0, 0, GL.lw, GL.lh >> 1); g.useProgram(p.aurora.prog); glFull(); g.bindTexture(g.TEXTURE_2D, GL.au); }
+  if (aurora > 0.01) { g.disable(g.DEPTH_TEST); g.activeTexture(g.TEXTURE7); g.bindTexture(g.TEXTURE_2D, null); g.bindFramebuffer(g.FRAMEBUFFER, GL.auF); g.viewport(0, 0, GL.lw, GL.lh >> 1); g.useProgram(p.aurora.prog); g.uniform1f(p.aurora.u.uPink, auroraPink(t)); glFull(); g.bindTexture(g.TEXTURE_2D, GL.au); }
   // the picture itself: solids front, then sky where nothing covers it, then everything see-through
   g.bindFramebuffer(g.FRAMEBUFFER, null); g.viewport(0, 0, GL.cv.width, GL.cv.height); g.enable(g.DEPTH_TEST); g.depthMask(true); g.clear(g.DEPTH_BUFFER_BIT);
   glSolids(0, false);
@@ -4338,7 +4345,8 @@ function drawSkyExtras(t, night) {
   const au = GL.on ? 0 : auroraAmt(); // (the WebGL sky draws its own)
   if (au > 0.02) {
     ctx.save(); ctx.globalCompositeOperation = "lighter"; const n = Math.ceil(W / 6), w = 6;
-    const g = ctx.createLinearGradient(0, 0, 0, -1); for (const [q, c, a] of [[0, [220, 110, 160], 0], [0.05, [120, 230, 150], 0.3], [0.13, [60, 250, 150], 0.5], [0.4, [50, 180, 190], 0.2], [0.7, [140, 90, 230], 0.09], [1, [140, 90, 230], 0]]) g.addColorStop(q, rgba(c, a));
+    const g = ctx.createLinearGradient(0, 0, 0, -1); const pink = auroraPink(t);
+    for (const [q, c, r, a] of [[0, [220, 110, 160], [255, 170, 130], 0], [0.05, [120, 230, 150], [255, 150, 140], 0.3], [0.13, [60, 250, 150], [255, 90, 150], 0.5], [0.4, [50, 180, 190], [215, 75, 210], 0.2], [0.7, [140, 90, 230], [120, 80, 240], 0.09], [1, [140, 90, 230], [120, 80, 240], 0]]) g.addColorStop(q, rgba(lerp3(c, r, pink), a));
     ctx.fillStyle = g;
     for (let b = 0; b < 3; b++) for (let k = 0; k <= n; k++) {
       const x = k * w / H, q = x * 2.1 + b * 2.4 + t * 0.00003, bend = Math.sin(q) + 0.5 * Math.sin(q * 2.3 + 1 + t * 0.00005), base = H * (0.2 + 0.07 * b + 0.045 * bend);
