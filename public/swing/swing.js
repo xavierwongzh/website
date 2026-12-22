@@ -741,7 +741,8 @@
     g.lineCap = g.lineJoin = "round";
     const line = (path, w0, k) => {
       if (bark) { g.strokeStyle = rgba([40, 28, 22], 0.6); g.lineWidth = w0; g.beginPath(); path.forEach((p, q) => (q ? g.lineTo(p[0] + w0 * 0.8, p[1]) : g.moveTo(p[0] + w0 * 0.8, p[1]))); g.stroke(); k *= 1.3; }
-      for (let q = 1; q < path.length; q++) { g.strokeStyle = rgba([c[0] * k, c[1] * k, c[2] * k]); g.lineWidth = Math.max(cw * 0.85, w0 * (1 - 0.6 * q / path.length)); g.beginPath(); g.moveTo(...path[q - 1]); g.lineTo(...path[q]); g.stroke(); } };
+      for (let q = 1; q < path.length; q++) { g.strokeStyle = rgba([c[0] * k, c[1] * k, c[2] * k]); g.lineWidth = Math.max(cw * 0.85, w0 * (1 - 0.6 * q / path.length)); g.beginPath(); g.moveTo(...path[q - 1]); g.lineTo(...path[q]); g.stroke(); }
+    };
     const forks = [];
     for (let q = 1 + (R() * 2 | 0); q < n - 1; q += 2 + (R() * 3 | 0)) {
       const s = R() < 0.5 ? 1 : -1, [x, y] = pts[q], l = r * (1.6 + R() * 2.2) * (1 - 0.5 * q / n), path = [[x, y]], w0 = R() * 9;
