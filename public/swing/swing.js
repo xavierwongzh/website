@@ -49,9 +49,9 @@
   let tileImg = null;
   // Per-cell overrides drawn on top of the painted scene: ropes, the seat, sparkles, snow, leaves.
   let stC = [], stA = null;
-  // stO marks the stamps that cast a shadow (fronds, ropes); bgD is the sky and hills on their own,
+  // stO marks the stamps that cast a shadow (fronds, ropes), stG the glints that lie on the water; bgD is the sky and hills on their own,
   // before the tree is painted, so a cell that differs from it is part of the tree
-  let stO = null, stOcc = 0, bgD = null, shCol = [0, 0, 0], shA = 0;
+  let stO = null, stOcc = 0, stG = null, glint = 0, bgD = null, shCol = [0, 0, 0], shA = 0;
 
   /* ── light through the day ────────────────────────────────────────── */
 
@@ -342,144 +342,13 @@
   function splash(x, y, n, sp, up) {
     for (let k = 0; k < n; k++) {
       const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.9;
-      drops.push({ x: x + (Math.random() - 0.5) * sp * 0.6, y, vx: Math.cos(a) * sp * (0.6 + Math.random()), vy: Math.sin(a) * up * (0.6 + Math.random() * 0.8), age: 0, life: 0.8 + Math.random() * 0.6 });
+      drops.push({ x: x + (Math.random() - 0.5) * sp * 0.8, y: y + Math.random() * sp * 0.04, vx: Math.cos(a) * sp * (0.6 + Math.random()), vy: Math.sin(a) * up * (0.25 + Math.random() ** 1.5 * 1.1), age: -Math.random() * 0.2, life: 0.8 + Math.random() * 0.6, s: 0.3 + Math.random() ** 2 * 0.9, far: Math.random() < 0.5 });
     }
     ripples.push({ x, y, r0: sp * 0.3, age: 0 });
+    for (let k = 0; k < n * 0.36; k++) { const u = (Math.random() - 0.5) * 2; drops.push({ x: x + u * sp * 0.42, y, vx: u * sp * 0.5, vy: -up * (0.12 + Math.random() * 0.34) * (1 - u * u * 0.5), age: -Math.random() * 0.12, life: 0.45 + Math.random() * 0.4, far: Math.random() < 0.6, m: sp * (0.035 + Math.random() * 0.06) }); }
+    foams.push({ x, y, r: sp * 0.55, age: 0, life: 1.6 + n * 0.006, seed: (Math.random() * 1e6) | 0 });
   }
-  // A humpback drawn side on, in its own frame: x runs from the tail (-0.5) to the snout (+0.5),
-  // y runs down toward the belly, both in body lengths. Dark back lit along the top, a pale grooved
-  // throat, a knobbly head, an eye, a small fin on the hump and the long white flippers humpbacks have.
-  const BACK = [[0.5, 0.02], [0.47, -0.035], [0.4, -0.075], [0.3, -0.11], [0.18, -0.135], [0.06, -0.15], [-0.04, -0.15], [-0.07, -0.175], [-0.1, -0.185], [-0.12, -0.15], [-0.2, -0.12], [-0.3, -0.085], [-0.4, -0.05], [-0.47, -0.025], [-0.5, -0.012]];
-  const BELLY = [[-0.5, 0.012], [-0.46, 0.03], [-0.36, 0.065], [-0.22, 0.11], [-0.06, 0.145], [0.1, 0.155], [0.26, 0.14], [0.38, 0.11], [0.46, 0.07], [0.5, 0.02]];
-  function humpback(g, L, fin, a, tint) {
-    const col = (c) => rgba(tint ? mixc(shade(c), tint, 0.65) : shade(c), a);
-    g.beginPath(); BACK.forEach(([x, y], i) => (i ? g.lineTo(x * L, y * L) : g.moveTo(x * L, y * L))); BELLY.forEach(([x, y]) => g.lineTo(x * L, y * L)); g.closePath();
-    const gb = g.createLinearGradient(0, -0.16 * L, 0, 0.16 * L);
-    gb.addColorStop(0, col([70, 88, 112])); gb.addColorStop(0.3, col([44, 56, 76])); gb.addColorStop(0.75, col([34, 44, 60])); gb.addColorStop(1, col([60, 72, 90]));
-    g.fillStyle = gb; g.fill();
-    if (tint) return;
-    g.save(); g.clip();
-    // pale throat and belly, with long grooves running back from the jaw
-    g.fillStyle = col([206, 214, 220]);
-    g.beginPath(); g.moveTo(0.49 * L, 0.035 * L);
-    for (const [x, y] of [[0.4, 0.06], [0.26, 0.085], [0.1, 0.1], [-0.08, 0.11], [-0.2, 0.1]]) g.lineTo(x * L, y * L);
-    for (const [x, y] of [[-0.22, 0.13], [-0.06, 0.16], [0.1, 0.17], [0.26, 0.15], [0.38, 0.12], [0.46, 0.08]]) g.lineTo(x * L, y * L);
-    g.closePath(); g.fill();
-    g.strokeStyle = col([120, 132, 146]); g.lineWidth = Math.max(cw * 0.8, L * 0.006);
-    for (let k = 0; k < 4; k++) {
-      const o = 0.095 + k * 0.016;
-      g.beginPath(); g.moveTo(0.44 * L, (0.06 + k * 0.012) * L); g.quadraticCurveTo(0.2 * L, (o + 0.03) * L, -0.08 * L, (o + 0.02) * L); g.stroke();
-    }
-    // a lit line along the back
-    g.strokeStyle = col([150, 170, 196]); g.globalAlpha = 0.5; g.lineWidth = L * 0.018;
-    g.beginPath(); BACK.slice(1, 12).forEach(([x, y], i) => (i ? g.lineTo(x * L, (y + 0.012) * L) : g.moveTo(x * L, (y + 0.012) * L))); g.stroke();
-    g.globalAlpha = 1; g.restore();
-    // knobs on the head and the eye above the corner of the mouth
-    g.fillStyle = col([120, 136, 158]);
-    for (const [x, y] of [[0.44, -0.03], [0.4, -0.052], [0.36, -0.07], [0.42, 0.0], [0.33, -0.045]]) g.fillRect(x * L - L * 0.008, y * L - L * 0.008, L * 0.016, L * 0.016);
-    g.fillStyle = col([96, 110, 128]); g.beginPath(); g.arc(0.3 * L, 0.035 * L, L * 0.013, 0, TAU); g.fill();
-    g.fillStyle = col([14, 18, 26]); g.beginPath(); g.arc(0.3 * L, 0.035 * L, L * 0.008, 0, TAU); g.fill();
-    // the long flipper, white with a scalloped front edge, swinging a little
-    g.save(); g.translate(0.2 * L, 0.1 * L); g.rotate(0.55 + fin);
-    g.fillStyle = col([232, 236, 240]);
-    g.beginPath(); g.moveTo(0, -0.02 * L);
-    for (let k = 0; k <= 6; k++) g.lineTo(-k * 0.055 * L, (-0.02 - 0.012 * Math.sin(k * 1.6) + k * 0.004) * L);
-    g.quadraticCurveTo(-0.36 * L, 0.02 * L, -0.33 * L, 0.03 * L);
-    g.quadraticCurveTo(-0.15 * L, 0.035 * L, 0, 0.03 * L); g.closePath(); g.fill();
-    g.strokeStyle = col([150, 160, 172]); g.lineWidth = Math.max(cw * 0.8, L * 0.006);
-    g.beginPath(); g.moveTo(-0.02 * L, 0.028 * L); g.quadraticCurveTo(-0.17 * L, 0.03 * L, -0.32 * L, 0.025 * L); g.stroke();
-    g.restore();
-    // the flukes: seen a little from above, dark on top with a pale underside and a ragged trailing edge
-    flukeSide(g, -0.5 * L, 0, L, col);
-  }
-  function flukeSide(g, x0, y0, L, col) {
-    g.fillStyle = col([40, 50, 68]);
-    g.beginPath(); g.moveTo(x0 + 0.03 * L, y0 - 0.012 * L);
-    g.quadraticCurveTo(x0 - 0.04 * L, y0 - 0.05 * L, x0 - 0.13 * L, y0 - 0.1 * L);
-    for (let k = 0; k <= 4; k++) g.lineTo(x0 - (0.13 - k * 0.025) * L + (k % 2) * 0.006 * L, y0 - (0.1 - k * 0.022) * L);
-    g.lineTo(x0 - 0.02 * L, y0);
-    for (let k = 0; k <= 4; k++) g.lineTo(x0 - (0.03 + k * 0.025) * L + (k % 2) * 0.006 * L, y0 + (0.012 + k * 0.022) * L);
-    g.quadraticCurveTo(x0 - 0.04 * L, y0 + 0.05 * L, x0 + 0.03 * L, y0 + 0.012 * L);
-    g.closePath(); g.fill();
-    g.fillStyle = col([200, 208, 216]);
-    g.beginPath(); g.moveTo(x0 - 0.03 * L, y0 + 0.02 * L); g.lineTo(x0 - 0.1 * L, y0 + 0.09 * L); g.lineTo(x0 - 0.05 * L, y0 + 0.03 * L); g.closePath(); g.fill();
-  }
-  // The tail seen from behind as it lifts: wide swept lobes, dark above, a white pattern
-  // underneath like a humpback's, a notch in the middle and a ragged trailing edge.
-  function flukeBack(g, span, tilt, col) {
-    g.save(); g.rotate(tilt);
-    const lobe = (sx) => {
-      g.beginPath(); g.moveTo(0, 0);
-      g.bezierCurveTo(sx * span * 0.15, -span * 0.02, sx * span * 0.4, -span * 0.12, sx * span * 0.55, -span * 0.3);
-      for (let k = 1; k <= 7; k++) g.lineTo(sx * span * (0.55 - k * 0.075), -span * (0.3 - k * 0.025) + (k % 2) * span * 0.018);
-      g.lineTo(0, -span * 0.1); g.closePath();
-    };
-    for (const sx of [-1, 1]) {
-      lobe(sx); g.fillStyle = col([42, 52, 70]); g.fill();
-      g.save(); lobe(sx); g.clip();
-      g.fillStyle = col([214, 220, 226]);
-      g.beginPath(); g.ellipse(sx * span * 0.26, -span * 0.16, span * 0.16, span * 0.06, sx * -0.35, 0, TAU); g.fill();
-      g.fillStyle = col([42, 52, 70]);
-      g.beginPath(); g.ellipse(sx * span * 0.3, -span * 0.17, span * 0.05, span * 0.025, 0, 0, TAU); g.fill();
-      g.restore();
-    }
-    g.restore();
-  }
-  function drawWhale(g, t) {
-    const w = whale, p = (t - w.t0) / w.dur, sz = w.sz;
-    if (p >= 1) { whale = null; return; }
-    const wl = w.y, waterTint = mixc(shade(PAL[season].water), L.hor, 0.2);
-    const colF = (a) => (c) => rgba(shade(c), a);
-    if (w.kind === "tail") {
-      // the tail rises on its stalk, sways once or twice, then slaps down
-      const up = smooth(0, 0.28, p) * (1 - smooth(0.72, 0.84, p)), hT = sz * 0.5 * up;
-      const tilt = Math.sin(p * Math.PI * 4) * 0.1 * up + (p > 0.72 ? (p - 0.72) * 2.5 * w.dir : 0);
-      const topX = w.x + Math.sin(tilt) * hT * 0.4;
-      g.save(); g.beginPath(); g.rect(0, -H, W, wl + H); g.clip();
-      // the tail stock, thick at the water and narrowing, shaded across
-      const gs = g.createLinearGradient(w.x - sz * 0.06, 0, w.x + sz * 0.06, 0);
-      gs.addColorStop(0, rgba(shade([70, 86, 110]))); gs.addColorStop(0.6, rgba(shade([40, 50, 68]))); gs.addColorStop(1, rgba(shade([30, 38, 52])));
-      g.fillStyle = gs;
-      g.beginPath(); g.moveTo(w.x - sz * 0.075, wl + 2); g.quadraticCurveTo(w.x - sz * 0.03, wl - hT * 0.55, topX - sz * 0.022, wl - hT);
-      g.lineTo(topX + sz * 0.022, wl - hT); g.quadraticCurveTo(w.x + sz * 0.035, wl - hT * 0.55, w.x + sz * 0.08, wl + 2); g.fill();
-      if (up > 0.05) { g.save(); g.translate(topX, wl - hT + sz * 0.02); flukeBack(g, sz * 0.62 * (0.6 + 0.4 * up), tilt, colF(1)); g.restore(); }
-      g.restore();
-      // water streaming off the trailing edge while it is up
-      if (up > 0.5) for (let k = 0; k < 2; k++) drops.push({ x: topX + (Math.random() - 0.5) * sz * 0.55, y: wl - hT - sz * 0.08, vx: 0, vy: 0, age: 0, life: 0.5 + Math.random() * 0.3 });
-      if (p > 0.82 && !w.splashed) { w.splashed = 1; splash(w.x + w.dir * sz * 0.1, wl, 60, sz * 1.1, sz * 3.4); }
-    } else {
-      // a breach: up out of the water in an arc, levelling out to land flat on its belly
-      const D = sz * 0.9, cx = w.x + w.dir * D * p, hgt = sz * 0.75 * Math.sin(Math.PI * p), cy = wl - hgt + sz * 0.1;
-      const vy = -sz * 0.75 * Math.PI * Math.cos(Math.PI * p);
-      let phi = Math.atan2(vy, w.dir * D);
-      const flat = w.dir > 0 ? 0 : Math.PI;
-      let dphi = flat - phi; if (dphi > Math.PI) dphi -= TAU; else if (dphi < -Math.PI) dphi += TAU;
-      phi += dphi * smooth(0.5, 0.82, p);
-      const fin = Math.sin(p * 7) * 0.25;
-      const place = () => { g.translate(cx, cy); g.rotate(phi); if (w.dir < 0) g.scale(1, -1); };
-      // the part still under water shows faintly through it
-      g.save(); g.beginPath(); g.rect(0, wl, W, H); g.clip(); place(); humpback(g, sz, fin, 0.35, waterTint); g.restore();
-      g.save(); g.beginPath(); g.rect(0, -H, W, wl + H); g.clip(); place(); humpback(g, sz, fin, 1, null); g.restore();
-      // water pouring off the body as it rises
-      if (p > 0.12 && p < 0.55 && Math.random() < 0.6) {
-        // from the tail end, streaming down behind it
-        const c = Math.cos(phi), s2 = Math.sin(phi), u = -0.5 + Math.random() * 0.25;
-        drops.push({ x: cx + c * u * sz, y: cy + s2 * u * sz, vx: (Math.random() - 0.5) * sz * 0.2, vy: 0, age: 0, life: 0.4 + Math.random() * 0.3 });
-      }
-      if (p > 0.04 && w.splashed === 0) { w.splashed = 1; splash(w.x + w.dir * sz * 0.15, wl, 30, sz * 0.6, sz * 2.0); }
-      if (p > 0.86 && w.splashed === 1) { w.splashed = 2; splash(cx, wl, 80, sz * 1.4, sz * 3.6); }
-    }
-  }
-  function stepDrops(g, dt) {
-    g.fillStyle = rgba(L.night ? [200, 214, 236] : [246, 250, 255], 0.95);
-    for (let k = drops.length - 1; k >= 0; k--) {
-      const d = drops[k];
-      d.age += dt; d.vy += H * 0.9 * dt; d.x += d.vx * dt; d.y += d.vy * dt;
-      if (d.age > d.life) { drops.splice(k, 1); continue; }
-      const z = Math.max(cw, LU * 0.55);
-      g.fillRect(d.x - z / 2, d.y - z / 2, z, z);
-    }
-  }
+
   /* ── visitors: lanterns at night, a bird, ducks, and gusts of wind ──── */
 
   // Gusts: every so often the wind picks up for a few seconds, from one side.
@@ -563,14 +432,12 @@
     bird = { st: "in", t0: t, sx: side < 0 ? -W * 0.05 : W * 1.05, sy: -H * 0.05 + Math.random() * H * 0.2, u: 0.2 + Math.random() * 0.6, x: 0, y: 0, face: side < 0 ? 1 : -1, stay: 8000 + Math.random() * 9000, hop: 0 };
   }
   window.__bird = () => spawnBird(performance.now());
-  let birdBox = null;
   function stepBird(t) {
-    birdBox = null;
     if (!bird) {
       if (!L.night && !reduced.matches && t > nextBird) spawnBird(t);
       return;
     }
-    const b = bird, size = Math.max(LU * 2, W * 0.024);
+    const b = bird, size = birdU();
     const [e1, e2] = seatEnds(); b.px = mix(e1[0], e2[0], b.u); b.py = e1[1] - LU * 0.55;
     if (b.st === "in") {
       const p = clamp((t - b.t0) / 2600, 0, 1), e = 1 - (1 - p) * (1 - p);
@@ -581,36 +448,14 @@
       if (Math.random() < 0.006) { b.hop = t; b.u = clamp(b.u + (Math.random() - 0.5) * 0.3, 0.12, 0.88); }
       if (Math.random() < 0.004) b.face *= -1;
       const hp = clamp((t - b.hop) / 300, 0, 1);
-      b.x = mix(b.x, b.px, 0.25); b.y = b.py - Math.sin(hp * Math.PI) * size * 0.5;
+      b.x = mix(b.x, b.px, 0.25); b.y = b.py - Math.sin(hp * Math.PI) * size * 0.4;
       if (t - b.t0 > b.stay || Math.abs(swing.w) > 1.6 || gust.v > 0.6) { b.st = "out"; b.t0 = t; b.ox = b.x; b.oy = b.y; b.face = gust.v > 0.6 ? gust.dir : (Math.random() < 0.5 ? -1 : 1); }
     } else {
       const p = (t - b.t0) / 2200;
       b.x = b.ox + b.face * p * W * 0.6; b.y = b.oy - p * p * H * 0.5 - Math.sin(p * Math.PI) * H * 0.03;
       if (p >= 1) { bird = null; nextBird = t + 25000 + Math.random() * 30000; return; }
     }
-    birdBox = [b.x - size * 1.6, b.y - size * 1.4, b.x + size * 1.6, b.y + size * 0.8];
   }
-  function drawBird(g, t) {
-    const b = bird, z = Math.max(LU * 2, W * 0.024), f = b.face, fly = b.st !== "sit";
-    const back = shade([112, 82, 58]), breast = shade(season === "winter" ? [214, 92, 52] : [200, 160, 110]), dark = shade([46, 34, 28]);
-    g.save(); g.translate(b.x, b.y); g.scale(f, 1);
-    // tail, body, breast, head, beak, eye
-    g.fillStyle = rgba(dark); g.beginPath(); g.moveTo(-z * 0.35, -z * 0.35); g.lineTo(-z * 0.95, -z * (fly ? 0.4 : 0.15)); g.lineTo(-z * 0.85, -z * (fly ? 0.25 : 0.0)); g.closePath(); g.fill();
-    g.fillStyle = rgba(back); g.beginPath(); g.ellipse(0, -z * 0.38, z * 0.5, z * 0.32, fly ? 0 : -0.15, 0, TAU); g.fill();
-    g.fillStyle = rgba(breast); g.beginPath(); g.ellipse(z * 0.16, -z * 0.28, z * 0.3, z * 0.22, 0, 0, TAU); g.fill();
-    g.fillStyle = rgba(back); g.beginPath(); g.arc(z * 0.38, -z * 0.66, z * 0.22, 0, TAU); g.fill();
-    g.fillStyle = rgba(shade([230, 170, 60])); g.beginPath(); g.moveTo(z * 0.56, -z * 0.7); g.lineTo(z * 0.76, -z * 0.64); g.lineTo(z * 0.56, -z * 0.6); g.closePath(); g.fill();
-    g.fillStyle = rgba([10, 10, 12]); g.fillRect(z * 0.42, -z * 0.74, z * 0.08, z * 0.08);
-    if (fly) {
-      // wings beating
-      const up = Math.sin(t * 0.03) > 0;
-      g.fillStyle = rgba(dark); g.beginPath(); g.moveTo(-z * 0.15, -z * 0.45); g.lineTo(z * 0.2, -z * 0.45); g.lineTo(-z * 0.25, up ? -z * 1.25 : z * 0.25); g.closePath(); g.fill();
-    } else {
-      g.fillStyle = rgba(dark); g.beginPath(); g.ellipse(-z * 0.08, -z * 0.42, z * 0.32, z * 0.15, -0.2, 0, TAU); g.fill();
-    }
-    g.restore();
-  }
-
   // Ducks: in spring and summer days a mother duck and her ducklings paddle across now and then.
   let ducks = null, nextDucks = performance.now() + 20000 + Math.random() * 20000;
   function spawnDucks(t) {
@@ -626,38 +471,526 @@
     ducks.x += ducks.dir * ducks.v * dt;
     if (ducks.x < -W * 0.4 || ducks.x > W * 1.4) { ducks = null; nextDucks = t + 45000 + Math.random() * 40000; }
   }
+  /* ── the animals: a whale, ducks and a small bird ──────────────────── */
+
+  // The animals are drawn at the full sharpness of the screen, not one colour to a dot like the scenery, so
+  // feathers, eyes and skin show. Their colours here are plain daylight ones; the light of the hour is laid
+  // over them, then whatever stands in front, and the dot screen goes on top of it all (see drawZoo).
+  // Each is made once from many small shapes, as a picture twice the size it is shown, and then only moved.
+  const pics = new Map();
+  let picKey = "";
+  // a picture that covers x0..x1 across and y0..y1 down, u screen pixels to one of its own units
+  function pic(name, u, x0, y0, x1, y1, make) {
+    let p = pics.get(name);
+    if (!p) {
+      const c = document.createElement("canvas"), k = u * DPR * 2;
+      c.width = Math.ceil((x1 - x0) * k); c.height = Math.ceil((y1 - y0) * k);
+      const g = c.getContext("2d"); g.setTransform(k, 0, 0, k, -x0 * k, -y0 * k); g.lineCap = g.lineJoin = "round";
+      make(g, c, k);
+      p = { c, x0, y0, w: x1 - x0, h: y1 - y0 }; pics.set(name, p);
+    }
+    return p;
+  }
+  const lay = (g, p, a) => { const o = g.globalAlpha; if (a !== undefined) g.globalAlpha = o * a; g.drawImage(p.c, p.x0, p.y0, p.w, p.h); g.globalAlpha = o; };
+  // a closed shape from a start point and curves of six numbers each (or straight lines of two)
+  function shape(g, from, segs) {
+    g.beginPath(); g.moveTo(from[0], from[1]);
+    for (const s of segs) s.length === 2 ? g.lineTo(s[0], s[1]) : s.length === 4 ? g.quadraticCurveTo(s[0], s[1], s[2], s[3]) : g.bezierCurveTo(s[0], s[1], s[2], s[3], s[4], s[5]);
+    g.closePath();
+  }
+  function fade(g, x0, y0, x1, y1, stops) { const f = g.createLinearGradient(x0, y0, x1, y1); for (const [o, c, a] of stops) f.addColorStop(o, rgba(c, a)); return f; }
+  // one feather lying back along a: a pale rim round a darker middle, with a shaft
+  function plume(g, x, y, a, l, w, rim, mid, shaft) {
+    g.save(); g.translate(x, y); g.rotate(a);
+    const leaf = (l, w) => { g.beginPath(); g.moveTo(0, -w * 0.4); g.quadraticCurveTo(l * 0.7, -w, l, 0); g.quadraticCurveTo(l * 0.7, w, 0, w * 0.4); g.closePath(); };
+    leaf(l, w); g.fillStyle = rgba(rim); g.fill(); leaf(l * 0.8, w * 0.66); g.fillStyle = rgba(mid); g.fill();
+    if (shaft) { g.strokeStyle = rgba(shaft); g.lineWidth = w * 0.14; g.beginPath(); g.moveTo(0, 0); g.lineTo(l * 0.8, 0); g.stroke(); }
+    g.restore();
+  }
+
+  // ── the humpback. One unit is the length of its body: the snout is at x 0.5, the root of the tail at -0.5.
+  const line = (T, x) => { let i = 0; while (i < T.length - 2 && T[i + 1][0] < x) i++; const [a, p] = T[i], [b, q] = T[i + 1], t = clamp((x - a) / (b - a), 0, 1), A = T[Math.max(0, i - 1)], B = T[Math.min(T.length - 1, i + 2)], m0 = (q - A[1]) / (b - A[0]) * (b - a), m1 = (B[1] - p) / (B[0] - a) * (b - a), t2 = t * t, t3 = t2 * t; return (2 * t3 - 3 * t2 + 1) * p + (t3 - 2 * t2 + t) * m0 + (3 * t2 - 2 * t3) * q + (t3 - t2) * m1; };
+  const BACK = [[-0.5, -0.017], [-0.4, -0.036], [-0.3, -0.064], [-0.2, -0.092], [-0.1, -0.112], [0, -0.121], [0.12, -0.116], [0.22, -0.1], [0.27, -0.092], [0.34, -0.07], [0.42, -0.046], [0.47, -0.028], [0.5, 0.004]];
+  const BELLY = [[-0.5, 0.017], [-0.4, 0.03], [-0.3, 0.05], [-0.2, 0.076], [-0.1, 0.103], [0, 0.124], [0.12, 0.136], [0.24, 0.13], [0.34, 0.108], [0.42, 0.078], [0.47, 0.048], [0.5, 0.008]];
+  // where the dark back gives way to the pale throat and belly: the line of the mouth, then sweeping down behind the flipper
+  const JAW = [[-0.5, 0.05], [-0.24, 0.085], [-0.1, 0.088], [0.05, 0.066], [0.16, 0.052], [0.22, 0.05], [0.27, 0.028], [0.36, 0.012], [0.44, 0.004], [0.5, 0.004]];
+  const KNOBS = [[0.475, -0.012], [0.452, -0.022], [0.428, -0.03], [0.4, -0.04], [0.372, -0.05], [0.345, -0.058], [0.44, -0.006], [0.41, -0.014], [0.38, -0.024], [0.35, -0.032], [0.455, 0.03], [0.43, 0.042], [0.4, 0.05], [0.37, 0.058]];
+  // light a rounded thing at a dot: ny runs from -1 at its top edge to 1 at its bottom edge
+  const SKYL = [196, 216, 240], SEAL = [70, 120, 134];
+  function round3(c, ny, wet) {
+    const nz = Math.sqrt(Math.max(0, 1 - ny * ny)), l = Math.max(0, -ny * 0.78 + nz * 0.62), k = 0.5 + 0.66 * l, top = Math.max(0, -ny) ** 2 * 0.2, low = Math.max(0, ny) ** 2 * 0.2, s = Math.max(0, -ny * 0.92 + nz * 0.4) ** 14 * wet;
+    return [0, 1, 2].map(i => mix(mix(c[i] * k, SKYL[i], top), SEAL[i] * 0.7, low) + s * 190);
+  }
+  // paint a picture dot by dot from a function of its own units, returning [r, g, b, a] or nothing
+  function perDot(g, c, k, x0, y0, f) {
+    const im = g.createImageData(c.width, c.height), d = im.data;
+    for (let r = 0, i = 0; r < c.height; r++) for (let q = 0; q < c.width; q++, i += 4) {
+      const o = f(x0 + (q + 0.5) / k, y0 + (r + 0.5) / k, q); if (!o) continue;
+      d[i] = o[0]; d[i + 1] = o[1]; d[i + 2] = o[2]; d[i + 3] = o[3] * 255;
+    }
+    g.putImageData(im, 0, 0);
+  }
+  const SLATE = [60, 74, 98], CHALK = [226, 230, 232];
+  const whaleU = () => (S.portrait ? Math.max(W, H * 0.55) : Math.min(W, H * 1.3)) * 0.23;
+  function whaleBody() {
+    return pic("whale", whaleU(), -0.52, -0.18, 0.52, 0.16, (g, c, k) => {
+      const cut = Array.from({ length: c.width }, (_, q) => { const x = -0.52 + (q + 0.5) / k; return x < -0.5 || x > 0.5 ? null : [line(BACK, x), line(BELLY, x), line(JAW, x)]; });
+      perDot(g, c, k, -0.52, -0.18, (x, y, q) => {
+        if (!cut[q]) return;
+        const [a, b, j] = cut[q], px = 1 / k, cov = clamp((y - a) / px + 0.5, 0, 1) * clamp((b - y) / px + 0.5, 0, 1); if (cov <= 0) return;
+        const v = clamp(((y - a) / (b - a)) * 2 - 1, -1, 1), n = noise2(x * 26, y * 60, 3), fine = noise2(x * 90, y * 140, 5);
+        // slate skin, streaked and scarred along its length, paler where it is worn
+        let col = mixc(SLATE, [92, 108, 132], clamp(0.25 + n * 0.45 + fine * 0.2, 0, 1)), ny = v;
+        const scar = noise2(x * 14 + y * 30, y * 170 - x * 40, 9); if (scar > 0.72) col = mixc(col, [168, 182, 198], 0.45);
+        // the throat: long pleats running back from the chin, dark in the folds, and a ragged edge behind the flipper
+        const edge = x > 0.2 ? 0 : n * 0.018 + fine * 0.006, pale = smooth(j - 0.004, j + 0.004, y + edge) * smooth(-0.3, -0.16, x + n * 0.06);
+        if (pale > 0) {
+          const f = (y - j) / Math.max(0.02, b - j), w = (x > -0.12 ? 1 : smooth(-0.22, -0.12, x)), fold = Math.abs(((f * 8.5 + 0.2) % 1) - 0.5) * 2;
+          let p = mixc(CHALK, [186, 196, 204], clamp(0.3 - n * 0.5, 0, 1));
+          p = mixc(p, [74, 88, 108], smooth(0.62, 0.95, fold) * 0.72 * w);
+          col = mixc(col, p, pale); ny += (((f * 8.5 + 0.2) % 1) - 0.5) * 0.35 * w * pale;
+        }
+        // the closed mouth, and the crease above the eye
+        if (x > 0.2) col = mixc(col, [18, 24, 34], 0.85 * Math.exp(-(((y - j) / 0.0035) ** 2)));
+        const o = round3(col, clamp(ny, -1, 1), (0.55 + n * 0.5) * (1 - pale * 0.6));
+        // each knob on the head is lit on top and in shade below
+        for (const [u, w] of KNOBS) { const e = Math.hypot(x - u, y - w) / 0.0072; if (e < 1.5) { const m = (w - y) / 0.0072, q = 1 - smooth(0.7, 1.5, e); for (let i = 0; i < 3; i++) o[i] += (m * 62 + 16) * q; } }
+        o[3] = cov; return o;
+      });
+      // the low hooked fin on its back, the eye in its fold of skin, and barnacles on the chin
+      shape(g, [-0.03, -0.112], [[-0.07, -0.128, -0.1, -0.142, -0.142, -0.152], [-0.14, -0.13, -0.145, -0.112, -0.17, -0.094]]);
+      g.fillStyle = fade(g, 0, -0.152, 0, -0.1, [[0, [150, 168, 192]], [0.4, [76, 92, 118]], [1, [66, 81, 106]]]); g.fill();
+      g.fillStyle = rgba([38, 48, 64]); g.beginPath(); g.ellipse(0.235, 0.026, 0.0135, 0.0095, -0.3, 0, TAU); g.fill();
+      g.strokeStyle = rgba([148, 164, 184]); g.lineWidth = 0.003; g.beginPath(); g.ellipse(0.235, 0.025, 0.0135, 0.01, -0.3, Math.PI * 1.05, Math.PI * 1.9); g.stroke();
+      g.fillStyle = rgba([10, 12, 18]); g.beginPath(); g.arc(0.236, 0.026, 0.0065, 0, TAU); g.fill();
+      g.fillStyle = rgba([240, 246, 255]); g.beginPath(); g.arc(0.2385, 0.0235, 0.0024, 0, TAU); g.fill();
+      const R = rng(77); for (let n = 0; n < 26; n++) { const x = 0.41 + R() * 0.07, y = mix(line(JAW, x) + 0.012, line(BELLY, x) - 0.004, R()); g.fillStyle = rgba(n % 3 ? [236, 234, 222] : [150, 156, 160]); g.beginPath(); g.arc(x, y, 0.0018 + R() * 0.0022, 0, TAU); g.fill(); }
+    });
+  }
+  // the long flipper, from its shoulder at 0,0 back to its tip at -0.33: knobs along the front edge, white with grey blotches
+  const flipper = (far) => pic("flipper" + far, whaleU(), -0.36, -0.06, 0.04, 0.07, (g) => {
+    g.beginPath(); g.moveTo(0.02, 0.022);
+    const lead = [[-0.03, 0.036], [-0.08, 0.044], [-0.13, 0.046], [-0.18, 0.044], [-0.23, 0.038], [-0.28, 0.028], [-0.315, 0.014]];
+    let [x0, y0] = [0.02, 0.022]; for (const [x, y] of lead) { g.quadraticCurveTo((x0 + x) / 2 + 0.004, (y0 + y) / 2 + 0.013, x, y); x0 = x; y0 = y; }
+    g.quadraticCurveTo(-0.342, 0.002, -0.33, -0.004); g.bezierCurveTo(-0.24, 0.004, -0.12, -0.022, 0.012, -0.026); g.closePath();
+    g.fillStyle = far ? fade(g, 0, -0.03, 0, 0.05, [[0, [72, 88, 112]], [1, [40, 52, 72]]]) : fade(g, 0, -0.03, 0, 0.055, [[0, [255, 255, 255]], [0.5, [226, 232, 238]], [1, [150, 166, 184]]]); g.fill();
+    if (far) return;
+    g.save(); g.clip();
+    const R = rng(9);
+    for (let n = 0; n < 34; n++) { const x = 0.03 - (R() ** 1.7) * 0.32; g.fillStyle = rgba([84, 100, 124], 0.14 + 0.5 * R() * (1 + x * 2.2)); g.beginPath(); g.ellipse(x, -0.02 + R() * 0.06, 0.006 + R() * 0.018, 0.002 + R() * 0.005, 0.1, 0, TAU); g.fill(); }
+    g.strokeStyle = rgba([120, 136, 156], 0.55); g.lineWidth = 0.0022; for (const o of [0, 0.012, 0.024]) { g.beginPath(); g.moveTo(0, o - 0.006); g.quadraticCurveTo(-0.16, o + 0.008, -0.3, 0.008 + o * 0.2); g.stroke(); }
+    for (const [x, y] of lead) { g.fillStyle = rgba([255, 255, 255]); g.beginPath(); g.arc(x, y + 0.001, 0.006, 0, TAU); g.fill(); g.fillStyle = rgba([110, 126, 146]); g.beginPath(); g.arc(x + 0.002, y + 0.004, 0.004, 0, TAU); g.fill(); }
+    g.restore();
+  });
+  // One half of the tail, from the root at 0,0 out to the tip at x 0.5, the trailing edge upward. Seen from below:
+  // white with black veins and scratches, dark round the edge, as every humpback has its own.
+  function flukeHalf(g, flip) {
+    const R = rng(flip ? 31 : 32), edge = [];
+    for (let k = 0; k <= 26; k++) { const t = k / 26, x = mix(0.47, 0.012, t); edge.push([x, -0.155 - 0.105 * Math.sin(Math.PI * Math.pow(1 - t, 0.8)) * (0.75 + 0.25 * Math.sin(t * 9)) - 0.045 * (1 - t) + (k % 2 ? 0.006 : -0.003) + (R() - 0.5) * 0.006]); }
+    const out = () => { g.beginPath(); g.moveTo(0, 0.03); g.bezierCurveTo(0.04, 0.0, 0.1, -0.03, 0.2, -0.062); g.bezierCurveTo(0.32, -0.098, 0.42, -0.13, 0.505, -0.205); for (const [x, y] of edge) g.lineTo(x, y); g.lineTo(0, -0.135); g.closePath(); };
+    out(); g.fillStyle = fade(g, 0, -0.27, 0, 0.02, [[0, [82, 98, 122]], [0.35, [52, 64, 86]], [1, [38, 48, 66]]]); g.fill();
+    g.save(); out(); g.clip();
+    for (let n = 0; n < 230; n++) {
+      const x = 0.05 + R() * 0.4, mid = -0.075 - x * 0.2, y = mid + (R() - 0.5) * 0.12 * (1 - Math.abs(x - 0.24) * 1.5);
+      if (noise2(x * 13, y * 22, flip ? 6 : 8) < -0.25) continue;
+      g.fillStyle = rgba(mixc([232, 236, 238], [172, 186, 198], R()), 0.62); g.beginPath(); g.ellipse(x, y, 0.012 + R() * 0.016, 0.006 + R() * 0.007, -0.42, 0, TAU); g.fill();
+    }
+    // the ribs that fan out to the trailing edge, and old scratches
+    g.lineWidth = 0.0035; for (let n = 0; n < 9; n++) { const e = edge[2 + n * 2 + 2]; g.strokeStyle = rgba([44, 54, 74], 0.5); g.beginPath(); g.moveTo(0.02, -0.03); g.quadraticCurveTo(e[0] * 0.65, -0.05 - e[0] * 0.16, e[0], e[1]); g.stroke(); }
+    g.lineWidth = 0.002; for (let n = 0; n < 16; n++) { const x = 0.06 + R() * 0.34, y = -0.07 - x * 0.2 + (R() - 0.5) * 0.09, a = R() * 3; g.strokeStyle = rgba(n % 2 ? [246, 248, 250] : [40, 50, 68], 0.7); g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 0.05, y + Math.sin(a) * 0.02); g.stroke(); }
+    g.strokeStyle = rgba([36, 46, 64]); g.lineWidth = 0.026; g.beginPath(); edge.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke();
+    g.restore();
+    // wet light along the trailing edge
+    g.strokeStyle = rgba([206, 222, 240], 0.85); g.lineWidth = 0.005; g.beginPath(); edge.forEach(([x, y], i) => (i ? g.lineTo(x, y + 0.003) : g.moveTo(x, y + 0.003))); g.stroke();
+  }
+  const fluke = (flip) => pic("fluke" + flip, whaleU() * 0.68, -0.02, -0.34, 0.53, 0.06, (g) => flukeHalf(g, flip));
+  // the stalk of the tail standing out of the water, foot at 0,0 and top at -1; it is stretched to its height
+  const stalk = () => pic("stalk", whaleU() * 0.5, -0.2, -1.02, 0.2, 0.02, (g, c, k) => perDot(g, c, k, -0.2, -1.02, (x, y) => {
+    const u = clamp(-y, 0, 1), h = 0.042 + 0.13 * (1 - u) ** 1.7, v = x / h, cov = clamp((h - Math.abs(x)) * k + 0.5, 0, 1); if (cov <= 0 || y > 0.01) return;
+    const n = noise2(x * 30, y * 9, 4), ridge = Math.exp(-((x / 0.012) ** 2));
+    const o = round3(mixc(SLATE, [104, 120, 144], clamp(0.2 + n * 0.5 + ridge * 0.35, 0, 1)), clamp(v * 0.92 + 0.05, -1, 1), 0.9 + n * 0.4);
+    o[3] = cov; return o;
+  }));
+
+  // the leaping whale, in its own frame; `fin` swings the flippers and `flex` the tail
+  function humpback(g, L, fin, flex) {
+    g.save(); g.scale(L, L);
+    g.save(); g.translate(0.13, 0.075); g.rotate(-0.95 - fin * 0.8); g.scale(0.9, 0.8); lay(g, flipper(1)); g.restore();
+    // the tail, turned a little toward us, so both halves show
+    g.save(); g.translate(-0.488, 0); g.rotate(-Math.PI / 2 + flex);
+    g.save(); g.scale(0.4, 0.62); lay(g, fluke(0)); g.restore(); g.save(); g.scale(-0.3, 0.56); lay(g, fluke(1)); g.restore();
+    g.restore();
+    lay(g, whaleBody());
+    g.save(); g.translate(0.145, 0.07); g.rotate(-0.5 + fin); lay(g, flipper(0)); g.restore();
+    g.restore();
+  }
+  const LEAP = 0.9; // how far a leap carries it, in body lengths
+  // where its middle is and how it is tilted; it comes up from below the surface and sinks back under it
+  function whalePose(w, p) {
+    const D = w.sz * LEAP, cx = w.x + w.dir * D * p, cy = w.y - w.sz * 0.75 * Math.sin(Math.PI * p) + w.sz * (0.1 + 0.45 * (1 - smooth(0, 0.12, p)) + 0.24 * smooth(0.86, 1, p)), vy = -w.sz * 0.75 * Math.PI * Math.cos(Math.PI * p);
+    let phi = Math.atan2(vy, w.dir * D), dphi = (w.dir > 0 ? 0 : Math.PI) - phi;
+    if (dphi > Math.PI) dphi -= TAU; else if (dphi < -Math.PI) dphi += TAU;
+    return [cx, cy, phi + dphi * smooth(0.5, 0.82, p)];
+  }
+  // what it throws up as it goes: once a frame, before anything is drawn
+  function stepWhale(t) {
+    const w = whale; if (!w) return;
+    const p = (t - w.t0) / w.dur, sz = w.sz, wl = w.y;
+    if (p >= 1) { whale = null; return; }
+    if (w.kind === "tail") {
+      const up = smooth(0, 0.28, p) * (1 - smooth(0.72, 0.84, p));
+      w.up = up; w.tilt = Math.sin(p * Math.PI * 4) * 0.1 * up + (p > 0.72 ? (p - 0.72) * 2.5 * w.dir : 0);
+      w.top = [w.x + Math.sin(w.tilt) * sz * 0.2 * up, wl - sz * 0.5 * up];
+      // water streaming off the trailing edge while it is up, thinning out
+      if (up > 0.5) for (let k = 0, n = p < 0.5 ? 4 : 1; k < n; k++) { const u = Math.random() - 0.5; drops.push({ x: w.top[0] + u * sz * 0.6, y: w.top[1] - sz * (0.06 + Math.abs(u) * 0.16), vx: 0, vy: 0, age: 0, life: 0.5 + Math.random() * 0.4, s: 0.35 + Math.random() * 0.4 }); }
+      if (p > 0.82 && !w.splashed) { w.splashed = 1; splash(w.x + w.dir * sz * 0.1, wl, 150, sz * 1.1, sz * 3.4); }
+    } else {
+      const [cx, cy, phi] = whalePose(w, p);
+      if (p > 0.1 && p < 0.6) for (let k = 0; k < 2; k++) {
+        const c = Math.cos(phi), s = Math.sin(phi), u = -0.5 + Math.random() * 0.7, v = 0.1 * (Math.random() < 0.5 ? 1 : -1) * (1 - Math.abs(u));
+        const y = cy + s * u * sz + c * v * sz; if (y < wl) drops.push({ x: cx + c * u * sz - s * v * sz, y, vx: (Math.random() - 0.5) * sz * 0.2, vy: 0, age: 0, life: 0.4 + Math.random() * 0.4, s: 0.3 + Math.random() * 0.45 });
+      }
+      if (p > 0.04 && w.splashed === 0) { w.splashed = 1; splash(w.x + w.dir * sz * 0.15, wl, 80, sz * 0.6, sz * 2.0); }
+      if (p > 0.86 && w.splashed === 1) { w.splashed = 2; splash(cx, wl, 210, sz * 1.4, sz * 3.6); }
+    }
+  }
+  // streaks of open water across a reflection, so it breaks up as the lake does
+  function breakUp(g, x0, x1, y0, y1, step, t) {
+    g.save(); g.globalCompositeOperation = "destination-out"; g.fillStyle = "#000";
+    for (let y = y0, k = 0; y < y1; y += step, k++) {
+      const v = (y - y0) / (y1 - y0), w = (x1 - x0) * 0.2;
+      for (let j = 0; j < 7; j++) { const x = x0 + (((j * 0.151 + k * 0.381 + t * 0.00002 * (k % 2 ? 1 : -1)) % 1 + 1) % 1) * (x1 - x0); g.globalAlpha = 0.5 + 0.4 * v; g.beginPath(); g.ellipse(x, y, w * (0.5 + 0.5 * rip(k * 3.1 + j * 7.7 + t * 0.0006)), step * (0.2 + 0.25 * v), 0, 0, TAU); g.fill(); }
+    }
+    g.restore();
+  }
+  function drawWhale(g, t) {
+    const w = whale, p = clamp((t - w.t0) / w.dur, 0, 1), sz = w.sz, wl = w.y;
+    const upper = () => { g.save(); g.beginPath(); g.rect(-W, -H, W * 3, wl + H); g.clip(); };
+    const mirror = (f, a, deep) => { g.save(); g.beginPath(); g.rect(-W, wl, W * 3, H); g.clip(); g.globalAlpha = a; g.translate(0, wl); g.scale(1, -deep); g.translate(0, -wl); f(); g.restore(); };
+    if (w.kind === "tail") {
+      if (w.up < 0.02) return;
+      const hT = sz * 0.5 * w.up, [tx, ty] = w.top;
+      const tail = () => {
+        g.save(); g.transform(1, 0, -(tx - w.x) / hT, 1, w.x, wl); g.scale(sz * 0.5, hT); lay(g, stalk()); g.restore();
+        g.save(); g.translate(tx, ty + sz * 0.012); g.rotate(w.tilt);
+        // the tips lag behind as it lifts and falls
+        const s = sz * 0.68, droop = 0.16 - 0.3 * w.up + 0.05 * Math.sin(t * 0.004);
+        for (const m of [1, -1]) { g.save(); g.scale(m * s, s); g.rotate(droop * 0.8); lay(g, fluke(m < 0 ? 1 : 0)); g.restore(); }
+        g.restore();
+      };
+      mirror(tail, 0.34, 0.8); breakUp(g, w.x - sz * 0.5, w.x + sz * 0.5, wl + sz * 0.05, wl + sz * 0.7, Math.max(2, sz * 0.03), t);
+      upper(); tail(); g.restore();
+      return;
+    }
+    const [cx, cy, phi] = whalePose(w, p), fin = Math.sin(p * 7) * 0.28, flex = Math.sin(p * 9) * 0.16;
+    const body = () => { g.save(); g.translate(cx, cy); g.rotate(phi); if (w.dir < 0) g.scale(1, -1); humpback(g, sz, fin, flex); g.restore(); };
+    mirror(body, 0.24, 0.8); breakUp(g, cx - sz * 0.6, cx + sz * 0.6, wl + sz * 0.05, wl + sz * 0.8, Math.max(2, sz * 0.03), t);
+    // the part still under water shows faintly through it
+    g.save(); g.beginPath(); g.rect(-W, wl, W * 3, H); g.clip(); g.globalAlpha = 0.3 * smooth(0, 0.1, p) * (1 - smooth(0.86, 1, p)); body(); g.restore();
+    upper(); body(); g.restore();
+  }
+  // white water where it breaks the surface, spreading and thinning
+  const foams = [];
+  function drawFoam(g, t) {
+    const c = L.night ? [150, 170, 200] : mixc(shade([255, 255, 255], 1.1), [255, 255, 255], 0.35);
+    // a collar of froth where it stands in the water
+    if (whale) {
+      const w = whale, sz = w.sz; let x = w.x, r = 0;
+      if (w.kind === "tail") r = w.up > 0.04 ? sz * (0.1 + 0.09 * smooth(0, 0.5, w.up)) : 0;
+      else { const [cx, cy, phi] = whalePose(w, clamp((t - w.t0) / w.dur, 0, 1)), u = (w.y - cy) / (Math.sin(phi) || 1e-6) / sz; if (Math.abs(u) < 0.5) { x = cx + Math.cos(phi) * u * sz; r = sz * mix(0.09, 0.2, 1 - Math.abs(u) * 2); } }
+      if (r) for (let k = 0; k < 46; k++) {
+        const an = (k / 46) * TAU, j = rip(k * 5.3 + t * 0.003), d = 0.92 + 0.22 * j, s = r * (0.05 + 0.07 * Math.abs(rip(k * 9.1 - t * 0.002)));
+        g.fillStyle = rgba(c, (0.45 + 0.35 * j) * (Math.sin(an) > 0 ? 1 : 0.5)); g.beginPath(); g.ellipse(x + Math.cos(an) * r * d, w.y + Math.sin(an) * r * d * 0.2, s * 1.8, s * 0.6, 0, 0, TAU); g.fill();
+      }
+    }
+    for (const f of foams) {
+      const v = f.age / f.life, a = (1 - v) ** 1.4 * Math.min(1, f.age * 8), R = rng(f.seed), r = f.r * (0.55 + 0.6 * Math.sqrt(v));
+      // many small flecks, gathered in streaks with water showing between, so it reads as froth and not as cloud
+      for (let k = 0; k < 260; k++) {
+        const an = R() * TAU, d = Math.sqrt(R()) * (0.7 + 0.3 * v), s = r * (0.008 + R() * R() * 0.036) * (1 - v * 0.4);
+        if (rip(d * 9 + Math.sin(an * 3) * 1.4 + (f.seed & 63)) < -0.25 + v * 0.5) continue;
+        g.fillStyle = rgba(c, a * (0.3 + R() * 0.65)); g.beginPath(); g.ellipse(f.x + Math.cos(an) * d * r, f.y + Math.sin(an) * d * r * 0.17, s * 1.9, s * 0.55, 0, 0, TAU); g.fill();
+      }
+    }
+  }
+  const wetHi = () => (L.night ? [200, 214, 236] : mixc(shade([255, 255, 255], 1.1), [255, 255, 255], 0.45));
+  // spray: soft puffs, on the far side of the whale or the near one
+  function drawPuffs(g, far) {
+    const hi = wetHi();
+    for (const d of drops) if (d.m && d.age > 0 && !!d.far === far) {
+      const v = d.age / d.life, r = d.m * (0.5 + v), f = g.createRadialGradient(d.x, d.y, 0, d.x, d.y, r), a = 0.5 * (1 - v) * Math.min(1, d.age * 10);
+      f.addColorStop(0, rgba(hi, a)); f.addColorStop(0.5, rgba(hi, a * 0.55)); f.addColorStop(1, rgba(hi, 0)); g.fillStyle = f; g.fillRect(d.x - r, d.y - r, r * 2, r * 2);
+    }
+  }
+  // and the drops themselves. They fly wide, so they go straight onto the picture, each hidden by
+  // as much of the dot in front of it as there is
+  function drawDrops(far) {
+    if (!drops.length) return;
+    const hi = wetHi(), lo = L.night ? [120, 140, 172] : shade([190, 214, 228], 1.05), z = Math.max(1.4, LU * 0.5), g = ctx;
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    for (const d of drops) if (!d.m && d.age >= 0 && !!d.far === far) {
+      const q = Math.floor(d.x / cw), i = Math.floor(d.y / ch) * cols + q; if (q < 0 || q >= cols || d.y < 0 || d.y >= H || (kind[i] !== 1 && kind[i] !== 2)) continue;
+      const r = z * (d.s || 0.6) * 0.62, a = Math.min(1, (d.life - d.age) * 4) * (1 - front[i * 4 + 3]), v = Math.hypot(d.vx, d.vy) || 1, st = Math.min(2.4, 1 + v / (H * 0.9));
+      if (a < 0.05) continue;
+      g.fillStyle = rgba(lo, a * 0.9); g.beginPath(); g.ellipse(d.x, d.y, r * st, r, Math.atan2(d.vy, d.vx), 0, TAU); g.fill();
+      g.fillStyle = rgba(hi, a); g.beginPath(); g.arc(d.x - r * 0.2, d.y - r * 0.25, r * 0.66, 0, TAU); g.fill();
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  function stepDrops(dt) {
+    for (let k = drops.length - 1; k >= 0; k--) {
+      const d = drops[k];
+      if ((d.age += dt) < 0) continue; // not thrown up yet
+      d.vy += H * 0.9 * dt; d.x += d.vx * dt; d.y += d.vy * dt;
+      if (d.age > d.life) drops.splice(k, 1);
+    }
+    for (let k = foams.length - 1; k >= 0; k--) if ((foams[k].age += dt) > foams[k].life) foams.splice(k, 1);
+  }
+
+  // ── the small bird, facing right, feet at 0,0 and about 1.2 tall: a tree sparrow, or a robin in winter
+  const birdU = () => Math.max(LU * 3.8, W * 0.025);
+  const BIRD = {
+    sparrow: { back: [150, 100, 62], streak: [58, 38, 28], rim: [214, 170, 118], cap: [134, 66, 38], breast: [214, 200, 180], belly: [240, 232, 218], tail: [104, 76, 56] },
+    robin: { back: [124, 104, 78], streak: [98, 80, 58], rim: [160, 138, 106], cap: [120, 100, 74], breast: [222, 176, 136], belly: [240, 234, 224], tail: [104, 84, 62] },
+  };
+  const birdKind = () => (season === "winter" ? "robin" : "sparrow");
+  const birdSkin = (g) => shape(g, [0.585, -0.93], [[0.57, -1.13, 0.38, -1.2, 0.2, -1.1], [0.05, -1.0, -0.04, -0.9, -0.2, -0.75], [-0.38, -0.58, -0.5, -0.42, -0.6, -0.3], [-0.42, -0.15], [-0.25, -0.08, 0.05, -0.08, 0.26, -0.2], [0.47, -0.34, 0.58, -0.54, 0.53, -0.72], [0.52, -0.8, 0.57, -0.86, 0.585, -0.93]]);
+  const birdBody = (perched) => pic("bird" + birdKind() + perched, birdU(), -1.2, -1.25, 0.85, 0.12, (g) => {
+    const P = BIRD[birdKind()], robin = birdKind() === "robin", R = rng(5);
+    // tail feathers, a few of them, one over another
+    for (let k = 4; k >= 0; k--) plume(g, -0.42, -0.27, Math.PI - 0.46 - (k - 2) * 0.05, 0.74 - Math.abs(k - 1) * 0.03, 0.055, P.rim, P.tail, P.streak);
+    if (perched) {
+      // thin legs, and toes over the edge of the seat
+      g.strokeStyle = rgba([150, 98, 74]); g.lineWidth = 0.035;
+      for (const x of [0.0, 0.15]) { g.beginPath(); g.moveTo(x - 0.03, -0.18); g.lineTo(x + 0.03, 0); g.moveTo(x - 0.05, 0.01); g.lineTo(x + 0.14, 0.01); g.moveTo(x + 0.03, 0); g.lineTo(x + 0.11, 0.04); g.stroke(); }
+    }
+    birdSkin(g); g.fillStyle = fade(g, -0.2, -0.95, 0.25, -0.1, [[0, P.back], [0.5, mixc(P.back, P.breast, 0.5)], [1, P.belly]]); g.fill();
+    g.save(); birdSkin(g); g.clip();
+    // the front: breast, then white belly
+    g.fillStyle = fade(g, 0.4, -0.75, 0.05, -0.05, [[0, P.breast], [0.5, mixc(P.breast, P.belly, robin ? 0.12 : 0.4)], [0.72, P.belly], [1, mixc(P.belly, [150, 150, 160], 0.35)]]);
+    shape(g, [0.3, -0.9], [[0.12, -0.72, 0.1, -0.5, -0.1, -0.36], [-0.3, -0.24, -0.45, -0.2, -0.6, -0.16], [-0.3, 0.05], [0.7, 0], [0.7, -0.9]]); g.fill();
+    // head
+    if (robin) {
+      g.fillStyle = rgba([164, 164, 160], 0.8); shape(g, [0.24, -1.12], [[0.15, -0.95, 0.16, -0.7, 0.22, -0.48], [0.32, -0.34, 0.5, -0.36, 0.7, -0.5], [0.7, -1.2]]); g.fill();
+      g.fillStyle = fade(g, 0.3, -1.1, 0.4, -0.3, [[0, [236, 120, 52]], [0.6, [226, 94, 36]], [1, [196, 76, 34]]]); shape(g, [0.42, -1.14], [[0.24, -1.05, 0.2, -0.8, 0.24, -0.56], [0.3, -0.4, 0.44, -0.36, 0.7, -0.5], [0.7, -1.2]]); g.fill();
+      g.fillStyle = rgba(P.cap); shape(g, [0.5, -1.1], [[0.36, -1.06, 0.24, -0.98, 0.2, -0.78], [0.05, -0.7, -0.1, -0.7, -0.2, -0.75], [0, -1.3], [0.5, -1.3]]); g.fill();
+    } else {
+      g.fillStyle = rgba([246, 242, 234]); g.beginPath(); g.ellipse(0.31, -0.83, 0.23, 0.13, -0.12, 0, TAU); g.fill();
+      g.fillStyle = fade(g, 0, -1.2, 0, -0.9, [[0, [170, 92, 54]], [1, [122, 58, 34]]]); shape(g, [0.62, -0.97], [[0.46, -0.98, 0.3, -0.94, 0.16, -0.84], [0.05, -0.78, -0.02, -0.8, -0.1, -0.84], [0, -1.3], [0.62, -1.3]]); g.fill();
+      g.fillStyle = rgba([34, 28, 28]); g.beginPath(); g.ellipse(0.26, -0.82, 0.075, 0.062, 0, 0, TAU); g.fill();
+      shape(g, [0.6, -0.93], [[0.5, -0.92, 0.44, -0.9, 0.42, -0.84], [0.44, -0.74, 0.5, -0.7, 0.6, -0.68]]); g.fill();
+    }
+    // soft down: short strokes that follow the body
+    for (let k = 0; k < 150; k++) {
+      const x = -0.45 + R() * 1.0, y = -1.12 + R() * 1.05, a = 2.2 - x * 0.7 + (R() - 0.5) * 0.4;
+      g.strokeStyle = rgba(R() < 0.5 ? [255, 250, 240] : P.streak, 0.05 + R() * 0.13); g.lineWidth = 0.014 + R() * 0.012; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 0.09, y + Math.sin(a) * 0.09); g.stroke();
+    }
+    // streaks down the back
+    for (let k = 0; k < 9; k++) { const u = k / 9; plume(g, 0.1 - u * 0.5 + (k % 2) * 0.05, -0.92 + u * 0.46 + (k % 2) * 0.07, 2.42, 0.2, 0.045, P.rim, P.streak); }
+    g.restore();
+    if (perched) {
+      // the folded wing: small feathers at the shoulder, two pale bars, then the long ones laid along the back
+      for (let k = 7; k >= 0; k--) plume(g, -0.1 - k * 0.018, -0.36 - k * 0.028, Math.PI - 0.42 - k * 0.028, 0.72 - (7 - k) * 0.035, 0.05, P.rim, k % 2 ? P.streak : mixc(P.streak, P.back, 0.4), [30, 22, 18]);
+      for (const [row, n, x, y, l, w, rim] of [[0, 6, -0.06, -0.33, 0.25, 0.06, robin ? P.rim : [250, 240, 222]], [1, 6, 0.05, -0.38, 0.2, 0.058, P.rim], [2, 5, 0.12, -0.47, 0.17, 0.056, robin ? P.rim : [250, 240, 222]], [3, 4, 0.17, -0.55, 0.15, 0.055, P.rim]])
+        for (let k = 0; k < n; k++) plume(g, x - k * 0.028, y - k * 0.062, Math.PI - 0.55, l, w, rim, mixc(P.back, P.streak, row < 2 ? 0.55 : 0.2));
+    }
+    // light along the back, shade under the belly
+    g.save(); g.globalCompositeOperation = "source-atop"; g.fillStyle = fade(g, -0.1, -1.1, 0.12, -0.05, [[0, [255, 246, 226], 0.24], [0.4, [255, 246, 226], 0], [0.62, [40, 40, 70], 0], [1, [40, 40, 70], 0.34]]); g.fillRect(-1.2, -1.25, 2.05, 1.4); g.restore();
+    // beak in two halves, and a bright eye
+    const bk = robin ? [74, 58, 48] : [52, 46, 48];
+    g.fillStyle = rgba(mixc(bk, [255, 255, 255], 0.22)); shape(g, [0.55, -0.98], [[0.66, -0.97, 0.76, -0.9], [0.56, -0.885]]); g.fill();
+    g.fillStyle = rgba(bk); shape(g, [0.555, -0.9], [[0.75, -0.9], [0.66, -0.85, 0.56, -0.845]]); g.fill();
+    g.fillStyle = rgba([236, 226, 210], robin ? 0.4 : 0.7); g.beginPath(); g.arc(0.43, -0.965, 0.058, 0, TAU); g.fill();
+    g.fillStyle = rgba([12, 10, 14]); g.beginPath(); g.arc(0.432, -0.965, 0.046, 0, TAU); g.fill();
+    g.fillStyle = rgba([255, 255, 255]); g.beginPath(); g.arc(0.448, -0.982, 0.016, 0, TAU); g.fill();
+  });
+  // an open wing, from the shoulder at 0,0: up is -y and the tip is at about -1; it is squashed and flipped as it beats
+  const birdWing = () => pic("wing" + birdKind(), birdU(), -0.9, -1.12, 0.3, 0.12, (g) => {
+    const P = BIRD[birdKind()], robin = birdKind() === "robin";
+    for (let k = 13; k >= 0; k--) { const u = k / 13; plume(g, 0.02 - u * 0.24, -0.36 * (1 - u), -Math.PI / 2 - 0.08 - u * 1.35, mix(0.72, 0.42, smooth(0, 0.8, u)), 0.062, P.rim, k % 2 ? P.streak : mixc(P.streak, P.back, 0.35), [30, 22, 18]); }
+    for (const [n, l, o, rim] of [[9, 0.3, 0, robin ? P.rim : [250, 240, 222]], [7, 0.2, 0.05, P.rim]]) for (let k = n - 1; k >= 0; k--) { const u = k / (n - 1); plume(g, 0.05 - u * 0.24 + o, -0.34 * (1 - u), -Math.PI / 2 - 0.1 - u * 1.2, l, 0.06, rim, mixc(P.back, P.streak, 0.3)); }
+    g.fillStyle = rgba(P.back); shape(g, [0.12, 0.04], [[0.12, -0.2, 0.06, -0.42], [0.0, -0.42], [-0.02, -0.2, -0.16, 0.05]]); g.fill();
+  });
+  function drawBird(g, t) {
+    const b = bird, z = birdU(), fly = b.st !== "sit";
+    g.save(); g.translate(b.x, b.y + LU * (season === "winter" ? -0.4 : 0.25)); g.scale(b.face * z, z);
+    if (!fly) {
+      // it breathes, flicks its tail when it hops, and blinks
+      const hp = clamp((t - b.hop) / 300, 0, 1), br = 1 + 0.012 * Math.sin(t * 0.006);
+      g.rotate(-0.1 * Math.sin(hp * Math.PI)); g.scale(1, br); lay(g, birdBody(1));
+      if ((t + 700) % 3400 < 130) { g.fillStyle = rgba(season === "winter" ? [214, 110, 60] : [168, 120, 86]); g.beginPath(); g.arc(0.432, -0.965, 0.05, 0, TAU); g.fill(); }
+    } else {
+      // level in the air, leaning up as it leaves and back as it lands; the wings beat, and rest for a moment between
+      const beat = Math.sin(t * 0.03) * (0.75 + 0.25 * Math.sin(t * 0.004)), p = clamp((t - b.t0) / (b.st === "in" ? 2600 : 2200), 0, 1);
+      g.translate(0, -0.5 - beat * 0.04); g.rotate(b.st === "in" ? mix(0.55, -0.1, smooth(0.6, 1, p)) : mix(0, 0.3, smooth(0, 0.3, p))); g.translate(0, 0.5);
+      const wing = (x, y, k, a) => { g.save(); g.translate(x, y); g.rotate(-0.12); g.scale(k, beat >= 0 ? 0.18 + 0.92 * beat : -0.18 + 0.85 * beat); lay(g, birdWing(), a); g.restore(); };
+      wing(0.16, -0.72, 0.9); lay(g, birdBody(0)); wing(0.06, -0.62, 1.05);
+    }
+    g.restore();
+  }
+
+  // ── ducks on the water, facing right, the water at y 0: a mallard hen and her ducklings
+  const duckU = () => Math.max(LU * 3.4, W * 0.026);
+  const duckHen = () => pic("hen", duckU() * 1.3, -1.12, -1.08, 1.05, 0.14, (g) => {
+    const buff = [206, 168, 116], dark = [78, 52, 36], R = rng(8);
+    const body = () => shape(g, [-1.02, -0.36], [[-0.86, -0.36, -0.7, -0.4, -0.52, -0.46], [-0.24, -0.57, 0.1, -0.56, 0.32, -0.46], [0.56, -0.36, 0.7, -0.24, 0.66, -0.1], [0.62, 0.02, 0.5, 0.08, 0.36, 0.1], [-0.36, 0.1], [-0.66, 0.06, -0.86, -0.14, -1.02, -0.36]]);
+    const neck = () => shape(g, [0.16, -0.46], [[0.3, -0.52, 0.34, -0.62, 0.33, -0.76], [0.33, -0.95, 0.46, -1.03, 0.58, -1.02], [0.72, -1.0, 0.78, -0.9, 0.75, -0.78], [0.72, -0.68, 0.62, -0.66, 0.6, -0.56], [0.6, -0.42, 0.72, -0.32, 0.68, -0.16], [0.5, -0.02, 0.24, -0.2, 0.16, -0.46]]);
+    // pale tail feathers
+    for (let k = 0; k < 5; k++) plume(g, -0.66, -0.26 - k * 0.02, Math.PI + 0.12 + k * 0.05, 0.4 - k * 0.02, 0.05, [236, 216, 184], mixc(dark, buff, 0.4));
+    body(); g.fillStyle = fade(g, 0, -0.52, 0, 0.08, [[0, [170, 128, 84]], [0.6, [190, 150, 102]], [1, [140, 106, 74]]]); g.fill();
+    // rows of scalloped feathers from the tail to the breast, each with a buff rim
+    g.save(); body(); g.clip();
+    for (let k = 0; k < 19; k++) for (let j = 0; j < 8; j++) {
+      // the rows bend with the body: up over the back, down under the breast
+      const u = k / 18, x = -0.78 + k * 0.083, v = j / 7 - 0.5, y = -0.2 + v * 0.72 + (k % 2) * 0.05 + (u - 0.5) ** 2 * 0.2 * Math.sign(v), big = 1.15 - u * 0.4;
+      plume(g, x + (R() - 0.5) * 0.045, y + (R() - 0.5) * 0.03, Math.PI + 0.12 - u * 0.75 + (R() - 0.5) * 0.35, 0.16 * big, 0.062 * big, mixc(buff, [226, 196, 150], R()), mixc(mixc(dark, [124, 88, 58], R()), buff, 0.12 + 0.2 * u));
+    }
+    g.restore();
+    // the folded wing: soft coverts, the blue patch between its white bars, long feathers crossing over the tail
+    for (let k = 5; k >= 0; k--) plume(g, -0.36 - k * 0.01, -0.3 - k * 0.026, Math.PI + 0.06 + k * 0.03, 0.52 - k * 0.015, 0.05, [196, 166, 126], [74, 54, 42], [48, 34, 28]);
+    for (let k = 0; k < 5; k++) { const x = -0.2 - k * 0.052; for (const [o, c, l] of [[-0.012, [248, 248, 244], 0.2], [0, [30, 32, 48], 0.17], [0.012, [58, 92, 190], 0.14]]) { g.fillStyle = rgba(c); g.beginPath(); g.ellipse(x - o, -0.19 - k * 0.006, 0.034, l * 0.5, 0.75, 0, TAU); g.fill(); } }
+    for (const [n, x, y, l] of [[6, -0.2, -0.33, 0.27], [6, -0.06, -0.32, 0.25], [5, 0.08, -0.33, 0.23], [4, 0.2, -0.35, 0.18]]) for (let k = 0; k < n; k++) plume(g, x - Math.abs(k - (n - 1) / 2) * 0.035, y - 0.12 + k * 0.052, Math.PI + 0.22 - k * 0.09, l, 0.056, [222, 188, 138], [92, 62, 42], [60, 40, 30]);
+    // neck and head: finely streaked, with a dark crown and a dark line through the eye
+    neck(); g.fillStyle = fade(g, 0, -1.02, 0, -0.2, [[0, [150, 112, 74]], [0.35, [220, 186, 140]], [0.7, [190, 148, 100]], [1, [160, 118, 78]]]); g.fill();
+    g.save(); neck(); g.clip();
+    for (let k = 0; k < 130; k++) { const y = -1.0 + R() * 0.82, x = 0.18 + R() * 0.6; g.strokeStyle = rgba(R() < 0.66 ? dark : [246, 224, 188], 0.18 + R() * 0.3); g.lineWidth = 0.013; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 0.035, y + 0.05); g.stroke(); }
+    for (let k = 0; k < 16; k++) plume(g, 0.26 + (k % 4) * 0.12, -0.46 + ((k / 4) | 0) * 0.085, 2.4, 0.13, 0.05, buff, dark);
+    g.fillStyle = rgba([70, 48, 36], 0.9); shape(g, [0.76, -0.93], [[0.62, -0.98, 0.46, -0.96, 0.34, -0.78], [0.2, -0.9], [0.4, -1.2], [0.8, -1.1]]); g.fill();
+    g.strokeStyle = rgba([60, 42, 34], 0.9); g.lineWidth = 0.034; g.beginPath(); g.moveTo(0.75, -0.85); g.quadraticCurveTo(0.56, -0.9, 0.38, -0.78); g.stroke();
+    g.restore();
+    // bill, orange with a dark saddle, and the eye
+    g.fillStyle = fade(g, 0, -0.9, 0, -0.72, [[0, [240, 156, 66]], [1, [196, 104, 40]]]); shape(g, [0.72, -0.9], [[0.8, -0.86, 0.84, -0.8, 0.96, -0.775], [1.0, -0.755, 0.98, -0.725, 0.94, -0.725], [0.84, -0.72, 0.76, -0.72, 0.72, -0.75]]); g.fill();
+    g.fillStyle = rgba([84, 56, 40], 0.75); shape(g, [0.76, -0.87], [[0.82, -0.84, 0.86, -0.8, 0.9, -0.785], [0.84, -0.77, 0.79, -0.78, 0.76, -0.8]]); g.fill();
+    g.strokeStyle = rgba([110, 60, 30], 0.8); g.lineWidth = 0.012; g.beginPath(); g.moveTo(0.95, -0.745); g.quadraticCurveTo(0.84, -0.755, 0.73, -0.775); g.stroke();
+    g.fillStyle = rgba([14, 10, 12]); g.beginPath(); g.arc(0.6, -0.885, 0.034, 0, TAU); g.fill(); g.fillStyle = rgba([255, 255, 255]); g.beginPath(); g.arc(0.612, -0.898, 0.012, 0, TAU); g.fill();
+    // light from above, shade toward the water
+    g.save(); g.globalCompositeOperation = "source-atop"; g.fillStyle = fade(g, 0, -1.02, 0, 0.08, [[0, [255, 246, 224], 0.26], [0.42, [255, 246, 224], 0.1], [0.62, [30, 40, 60], 0], [1, [30, 46, 66], 0.5]]); g.fillRect(-1.12, -1.08, 2.2, 1.24); g.restore();
+  });
+  const duckling = () => pic("duckling", duckU() * 1.3 * 0.62, -0.8, -1.06, 1.0, 0.14, (g) => {
+    const R = rng(12), yel = [248, 212, 98], brn = [116, 84, 50];
+    const body = () => shape(g, [-0.68, -0.34], [[-0.5, -0.42, -0.3, -0.5, 0.0, -0.5], [0.26, -0.5, 0.52, -0.42, 0.54, -0.16], [0.54, 0.0, 0.46, 0.08, 0.36, 0.08], [-0.4, 0.08], [-0.6, 0.0, -0.66, -0.16, -0.68, -0.34]]);
+    const head = () => { g.beginPath(); g.ellipse(0.38, -0.72, 0.27, 0.25, 0, 0, TAU); };
+    body(); g.fillStyle = fade(g, 0, -0.5, 0, 0.08, [[0, [180, 142, 70]], [0.45, yel], [1, [214, 168, 72]]]); g.fill();
+    // down that stands off the edges a little
+    const fluff = (n, cx, cy, rx, ry, c) => { for (let k = 0; k < n; k++) { const a = R() * TAU, d = 0.55 + R() * 0.48, x = cx + Math.cos(a) * rx * d, y = cy + Math.sin(a) * ry * d; if (y > 0.05) continue; g.strokeStyle = rgba(mixc(c, R() < 0.5 ? [255, 240, 170] : [190, 146, 62], R() * 0.6), 0.75); g.lineWidth = 0.022; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 0.05, y + Math.sin(a) * 0.05); g.stroke(); } };
+    fluff(150, -0.06, -0.2, 0.6, 0.31, yel);
+    // brown back with yellow spots, and a stub of a wing
+    g.fillStyle = rgba(brn, 0.85); shape(g, [-0.66, -0.35], [[-0.44, -0.46, -0.2, -0.53, 0.06, -0.5], [0.16, -0.42, 0.1, -0.34, -0.06, -0.32], [-0.3, -0.28, -0.46, -0.24, -0.62, -0.24]]); g.fill();
+    g.fillStyle = rgba(yel); g.beginPath(); g.ellipse(-0.36, -0.36, 0.07, 0.04, -0.2, 0, TAU); g.fill(); g.beginPath(); g.ellipse(-0.02, -0.41, 0.06, 0.035, 0, 0, TAU); g.fill();
+    for (let k = 0; k < 6; k++) plume(g, 0.06 - k * 0.02, -0.26 + k * 0.022, Math.PI - 0.12, 0.26, 0.04, [240, 200, 100], [150, 110, 58]);
+    head(); g.fillStyle = fade(g, 0, -0.98, 0, -0.46, [[0, [226, 186, 86]], [0.4, [255, 224, 118]], [1, [232, 188, 80]]]); g.fill(); fluff(110, 0.38, -0.72, 0.27, 0.25, yel);
+    g.save(); head(); g.clip(); g.fillStyle = rgba(brn, 0.9); shape(g, [0.6, -0.84], [[0.46, -0.93, 0.28, -0.9, 0.16, -0.64], [0.0, -0.7], [0.2, -1.1], [0.6, -1.05]]); g.fill();
+    g.strokeStyle = rgba(brn, 0.9); g.lineWidth = 0.04; g.beginPath(); g.moveTo(0.66, -0.72); g.quadraticCurveTo(0.44, -0.77, 0.2, -0.68); g.stroke(); g.restore();
+    g.fillStyle = fade(g, 0, -0.8, 0, -0.62, [[0, [150, 116, 96]], [1, [92, 68, 60]]]); shape(g, [0.6, -0.8], [[0.7, -0.76, 0.76, -0.72, 0.86, -0.7], [0.9, -0.67, 0.86, -0.64, 0.8, -0.64], [0.72, -0.63, 0.66, -0.64, 0.6, -0.66]]); g.fill();
+    g.fillStyle = rgba([12, 10, 12]); g.beginPath(); g.arc(0.46, -0.765, 0.045, 0, TAU); g.fill(); g.fillStyle = rgba([255, 255, 255]); g.beginPath(); g.arc(0.476, -0.782, 0.017, 0, TAU); g.fill();
+    g.save(); g.globalCompositeOperation = "source-atop"; g.fillStyle = fade(g, 0, -1, 0, 0.08, [[0, [255, 250, 226], 0.2], [0.5, [255, 250, 226], 0], [1, [60, 60, 60], 0.42]]); g.fillRect(-0.8, -1.06, 1.8, 1.2); g.restore();
+  });
+  // how big she is where she swims, and where each one is: she leads, and the little ones paddle to keep up
+  const duckSize = () => duckU() * mix(0.8, 1.3, clamp((ducks.y - S.yH) / (S.yB - S.yH), 0, 1));
   function drawDucks(g, t) {
-    const D = ducks, fy = clamp((D.y - S.yH) / (S.yB - S.yH), 0, 1), z = Math.max(LU * 2.4, W * 0.026) * mix(0.8, 1.3, fy);
-    const wake = rgba(mixc(shade(PAL[season].water), [255, 255, 255], 0.5), 0.45);
-    const one = (x, y, k, small) => {
-      const s = small ? 0.55 : 1, zz = z * s, f = D.dir, bob = Math.sin(t * 0.004 + D.ph + k) * zz * 0.05;
-      // a V of ripples spreading behind
-      g.strokeStyle = wake; g.lineWidth = Math.max(cw * 0.8, zz * 0.08);
-      g.beginPath(); g.moveTo(x + f * zz * 0.3, y); g.lineTo(x - f * zz * 2.2, y - zz * 0.25); g.moveTo(x + f * zz * 0.3, y + zz * 0.05); g.lineTo(x - f * zz * 2.2, y + zz * 0.35); g.stroke();
-      g.save(); g.translate(x, y + bob); g.scale(f, 1);
-      g.fillStyle = rgba(shade(small ? [214, 184, 96] : [128, 98, 70])); g.beginPath(); g.ellipse(0, -zz * 0.18, zz * 0.62, zz * 0.26, 0, 0, TAU); g.fill();
-      g.fillStyle = rgba(shade(small ? [190, 160, 80] : [96, 72, 52])); g.beginPath(); g.moveTo(-zz * 0.5, -zz * 0.3); g.lineTo(-zz * 0.78, -zz * 0.42); g.lineTo(-zz * 0.55, -zz * 0.12); g.closePath(); g.fill();
-      g.fillStyle = rgba(shade(small ? [226, 198, 110] : [110, 86, 62])); g.beginPath(); g.arc(zz * 0.42, -zz * 0.55, zz * 0.2, 0, TAU); g.fill();
-      g.fillStyle = rgba(shade([228, 140, 50])); g.fillRect(zz * 0.56, -zz * 0.58, zz * 0.2, zz * 0.08);
-      g.fillStyle = rgba([12, 12, 14]); g.fillRect(zz * 0.44, -zz * 0.62, zz * 0.07, zz * 0.07);
-      g.restore();
-    };
-    one(D.x, D.y, 0, false);
-    for (let k = 1; k <= D.n; k++) one(D.x - D.dir * z * (0.9 + k * 1.05), D.y + Math.sin(k * 1.7) * z * 0.12, k, true);
+    const D = ducks, z = duckSize(), row = [];
+    for (let k = D.n; k >= 0; k--) row.push([k ? D.x - D.dir * z * (1.05 + k * 1.12) + Math.sin(t * 0.0011 + k * 2.4) * z * 0.1 : D.x, D.y + (k ? Math.sin(k * 1.7) * z * 0.13 : 0), z * (k ? 0.6 : 1), k]);
+    const put = (p, x, y, s, k, m) => { g.save(); g.translate(x, y); g.scale(D.dir * s, s * m); g.rotate(Math.sin(t * (k ? 0.006 : 0.003) + k * 1.9) * (k ? 0.05 : 0.02)); lay(g, p); g.restore(); };
+    // reflections first, broken by the ripples
+    g.save(); g.globalAlpha = 0.4; for (const [x, y, s, k] of row) put(k ? duckling() : duckHen(), x, y + s * 0.05, s, k, -0.72); g.restore();
+    breakUp(g, Math.min(row[0][0], D.x) - z, Math.max(row[0][0], D.x) + z, D.y + z * 0.12, D.y + z * 0.95, Math.max(1.5, z * 0.075), t);
+    for (const [x, y, s, k] of row) {
+      const bob = Math.sin(t * 0.004 + D.ph + k) * s * 0.025;
+      g.save(); g.beginPath(); g.rect(x - s * 2, y - s * 2, s * 4, s * 2); g.clip(); put(k ? duckling() : duckHen(), x, y + bob, s, k, 1); g.restore();
+    }
+  }
+  // the wake: fine lines spreading behind each one, and a bright ring where it sits in the water
+  function drawWakes(g, t) {
+    const D = ducks, z = duckSize(), c = mixc(shade(PAL[season].water), [255, 255, 255], 0.62);
+    for (let k = 0; k <= D.n; k++) {
+      const s = z * (k ? 0.6 : 1), x = k ? D.x - D.dir * z * (1.05 + k * 1.12) + Math.sin(t * 0.0011 + k * 2.4) * z * 0.1 : D.x, y = D.y + (k ? Math.sin(k * 1.7) * z * 0.13 : 0), f = D.dir;
+      g.lineWidth = Math.max(0.8, s * 0.035);
+      for (const [o, l, a] of [[0, 2.4, 0.6], [0.13, 1.8, 0.4], [0.26, 1.2, 0.28]]) for (const side of [-1, 1]) {
+        const gr = g.createLinearGradient(x + f * s * 0.5, 0, x - f * s * l, 0); gr.addColorStop(0, rgba(c, a)); gr.addColorStop(1, rgba(c, 0));
+        if (side < 0 && k === 0 && o === 0) continue;
+        g.strokeStyle = gr; g.beginPath(); g.moveTo(x + f * s * (0.56 - o), y + side * s * 0.02);
+        g.quadraticCurveTo(x - f * s * l * 0.4, y + s * side * (0.1 + o * 0.5) + Math.sin(t * 0.003 + k + o * 9) * s * 0.012, x - f * s * l, y + s * side * (0.24 + o)); g.stroke();
+      }
+      g.strokeStyle = rgba(mixc(c, [255, 255, 255], 0.3), 0.5); g.lineWidth = Math.max(0.8, s * 0.04); g.beginPath(); g.moveTo(x - f * s * 0.6, y - s * 0.02); g.quadraticCurveTo(x, y + s * 0.05, x + f * s * 0.62, y - s * 0.03); g.stroke();
+    }
+  }
+
+  // ── putting them in the picture. Each has a box of whole dots round it; `over` ones pass in front of the tree
+  // and grass, the others are only seen against sky and water. `after` is drawn in its own light, on top.
+  const zooC = document.createElement("canvas"), zg = zooC.getContext("2d"), frontC = document.createElement("canvas"), fg = frontC.getContext("2d");
+  let zoo = [], front = new Float32Array(0), inZoo = null;
+  function box(x0, y0, x1, y1, over, draw, after) {
+    const q0 = Math.max(0, Math.floor(x0 / cw)), r0 = Math.max(0, Math.floor(y0 / ch)), q1 = Math.min(cols, Math.ceil(x1 / cw)), r1 = Math.min(rows, Math.ceil(y1 / ch));
+    if (q1 > q0 && r1 > r0) zoo.push({ q0, r0, q1, r1, over, draw, after });
+  }
+  function freshPics() { const key = cols + "x" + rows + ":" + DPR; if (key !== picKey) { pics.clear(); picKey = key; } }
+  // make the season's pictures ahead of time, one in each quiet moment, so no animal's arrival is felt
+  function warmUp() {
+    const idle = window.requestIdleCallback || ((f) => setTimeout(f, 60)), wet = season === "spring" || season === "summer";
+    const list = [() => birdBody(0), () => birdBody(1), birdWing, ...(wet ? [duckHen, duckling, () => flipper(0), () => flipper(1), () => fluke(0), () => fluke(1), stalk, whaleBody] : [])];
+    const next = () => { freshPics(); const f = list.shift(); if (f) { f(); idle(next); } };
+    idle(next);
+  }
+  function gatherZoo(t) {
+    zoo = [];
+    freshPics();
+    if (ducks) { const z = duckSize(), far = ducks.x - ducks.dir * z * (1.05 + ducks.n * 1.12), a = Math.min(ducks.x, far) - z * 2, b = Math.max(ducks.x, far) + z * 2; box(a, ducks.y - z * 1.2, b, ducks.y + z * 1.2, false, (g) => drawDucks(g, t), (g) => drawWakes(g, t)); }
+    const puffs = drops.filter((d) => d.m);
+    if (whale || puffs.length || foams.length) {
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const add = (a, b, c, d) => { x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, c); y1 = Math.max(y1, d); };
+      if (whale) { const s = whale.sz; if (whale.kind === "tail") add(whale.x - s * 0.55, whale.y - s * 0.95, whale.x + s * 0.55, whale.y + s * 0.75); else {
+        const [x, y, a] = whalePose(whale, clamp((t - whale.t0) / whale.dur, 0, 1)), dx = Math.abs(Math.cos(a)) * s * 0.62, dy = Math.abs(Math.sin(a)) * s * 0.62, e = s * 0.3; // its length, tilted, and room for the tail and flippers
+        add(x - dx - e, y - dy - e, x + dx + e, whale.y + s * 0.6);
+      } }
+      for (const d of puffs) { const r = d.m * 1.5; add(d.x - r, d.y - r, d.x + r, d.y + r); }
+      for (const f of foams) add(f.x - f.r * 1.3, f.y - f.r * 0.3, f.x + f.r * 1.3, f.y + f.r * 0.3);
+      box(x0, y0, x1, y1, false, (g) => { drawPuffs(g, true); if (whale) drawWhale(g, t); }, (g) => { drawFoam(g, t); drawPuffs(g, false); });
+    }
+    if (bird) { const z = birdU() * 1.5; box(bird.x - z, bird.y - z * 1.3, bird.x + z, bird.y + z * 0.8, true, (g) => drawBird(g, t)); }
+    if (front.length !== cols * rows * 4) front = new Float32Array(cols * rows * 4);
+    inZoo = zoo.length ? zoo.reduce((a, z) => [Math.min(a[0], z.q0), Math.min(a[1], z.r0), Math.max(a[2], z.q1), Math.max(a[3], z.r1)], [cols, rows, 0, 0]) : null;
+    if (drops.length) inZoo = [0, 0, cols, rows];
+  }
+  function drawZoo() {
+    // the light of the hour, as one wash: the same darkening and tint that shade() gives the scenery
+    const l = L.light * 0.88, T = mixc(L.hor, [20, 30, 60], L.night ? 0.6 : 0), A = clamp(1 - l, 0.12, 1), wash = rgba([T[0] * 0.12 / A, T[1] * 0.12 / A, T[2] * 0.12 / A], A);
+    drawDrops(true);
+    for (const z of zoo) {
+      // a big one on a sharp screen is drawn a little coarser: it doesn't show, and it costs half as much
+      const nq = z.q1 - z.q0, nr = z.r1 - z.r0, full = cw * DPR, fine = nq * nr * full * full > 4e5 ? 0.7 : 1, cp = full * fine, w = Math.ceil(nq * cp), h = Math.ceil(nr * cp);
+      if (zooC.width < w || zooC.height < h) { zooC.width = Math.max(zooC.width, w); zooC.height = Math.max(zooC.height, h); }
+      zg.setTransform(1, 0, 0, 1, 0, 0); zg.globalCompositeOperation = "source-over"; zg.globalAlpha = 1; zg.clearRect(0, 0, w, h);
+      zg.setTransform(DPR * fine, 0, 0, DPR * fine, -z.q0 * cp, -z.r0 * cp); zg.imageSmoothingEnabled = true; zg.imageSmoothingQuality = "medium"; zg.lineCap = "round";
+      z.draw(zg);
+      zg.globalCompositeOperation = "source-atop"; zg.fillStyle = wash; zg.fillRect(z.q0 * cw, z.r0 * ch, nq * cw, nr * ch);
+      // warmer on the side of the sun, most when it is low
+      if (!L.night) {
+        const lit = 0.1 + 0.16 * (1 - smooth(0.6, 1, L.light)), gr = zg.createLinearGradient(S.sunX, 0, (z.q0 + z.q1) / 2 * cw > S.sunX ? z.q1 * cw : z.q0 * cw, 0);
+        gr.addColorStop(0, rgba(sunC, lit)); gr.addColorStop(1, rgba(sunC, 0)); zg.fillStyle = gr; zg.fillRect(z.q0 * cw, z.r0 * ch, nq * cw, nr * ch);
+      }
+      zg.globalCompositeOperation = "source-over"; if (z.after) z.after(zg);
+      // whatever is in front of it, dot by dot: fronds, ropes, falling leaves, ferns, beams of light
+      if (frontC.width < nq || frontC.height < nr) { frontC.width = Math.max(frontC.width, nq); frontC.height = Math.max(frontC.height, nr); }
+      const im = fg.createImageData(nq, nr), d = im.data, td = tileImg.data;
+      for (let r = 0, j = 0; r < nr; r++) for (let q = 0, i = (z.r0 + r) * cols + z.q0; q < nq; q++, i++, j += 4) {
+        if (!z.over && kind[i] !== 1 && kind[i] !== 2) { d[j] = td[i * 4]; d[j + 1] = td[i * 4 + 1]; d[j + 2] = td[i * 4 + 2]; d[j + 3] = 255; continue; }
+        const a = front[i * 4 + 3]; if (a < 0.01) continue;
+        d[j] = front[i * 4] / a; d[j + 1] = front[i * 4 + 1] / a; d[j + 2] = front[i * 4 + 2] / a; d[j + 3] = a * 255;
+      }
+      fg.putImageData(im, 0, 0);
+      zg.setTransform(1, 0, 0, 1, 0, 0); zg.globalCompositeOperation = "source-atop"; zg.imageSmoothingEnabled = false; zg.drawImage(frontC, 0, 0, nq, nr, 0, 0, nq * cp, nr * cp);
+      ctx.imageSmoothingEnabled = fine < 1; ctx.drawImage(zooC, 0, 0, nq * cp, nr * cp, z.q0 * full, z.r0 * full, nq * full, nr * full); ctx.imageSmoothingEnabled = false;
+    }
+    drawDrops(false);
   }
 
   // Everything that moves on its own layer: laid over the scene after the lake's reflections.
-  function paintFx(t, dt) {
-    const wdt = dt;
-    fxOn = ripples.length > 0 || !!whale || drops.length > 0 || lanterns.length > 0 || !!bird || !!ducks;
+  function paintFx(t) {
+    fxOn = ripples.length > 0 || lanterns.length > 0;
     if (!fxOn) return;
     fxc.setTransform(1, 0, 0, 1, 0, 0); fxc.clearRect(0, 0, cols, rows); fxc.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
     drawRipples(fxc);
     for (const l of lanterns) drawLantern(fxc, l, t);
-    if (ducks) drawDucks(fxc, t);
-    if (whale) drawWhale(fxc, t);
-    stepDrops(fxc, wdt);
-    if (bird) drawBird(fxc, t);
   }
 
   /* ── ferns, ivy, vines and reeds, in layers ────────────────────────── */
@@ -1321,7 +1654,7 @@
     if (q < 0 || r < 0 || q >= cols || r >= rows) return;
     const i = r * cols + q;
     if (a <= stA[i]) return;
-    stC[i] = col; stA[i] = a; stO[i] = stOcc;
+    stC[i] = col; stA[i] = a; stO[i] = stOcc; stG[i] = glint;
   }
   // A straight round line, such as a rope or the edge of the seat. The dots along its edges are only partly
   // covered, so it leans smoothly instead of in steps; it is lit on its top or left side.
@@ -1413,6 +1746,7 @@
       const near = Math.random() < 0.55, x = near ? S.sunX + (Math.random() + Math.random() - 1) * W * 0.12 : Math.random() * W;
       sparkles.push({ x, y: mix(S.yH + ch, S.yB - ch * 0.5, Math.random() ** 0.8), age: 0, life: 0.6 + Math.random() * 1.6 });
     }
+    glint = 1;
     for (let k = sparkles.length - 1; k >= 0; k--) {
       const s = sparkles[k];
       s.age += dt;
@@ -1426,6 +1760,7 @@
         const i = Math.floor(s.y / ch) * cols + Math.floor(x / cw); if (kind[i] === 2 && midP[i * 4 + 3] < 0.3) stamp(x, s.y, col, a * e);
       }
     }
+    glint = 0;
     // falling leaves, flakes or fluff
     const P = PAL[season];
     for (const f of fall) {
@@ -1554,7 +1889,9 @@
     // only the tips of the fronds being cut off at the grass; the hills and sky keep their own gentler squeeze
     const sq = Math.max(1.3, (rH - 1) / Math.max(1, rB - rH));
     // each cell becomes one dot of its own colour; stamps (ropes, sparkles, leaves, snow) replace a dot's colour
+    const zq0 = inZoo ? inZoo[0] : 0, zq1 = inZoo ? inZoo[2] : 0, zr0 = inZoo ? inZoo[1] : 0, zr1 = inZoo ? inZoo[3] : 0;
     for (let r = 0, i = 0; r < rows; r++) {
+      const zr = r >= zr0 && r < zr1;
       const below = r - rH, rm = Math.round(rH - below * 1.3), rm2 = Math.round(rH - below * sq), fade = 1 - 0.35 * clamp(below / (rB - rH), 0, 1);
       const wob = ice ? 0 : Math.round(Math.sin(r * 0.9 + now * 0.0015) * (0.6 + below * 0.05) + Math.sin(r * 0.37 - now * 0.0009) * 0.6);
       for (let q = 0; q < cols; q++, i++) {
@@ -1577,7 +1914,7 @@
           const o = shadeAt(shR[r], q);
           if (o > 0) { const a = shA * o; R0 = mix(R0, shCol[0], a); G0 = mix(G0, shCol[1], a); B0 = mix(B0, shCol[2], a); }
         }
-        if (fd && fd[i * 4 + 3] && (kind[i] === 1 || kind[i] === 2 || (birdBox && q * cw >= birdBox[0] && q * cw <= birdBox[2] && r * ch >= birdBox[1] && r * ch <= birdBox[3]))) { const a = fd[i * 4 + 3] / 255; R0 = mix(R0, fd[i * 4], a); G0 = mix(G0, fd[i * 4 + 1], a); B0 = mix(B0, fd[i * 4 + 2], a); }
+        if (fd && fd[i * 4 + 3] && (kind[i] === 1 || kind[i] === 2)) { const a = fd[i * 4 + 3] / 255; R0 = mix(R0, fd[i * 4], a); G0 = mix(G0, fd[i * 4 + 1], a); B0 = mix(B0, fd[i * 4 + 2], a); }
         // the plants in the middle distance: in front of the lake and trunk, behind the swing
         const m = midP[i * 4 + 3];
         if (m > 0) { R0 = R0 * (1 - m) + midP[i * 4]; G0 = G0 * (1 - m) + midP[i * 4 + 1]; B0 = B0 * (1 - m) + midP[i * 4 + 2]; }
@@ -1590,10 +1927,20 @@
         const w = nearP[i * 4 + 3];
         if (w > 0) { R0 = R0 * (1 - w) + nearP[i * 4]; G0 = G0 * (1 - w) + nearP[i * 4 + 1]; B0 = B0 * (1 - w) + nearP[i * 4 + 2]; }
         // the beams of light in the air
+        let beam = 0;
         if (rayK) {
           const u = q / RAY, v = r / RAY, a = u | 0, b = v | 0, fu = u - a, fv = v - b, j = b * rayW + a;
           const e = rayK * ((ray[j] * (1 - fu) + ray[j + 1] * fu) * (1 - fv) + (ray[j + rayW] * (1 - fu) + ray[j + rayW + 1] * fu) * fv);
+          beam = e;
           R0 += sunC[0] * e * (1 - R0 / 290); G0 += sunC[1] * e * (1 - G0 / 290); B0 += sunC[2] * e * (1 - B0 / 290);
+        }
+        // near an animal, keep apart all that lies in front of it, to lay over it again (see drawZoo)
+        if (zr && q >= zq0 && q < zq1) {
+          let x = m > 0 ? midP[i * 4] : 0, y = m > 0 ? midP[i * 4 + 1] : 0, z = m > 0 ? midP[i * 4 + 2] : 0, o = m;
+          if (stA[i] > 0 && !stG[i]) { const a = stA[i], c = stC[i]; x = mix(x, c[0], a); y = mix(y, c[1], a); z = mix(z, c[2], a); o += (1 - o) * a; }
+          if (w > 0) { x = x * (1 - w) + nearP[i * 4]; y = y * (1 - w) + nearP[i * 4 + 1]; z = z * (1 - w) + nearP[i * 4 + 2]; o += (1 - o) * w; }
+          if (beam > 0.004) { const a = beam * (sunC[0] + sunC[1] + sunC[2]) / 870; x = x * (1 - a) + sunC[0] * beam; y = y * (1 - a) + sunC[1] * beam; z = z * (1 - a) + sunC[2] * beam; o += (1 - o) * a; }
+          front[i * 4] = x; front[i * 4 + 1] = y; front[i * 4 + 2] = z; front[i * 4 + 3] = o;
         }
         // a little grain from dot to dot, like a printed picture
         const k = 1.08 + ((((q * 73856093) ^ (r * 19349663)) >>> 0) % 97) / 97 * 0.1 - 0.05;
@@ -1604,6 +1951,7 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(tile, 0, 0, cols * cw * DPR, rows * ch * DPR);
+    if (inZoo) drawZoo();
     // the dot screen on top: dark between the dots, clear inside them. By day the gaps are only half dark,
     // so noon is as bright as it should be; at night they are nearly black
     ctx.globalAlpha = mix(0.8, 0.42, smooth(0.45, 0.95, L.light));
@@ -1667,10 +2015,10 @@
     L = lightAt(hour);
     stepGust(t);
     stepSwing(t, dt);
-    stepLanterns(dt); stepBird(t); stepDucks(t, dt);
+    stepLanterns(dt); stepBird(t); stepDucks(t, dt); stepWhale(t); stepDrops(dt);
     for (let k = ripples.length - 1; k >= 0; k--) { ripples[k].age += dt; if (ripples[k].age > (ripples[k].life || 3.2)) ripples.splice(k, 1); }
     paintScene(t);
-    paintFx(t, dt);
+    paintFx(t); gatherZoo(t);
     layPlants(t, dt);
     stampThings(t, dt);
     present();
@@ -1741,7 +2089,7 @@
     const open = !panel.classList.contains("open");
     panel.classList.toggle("open", open); toggle.setAttribute("aria-expanded", String(open));
   });
-  for (const b of seasonChips) b.addEventListener("click", () => { season = b.dataset.season; syncSeason(); placeFall(); buildKinds(); });
+  for (const b of seasonChips) b.addEventListener("click", () => { season = b.dataset.season; syncSeason(); placeFall(); buildKinds(); warmUp(); });
   syncSeason();
 
   /* ── setup ────────────────────────────────────────────────────────── */
@@ -1764,11 +2112,11 @@
     paint.height = tile.height = fx.height = rows;
     fin = new Float32Array(cols * rows * 3);
     tileImg = tc.createImageData(cols, rows);
-    stC = new Array(cols * rows); stA = new Float32Array(cols * rows); stO = new Uint8Array(cols * rows);
+    stC = new Array(cols * rows); stA = new Float32Array(cols * rows); stO = new Uint8Array(cols * rows); stG = new Uint8Array(cols * rows);
     layout();
     buildDots();
     buildKinds();
-    placeFall();
+    placeFall(); warmUp();
     sparkles.length = 0;
   }
   resize();
