@@ -63,7 +63,7 @@
   //   s, a   along the bending spine (0 snout .. 1 tail tip) and across it, signed, in body lengths
   //   hx, hy in the rigid frame of the head: forward and to the right, in body lengths
   //   sx, sy screen-space directions of the local "right" axis, for turning normals and fin rays
-  const F = { s: 0, a: 0, hx: 0, hy: 0, tx: 1, ty: 0, px: 0, py: 1, htx: 1, hty: 0 };
+  const F = { s: 0, a: 0, hx: 0, hy: 0, tx: 1, ty: 0, px: 0, py: 1, htx: 1, hty: 0, season: "summer" };
 
   // Normal on screen for a point that sits `across` (-1..1) over a body whose right-hand side
   // points along (px, py) in screen space.
@@ -446,7 +446,7 @@
   };
 
   /* Lotus on a lily pad, floating on the surface. */
-  const LOTUS = { pad: [66, 120, 58], vein: [96, 150, 80], petal: [240, 168, 192], base: [252, 232, 236], heart: [236, 196, 70] };
+  const LOTUS = { pad: [66, 120, 58], vein: [96, 150, 80], autumnPad: [158, 112, 54], autumnVein: [196, 152, 84], petal: [240, 168, 192], base: [252, 232, 236], heart: [236, 196, 70] };
   const lotus = {
     radial: true,
     surface: true,
@@ -474,7 +474,9 @@
       const wedge = Math.abs(((ang + Math.PI) % TAU) - Math.PI);
       if (wedge < 0.16 * (r / 0.5)) return false;
       const vein = Math.abs(fract(ang / TAU * 18) - 0.5) < 0.07 && r > 0.08;
-      return put(vein ? LOTUS.vein : LOTUS.pad, lit(hx * 0.3, hy * 0.3) * (r > 0.46 ? 0.8 : 1), 1, vein ? lineGlyph(hx, hy) : "");
+      const turned = F.season === "autumn"; // its pad browns with the others
+      const col = vein ? (turned ? LOTUS.autumnVein : LOTUS.vein) : turned ? LOTUS.autumnPad : LOTUS.pad;
+      return put(col, lit(hx * 0.3, hy * 0.3) * (r > 0.46 ? 0.8 : 1), 1, vein ? lineGlyph(hx, hy) : "");
     },
   };
 
@@ -1123,7 +1125,7 @@ void main() {
   const LEAFY = {
     spring: { fern: [128, 188, 82], reed: [104, 160, 82], broad: [86, 150, 76], vine: [122, 178, 84], pads: [[92, 156, 74], [112, 172, 84]], maple: [[134, 184, 72], [160, 200, 88], [112, 168, 66]] },
     summer: { fern: [96, 168, 72], reed: [74, 134, 70], broad: [60, 138, 84], vine: [84, 148, 66], pads: [[64, 128, 62], [80, 146, 68], [54, 114, 62]], maple: [[72, 138, 58], [92, 158, 66], [58, 120, 56]] },
-    autumn: { fern: [206, 138, 54], reed: [172, 146, 74], broad: [134, 128, 60], vine: [178, 74, 44], pads: [[128, 132, 60], [166, 142, 62], [142, 98, 54]], maple: MAPLE_COLS },
+    autumn: { fern: [206, 138, 54], reed: [172, 146, 74], broad: [134, 128, 60], vine: [178, 74, 44], pads: [[164, 116, 52], [176, 142, 66], [142, 98, 54]], maple: MAPLE_COLS },
     winter: { fern: [206, 220, 224], reed: [204, 192, 168], broad: null, vine: null, pads: null, maple: null },
   };
 
@@ -1554,6 +1556,7 @@ void main() {
       htx /= hl; hty /= hl;
       if (sp.radial) { htx = Math.cos(c.heading); hty = Math.sin(c.heading); }
       F.htx = htx; F.hty = hty;
+      F.season = this.season;
       F.cell = cw / L; // so a thin tail is never thinner than a cell, which would leave gaps in it
       const night = night0;
       const sub = this.cw <= 6 ? CENTRE : SUB;
