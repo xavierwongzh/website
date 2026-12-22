@@ -787,14 +787,23 @@
   const spirits = [];
   const most = () => (W < 700 || !gl ? 6 : season === "winter" ? 10 : 13);
   let nextIn = 0;
-  // Bring an animal into the wood: it walks in from the side, or gathers itself out of petals where it stands.
+  // How far an animal reaches past its feet right now, nose, antlers and tail included: [left, right].
+  function spanOf(s) {
+    let l = 0, r = 0;
+    for (const q of shapeOf(s).parts) { l = Math.max(l, s.x - q.ax + q.ra, s.x - q.bx + q.rb); r = Math.max(r, q.ax + q.ra - s.x, q.bx + q.rb - s.x); }
+    // the flowers stand a little proud of the body, and the layers slide with the view
+    const more = unitOf(s) * 0.1 + PAD * 0.6;
+    return [l + more, r + more];
+  }
+  // Stand it just out of view, on the side it will walk in from.
+  function offstage(s) { const [l, r] = spanOf(s); s.x = s.dir > 0 ? -r : W + l; }
+  // Bring an animal into the wood: most walk in from the side, some gather themselves out of petals where they stand.
   function arrive(kind, o) {
-    const c = CAST[kind], layer = (o && o.layer) || c.on[Math.random() < 0.6 ? 0 : (Math.random() * c.on.length) | 0], phone = W < 700;
+    const c = CAST[kind], layer = (o && o.layer) || c.on[Math.random() < 0.6 ? 0 : (Math.random() * c.on.length) | 0];
     // room for only two great ones at a time on the bank itself
     const s = { kind, layer: layer === 3 && !(o && o.layer) && c.size > 0.75 && spirits.filter((q) => q.layer === 3 && q.size > 0.75).length > 1 ? 2 : layer, size: c.size, speed: c.speed * (0.85 + Math.random() * 0.3), dir: Math.random() < 0.5 ? 1 : -1, ph: Math.random() * TAU, state: "walk", timer: 5 + Math.random() * 9, look: 0, graze: 0, skin: null, perch: null, show: 1, life: 45 + Math.random() * 60, lane: Math.random(), x: 0 };
-    const u = unitOf(s);
     if (o && o.x !== undefined) s.x = o.x;
-    else if (Math.random() < 0.45 && !phone) s.x = s.dir > 0 ? -u * 1.2 : W + u * 1.2;
+    else if (Math.random() < 0.7) { offstage(s); s.timer = 10 + Math.random() * 12; }
     else {
       // somewhere with room
       let best = -1;
@@ -813,7 +822,7 @@
   function placeSpirits() {
     spirits.length = 0;
     const phone = W < 700;
-    // The keeper of the wood is there from the start and stays: a tiger in winter, a stag the rest of the year.
+    // The keeper of the wood is there from the start: a tiger in winter, a stag the rest of the year. It wanders off like the others, but always comes back.
     arrive(season === "winter" ? "tiger" : "stag", { layer: 3, x: W * (phone ? 0.44 : 0.42), dir: 1, show: 0.12, life: 1e9, state: "walk", timer: 7, lane: 0.35 });
     arrive("rabbit", { layer: 3, x: W * 0.17, dir: 1, show: 0, state: "rest", timer: 5 });
     if (!phone) arrive("doe", { layer: 2, x: W * 0.7, dir: -1, show: 0, state: "rest", timer: 6 });
@@ -842,11 +851,10 @@
 
   function stepSpirit(s, dt) {
     s.timer -= dt;
-    // gathering itself, or letting go again when its time is up
+    // when its time is up it heads out of the wood the way it is facing
     s.life -= dt;
-    if (s.life < 0) s.leaving = true;
-    s.show = clamp(s.show + (s.leaving ? -dt / 4.5 : dt / 4), 0, 1);
-    if (s.leaving && s.show <= 0) { s.gone = true; return; }
+    if (s.life < 0 && s.kind !== "owl") s.out = true;
+    s.show = clamp(s.show + dt / 4, 0, 1);
     if (s.timer < 0 || s.lookTo === undefined) { s.lookTo = Math.round(Math.random() * 2 - 1); if (s.kind === "owl") s.timer = 3 + Math.random() * 6; }
     s.look += ((s.lookTo || 0) - s.look) * Math.min(1, dt * 2);
     if (s.kind === "owl") return;
@@ -860,27 +868,29 @@
       }
       s.x += s.dir * s.speed * u * dt * 2.2 * air;
       s.ph += dt * (hop ? 4.2 : 2.4 * (s.speed / 0.055) ** 0.7);
-      // The keeper stays where it can be seen.
-      if (s.life > 1e6 && (s.x - W / 2) * s.dir > W * 0.3) s.dir *= -1;
-      // One that wanders off the edge comes back later, or makes room for another.
-      if ((s.x < -u * 1.3 && s.dir < 0) || (s.x > W + u * 1.3 && s.dir > 0)) {
-        if (s.life < 1e6 && Math.random() < 0.5) { s.gone = true; return; }
-        s.state = "away"; s.timer = 3 + Math.random() * 7;
+      // Nothing holds them in the picture. Once the last of one is out of view it comes back later, or makes room for another.
+      if (s.x < 0 || s.x > W) {
+        const [l, r] = spanOf(s);
+        if (s.dir < 0 ? s.x + r < 0 : s.x - l > W) {
+          if (s.out || (s.life < 1e6 && Math.random() < 0.5)) { s.gone = true; return; }
+          s.state = "away"; s.timer = 4 + Math.random() * 9;
+          return;
+        }
       }
       if (s.timer < 0) {
-        // stop somewhere clear of the others
+        // stop somewhere clear of the others, half out of the picture if it likes
         const crowded = spirits.some((o) => o !== s && o.layer === s.layer && o.perch === null && o.state !== "walk" && Math.abs(o.x - s.x) < (u + unitOf(o)) * 0.7);
-        if (crowded || s.x < u * 0.6 || s.x > W - u * 0.6) s.timer = 1.5;
+        if (crowded || s.out || s.x < 0 || s.x > W) s.timer = 1.5;
         else { s.state = "rest"; s.timer = 4 + Math.random() * 6; s.grazes = !hop && Math.random() < 0.65; if (s.life > 1e6) hush(s); }
       }
     } else if (s.state === "away") {
-      // Back in from either side, walking toward the middle.
-      if (s.timer < 0) { s.dir = Math.random() < 0.5 ? 1 : -1; s.x = s.dir > 0 ? -u * 1.2 : W + u * 1.2; s.state = "walk"; s.timer = 8 + Math.random() * 10; }
+      // Back in from either side.
+      if (s.timer < 0) { s.dir = Math.random() < 0.5 ? 1 : -1; offstage(s); s.state = "walk"; s.timer = 10 + Math.random() * 14; }
       return;
     } else {
       // A rabbit finishes the hop it is in and sits until it moves on.
       if (hop && beat < 0.85) s.ph += dt * 4.2;
-      if (s.timer < 0) { s.state = "walk"; s.timer = 6 + Math.random() * 10; if (Math.random() < 0.35) s.dir *= -1; }
+      if (s.timer < 0) { s.state = "walk"; s.timer = 8 + Math.random() * 14; if (!s.out && Math.random() < 0.2) s.dir *= -1; }
     }
     const wantGraze = s.state === "rest" && s.grazes ? 1 : 0;
     s.graze += (wantGraze - s.graze) * Math.min(1, dt * 1.2);
@@ -1016,12 +1026,6 @@
       if (s.kind === "owl") D.disc(x, y, e * 0.55, [18, 12, 14], 1);
       D.disc(x + e * 0.3, y - e * 0.35, Math.max(0.6, e * 0.28), [255, 255, 255], 0.9);
     }
-    if (s.leaving && Math.random() < dt * 22) {
-      // letting go: it comes apart into the air
-      const q = sh.parts[(Math.random() * sh.parts.length) | 0], x = (q.ax + q.bx) / 2, y = (q.ay + q.by) / 2;
-      if (light) let_go("ember", x, y, s.layer, { vy: -u * 0.1, vx: some(u * 0.05), z: u * 0.022, col: LIGHT[s.kind], life: 3 });
-      else let_go("petal", x, y, s.layer, { floor: spiritY(s) + some(u * 0.05), z: u * 0.024, vy: -10, vx: some(12), col: any(PETALS[season]) });
-    }
     footfall(s, sh, t);
   }
   function scatter(s, x, y) {
@@ -1130,7 +1134,7 @@
     const n = s.kind === "rabbit" ? Math.floor(s.ph / TAU + 0.35) : Math.floor(s.ph / Math.PI);
     if (n === s.beat) return;
     const first = s.beat === undefined; s.beat = n;
-    if (first || s.state !== "walk" || s.leaving) return;
+    if (first || s.state !== "walk") return;
     const x = s.x + s.dir * sh.u * (s.kind === "rabbit" ? 0.1 : n % 2 ? 0.26 : -0.34);
     if (x > -PAD && x < W + PAD) TRAIL[s.kind](s, x, spiritY(s), sh.u, t);
   }
