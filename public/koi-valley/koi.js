@@ -1346,6 +1346,8 @@ const rabbits = [[6.4, 12.6], [13.2, 13.2], [9.2, 15.4]].map(p => foxHome(...p))
 // ---------- sky ----------
 const stars = Array.from({ length: 170 }, () => [Math.random(), Math.random() * 0.7, Math.random() * 1.4 + 0.4, Math.random() * 6]);
 const clouds = Array.from({ length: 5 }, () => ({ x: Math.random(), y: 0.08 + Math.random() * 0.25, s: 0.6 + Math.random() * 0.8, v: 0.004 + Math.random() * 0.006 }));
+// the northern lights wait for a properly dark sky: over a blue dawn or a violet dusk they would only look like haze
+const auroraAmt = () => { if (SEASON !== "winter") return 0; const c = S.stops[1], q = clamp((0.2 - (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) / 255) / 0.09, 0, 1); return q * q * (3 - 2 * q); };
 const nightAmt = () => clamp((0.72 - S.light) / 0.36, 0, 1);
 function drawStars(t, night) {
   if (night > 0) for (const [sx, sy, sr, ph] of stars) {
@@ -1366,6 +1368,7 @@ function drawSky(t) {
     ctx.fillStyle = rgba(lit(col, 1.05), 0.55 + 0.25 * S.light);
     ctx.beginPath(); ctx.ellipse(x, y, s * 1.4, s * 0.38, 0, 0, Math.PI * 2); ctx.ellipse(x - s * 0.5, y - s * 0.2, s * 0.6, s * 0.36, 0, 0, Math.PI * 2); ctx.ellipse(x + s * 0.45, y - s * 0.28, s * 0.7, s * 0.42, 0, 0, Math.PI * 2); ctx.fill();
   }
+  drawSanta(t);
 }
 function drawSunMoon(night) {
   const arc = (p) => [W * (0.08 + 0.84 * p), H * 0.62 - Math.sin(p * Math.PI) * H * 0.5];
@@ -2062,18 +2065,34 @@ const GL_SRC = {
       vec3 c = fog(shade(alb, vec3(0.0, 0.0, 1.0), vW, 0.66, 0.42 * sh), vW, vY);
       float a = smoothstep(0.0, 0.3, edge) * vU.w * 0.96; o = vec4(c * a, a);
     }`],
-  // sky: the four-colour sky, with slow curtains of northern light on winter nights
+  // Northern lights on winter nights, drawn small (they are soft anyway) and laid over the top half of the sky.
+  // The curtains hang from two winding lines on a sheet high overhead. For each spot we climb down the light above it
+  // and ask at every step whether a curtain's foot is there, so folds pass in front of each other and rays stand upright.
+  aurora: [`layout(location=0) in vec2 pos; out vec2 uv; void main() { uv = vec2(pos.x * 0.5 + 0.5, 0.25 - pos.y * 0.25); gl_Position = vec4(pos, 0.0, 1.0); }`,
+  `in vec2 uv; out vec4 o; uniform sampler2D uNoise;
+    void main() {
+      vec2 p = vec2((uv.x - 0.5) * scr.z / scr.w, uv.y); const int N = 26; float t = ctr.w, j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); vec3 sum = vec3(0.0);
+      for (int k = 0; k < N; k++) {
+        float h = (float(k) + j) / float(N), y = p.y + h * h * 0.3; if (y > 0.46) break;
+        float z = 0.3 / (0.74 - y), x = p.x * z; vec2 w = textureLod(uNoise, vec2(x * 0.3 + t * 0.0009, z * 0.42 - t * 0.0006), 0.0).ra - 0.5; x += w.x * 0.5 + w.y * 0.16;
+        for (int i = 0; i < 2; i++) {
+          float fi = float(i), f = z - 0.53 - 0.15 * fi - (textureLod(uNoise, vec2(x * 0.4 + fi * 0.43 - t * 0.0007, 0.21 + fi * 0.37), 0.0).r - 0.5) * 0.34;
+          float line = exp(-f * f * 1100.0) + 0.07 * exp(-f * f * 70.0); if (line < 0.003) continue;
+          float ray = textureLod(uNoise, vec2(x * 2.6 + fi * 0.3 + t * 0.004, 0.6 + fi * 0.1), 0.0).a, big = textureLod(uNoise, vec2(x * 0.21 + fi * 0.57 - t * 0.0014, 0.83), 0.0).a;
+          float a = line * smoothstep(0.46, 0.34, y) * smoothstep(0.0, 0.05, h) * exp(-h * (5.2 - 3.4 * ray)) * (0.2 + 1.7 * ray * ray) * (0.22 + smoothstep(0.32, 0.6, big)) * (1.0 - 0.35 * fi);
+          // a trace of rose at the foot, green, then teal, then violet where it thins out
+          vec3 c = mix(vec3(0.2, 0.98, 0.56), vec3(0.14, 0.72, 0.78), smoothstep(0.12, 0.45, h)); c = mix(c, vec3(0.56, 0.32, 0.92), smoothstep(0.34, 0.8, h)); c = mix(vec3(0.85, 0.45, 0.6), c, smoothstep(0.02, 0.12, h));
+          sum += c * a * (0.4 + h);
+        }
+      }
+      o = vec4(1.0 - exp(-sum * 28.6 / float(N)), 1.0);
+    }`],
+  // sky: the four-colour sky
   sky: [`layout(location=0) in vec2 pos; out vec2 uv; void main() { uv = vec2(pos.x * 0.5 + 0.5, 0.5 - pos.y * 0.5); gl_Position = vec4(pos, 1.0, 1.0); }`,
-  `in vec2 uv; out vec4 o; uniform sampler2D uNoise; uniform float uAurora;
+  `in vec2 uv; out vec4 o; uniform sampler2D uTex; uniform float uAurora;
     void main() {
       vec3 c = skyAt(uv.y);
-      if (uAurora > 0.01 && uv.y < 0.6) for (int k = 0; k < 3; k++) {
-        float fk = float(k), x = uv.x * scr.z / scr.w, t = ctr.w * (0.006 + 0.003 * fk);
-        float base = 0.2 + 0.055 * fk + (texture(uNoise, vec2(x * 0.11 + fk * 0.31 + t, 0.17 + fk * 0.2)).r - 0.5) * 0.36;
-        float ray = 0.55 + 0.75 * texture(uNoise, vec2(x * 0.62 + fk * 0.5 - t * 1.7, uv.y * 0.05 + t)).a, d = base - uv.y;
-        float a = smoothstep(-0.035, 0.012, d) * exp(-max(d, 0.0) * (9.0 - fk)) * ray;
-        c += mix(vec3(0.16, 0.95, 0.6), vec3(0.5, 0.36, 0.98), clamp(d * 5.0 + fk * 0.14, 0.0, 1.0)) * a * 0.25 * uAurora;
-      }
+      if (uAurora > 0.01 && uv.y < 0.5) c += texture(uTex, vec2(uv.x, 1.0 - uv.y * 2.0)).rgb * 0.56 * uAurora;
       o = vec4(c + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0, 1.0);
     }`],
   // soft clouds high up and a thin sea of them far below the island
@@ -2686,7 +2705,8 @@ function makeDeer(S2, pose, ph, g, o) {
   const B = 0.3 + Math.sin(ph * 2) * 0.006;
   S2.tube([[-0.19, 0, B + 0.004], [-0.13, 0, B + 0.012], [0.0, 0, B], [0.12, 0, B + 0.006], [0.185, 0, B + 0.026]], [[0.04, 0.052], [0.066, 0.078], [0.064, 0.075], [0.066, 0.082], [0.04, 0.054]], skin, 14); S2.tube([[-0.215, 0, B + 0.045], [-0.245, 0, B + 0.012]], [0.018, 0.011], pale, 7);
   const n = [[0.15, 0, B + 0.03], [lerp(0.225, 0.26, g), 0, lerp(B + 0.11, B - 0.02, g)], [lerp(0.265, 0.325, g), 0, lerp(B + 0.2, B - 0.13, g)]]; S2.tube(n, [[0.05, 0.062], [0.036, 0.044], [0.031, 0.034]], (u, v) => v < -0.1 ? mane : fur, 11); head(n[2][0] + lerp(0.022, 0.012, g), 0, n[2][2] + lerp(0.024, -0.03, g), lerp(0.18, 0.95, g), 0);
-  for (const [x, s, q] of [[0.13, 1, 0], [0.13, -1, Math.PI], [-0.145, 1, Math.PI], [-0.145, -1, 0]]) { const [f, l] = pose === "walk" ? stride(ph, q + (x < 0 ? 0.4 : 0), 0.085, 0.04) : [0, 0]; S2.ball(x, s * 0.034, B - 0.035, 0.042, 0.027, 0.065, fur, 9, 7); leg(S2, x, s * 0.038, B - 0.05, x + f, l, 0.0135, mixC(fur, dk, 0.5), hoof, x < 0 ? -0.022 : 0.01, 1.1); }
+  for (const [x, s, q] of [[0.13, 1, 0], [0.13, -1, Math.PI], [-0.145, 1, Math.PI], [-0.145, -1, 0]]) { if (pose === "fly") { const front = x > 0, a = (front ? 0.45 : -0.5) + 0.72 * Math.sin(ph + (front ? 0 : 2.5) + s * 0.28), c = Math.cos(ph + (front ? 0 : 2.5) + s * 0.28), L = 0.235 - 0.05 * Math.max(0, front ? c : -c); S2.ball(x, s * 0.034, B - 0.035, 0.042, 0.027, 0.065, fur, 9, 7); leg(S2, x, s * 0.038, B - 0.05, x + Math.sin(a) * L, B - 0.05 - Math.cos(a) * L, 0.0135, mixC(fur, dk, 0.5), hoof, front ? 0.012 + 0.03 * Math.max(0, c) : -0.022 - 0.02 * Math.max(0, -c), 1.1); continue; }
+    const [f, l] = pose === "walk" ? stride(ph, q + (x < 0 ? 0.4 : 0), 0.085, 0.04) : [0, 0]; S2.ball(x, s * 0.034, B - 0.035, 0.042, 0.027, 0.065, fur, 9, 7); leg(S2, x, s * 0.038, B - 0.05, x + f, l, 0.0135, mixC(fur, dk, 0.5), hoof, x < 0 ? -0.022 : 0.01, 1.1); }
   if (o.spots) for (let q = 0; q < 14; q++) { const x = -0.15 + (q % 7) * 0.047, s = q < 7 ? 1 : -1, a = 0.75 + 0.35 * hash(q, 9); S2.ball(x, s * 0.06 * Math.sin(a), B + 0.006 + 0.075 * Math.cos(a), 0.011, 0.008, 0.008, pale, 6, 4); }
 }
 // a fat autumn bear; s is how far it has sat down
@@ -2732,7 +2752,7 @@ function makeButterfly(S2, col, open) {
 // ---------- people ----------
 // A small rounded figure facing +x. Joints are given as points: arms and legs are [[elbow, hand], ...] for the left (+y)
 // and right (-y) side; look holds the colours and what they wear.
-function makePerson(S2, { hip = [0, 0, 0.17], chest = [0, 0, 0.3], head = [0.012, 0, 0.43], arms, legs, tilt = 0, look, only }) {
+function makePerson(S2, { hip = [0, 0, 0.17], chest = [0, 0, 0.3], head = [0.012, 0, 0.43], arms, legs, tilt = 0, turn = 0, look, only }) {
   const { coat, pants, skin = [242, 204, 168], hair = [40, 32, 34], shoe = [240, 238, 234], hat, glasses, hood, scarf, mitts } = look;
   const arm = (s, k) => { const [el, ha] = arms[k], sh = [chest[0], s * 0.055, chest[2] - 0.004], d = v3.unit(v3.sub(ha, el)); S2.tube([sh, el, ha], [0.03, 0.026, 0.022], u => u > 0.93 ? shadeC(coat, 0.84) : coat, 9); S2.ball(ha[0] + d[0] * 0.017, ha[1] + d[1] * 0.017, ha[2] + d[2] * 0.017, 0.019, 0.019, 0.019, mitts || skin, 9, 6); };
   if (arms) [1, -1].forEach(arm); if (only === "arms") return;
@@ -2750,8 +2770,11 @@ function makePerson(S2, { hip = [0, 0, 0.17], chest = [0, 0, 0.3], head = [0.012
       if (!hat) { for (let q = 0; q < 5; q++) { const y = -0.05 + q * 0.026; S2.tube([[0.052, y - 0.016, 0.084], [0.086, y, 0.066], [0.093 - y * y * 5, y + 0.013, 0.042]], [[0.02, 0.012], [0.017, 0.01], [0.003, 0.003]], shadeC(hair, 1.2 + 0.15 * (q % 2)), 7); } S2.tube([[-0.03, 0.01, 0.1], [-0.045, 0.02, 0.122]], [0.012, 0.002], hair, 6); } }
     if (glasses) { const fr = [36, 34, 40]; for (const s of [-1, 1]) { const c = [0.098, s * 0.036, 0.0], R = Array.from({ length: 13 }, (_, q) => { const a = q / 12 * 6.2832; return [c[0] - Math.abs(Math.sin(a) * 0.4 + s * 0) * 0.002 - Math.max(0, s * Math.cos(a) * s) * 0.0, c[1] + Math.cos(a) * 0.0265, c[2] + Math.sin(a) * 0.0235]; }); S2.tube(R, 0.0036, fr, 5, { ends: false }); S2.tube([[0.097, s * 0.0625, 0.006], [0.07, s * 0.092, 0.008], [0.0, s * 0.101, 0.006]], 0.0032, fr, 4); S2.poly2([[0.0985, c[1] - 0.01, 0.018], [0.0985, c[1] - 0.003, 0.018], [0.0985, c[1] - 0.015, -0.006], [0.0985, c[1] - 0.019, -0.003]], [232, 242, 250]); } S2.tube([[0.099, -0.0105, 0.004], [0.1, 0, 0.007], [0.099, 0.0105, 0.004]], 0.0034, fr, 5); }
     if (hat === "beanie") { const c = look.hatC; S2.lathe(-0.004, 0, [[0.107, 0.03], [0.112, 0.036], [0.112, 0.056], [0.104, 0.062]], [246, 246, 246], 16); S2.lathe(-0.004, 0, [[0.105, 0.056], [0.1, 0.082], [0.076, 0.112], [0.035, 0.13], [0.001, 0.134]], (i, j) => j % 2 ? c : shadeC(c, 0.9), 16); S2.ball(-0.004, 0, 0.145, 0.026, 0.026, 0.026, [250, 250, 250], 9, 7); }
+    if (hat === "santa") { const c = look.hatC; S2.tube([[-0.004, 0, 0.056], [-0.012, 0, 0.096], [-0.045, 0.004, 0.145], [-0.1, 0.012, 0.166], [-0.152, 0.02, 0.142], [-0.18, 0.026, 0.098]], [[0.101, 0.099], [0.093, 0.09], [0.066, 0.062], [0.043, 0.04], [0.027, 0.025], [0.014, 0.014]], (u, v) => shadeC(c, 0.9 + 0.12 * v), 14, { ends: false }); S2.ball(-0.186, 0.028, 0.08, 0.029, 0.029, 0.029, [252, 252, 252], 10, 7); for (let q = 0; q < 16; q++) { const a = q / 16 * 6.2832; S2.ball(-0.004 + Math.cos(a) * 0.1, Math.sin(a) * 0.102, 0.06 + 0.003 * Math.sin(q * 2.4), 0.021, 0.022, 0.0185, [250, 250, 250], 7, 5); } }
+    // a full white beard in curls, the moustache parted over it
+    if (look.beard) { const w = look.beard; S2.ball(0.1, 0, -0.014, 0.017, 0.017, 0.015, [246, 160, 138], 9, 7); for (const s of [-1, 1]) S2.ball(0.077, s * 0.046, -0.018, 0.017, 0.021, 0.015, [244, 164, 142], 9, 6); for (const [r, z, x, n, q] of [[0.08, -0.05, 0.01, 9, 0.028], [0.074, -0.074, 0.02, 7, 0.033], [0.05, -0.108, 0.036, 5, 0.03], [0.02, -0.136, 0.05, 2, 0.024]]) for (let k = 0; k < n; k++) { const a = lerp(-1.45, 1.45, n > 1 ? k / (n - 1) : 0.5); S2.ball(x + Math.cos(a) * r, Math.sin(a) * r * 1.08, z + 0.004 * Math.sin(k * 2.1), q, q, q * 1.1, shadeC(w, 0.95 + 0.05 * hash(k, z * 99)), 8, 6); } for (const s of [-1, 1]) S2.tube([[0.1, s * 0.004, -0.037], [0.1, s * 0.03, -0.045], [0.084, s * 0.06, -0.036]], [0.012, 0.0125, 0.004], [255, 255, 255], 7); for (const s of [-1, 1]) S2.tube([[0.086, s * 0.02, 0.024], [0.082, s * 0.046, 0.026]], 0.0062, [255, 255, 255], 5); }
     if (hat === "straw") { const c = [236, 208, 134]; S2.lathe(-0.004, 0, [[0.172, 0.034], [0.166, 0.044], [0.104, 0.054], [0.1, 0.066]], (i, j) => shadeC(c, 0.93 + 0.1 * (j % 2)), 20); S2.lathe(-0.004, 0, [[0.1, 0.05], [0.172, 0.034]], shadeC(c, 0.78), 20); S2.lathe(-0.004, 0, [[0.103, 0.053], [0.102, 0.076]], [200, 72, 60], 20); S2.lathe(-0.004, 0, [[0.1, 0.074], [0.092, 0.108], [0.066, 0.126], [0.001, 0.132]], c, 20); }
-  }, { ry: tilt });
+  }, { ry: tilt, rz: turn });
 }
 const XAVIER = { coat: [140, 94, 60], pants: [40, 40, 48], hair: [38, 31, 34], glasses: true, hood: true };
 // me at my desk: everything but the hands, which type
@@ -2906,6 +2929,110 @@ function drawPlane() {
   if (!CAP && g !== null && o.h - g < 6) footShadow(o.x, o.y, g + 0.02, dir, 0.4, 0.3);
   place3(model("plane", makePlane), o.x, o.y, o.h, dir, 1, sp);
   const c = P(o.x, o.y, o.h); plane.sx = c[0]; plane.sy = c[1];
+}
+// ---------- Santa's sleigh ----------
+// On winter nights he crosses the sky now and then, behind the island: eight reindeer in pairs, Rudolph out in front.
+// The team is made of models like everything else, but it flies across the screen, whichever way the island is turned.
+const TEAM = { every: 45, takes: 9, rows: 4, first: 1.02, gap: 0.6, back: 0.75 }, SANTA_RED = [214, 40, 40];
+const TEAM_LEN = TEAM.first + TEAM.rows * TEAM.gap + 0.35;
+function makeSleigh(S2) {
+  const red = SANTA_RED, deep = [150, 24, 32], gold = [240, 192, 88], wood = [122, 76, 46], hw = 0.2;
+  // the body, seen from the side: back, floor and front in one sweep, and the line of its top edge
+  const K = [[-0.57, 0.68], [-0.53, 0.56], [-0.5, 0.4], [-0.45, 0.25], [-0.34, 0.165], [-0.15, 0.145], [0.1, 0.145], [0.27, 0.17], [0.4, 0.26], [0.475, 0.39], [0.485, 0.5], [0.44, 0.565]], E = [[-0.57, 0.68], [-0.5, 0.665], [-0.4, 0.6], [-0.29, 0.5], [-0.17, 0.425], [-0.04, 0.39], [0.08, 0.38], [0.18, 0.39], [0.27, 0.42], [0.34, 0.465], [0.4, 0.52], [0.44, 0.565]], n = K.length - 1, wide = i => hw * (0.9 + 0.1 * Math.sin(i / n * Math.PI));
+  for (const s of [-1, 1]) for (const o of [0, 1]) S2.net(n, 5, (i, j) => { const v = j / 5; return [lerp(K[i][0], E[i][0], v), s * (wide(i) + 0.035 * Math.sin(v * Math.PI) - o * 0.014), lerp(K[i][1], E[i][1], v)]; }, o ? deep : (i, j) => shadeC(red, 0.92 + 0.035 * j), (i) => [K[i][0], o ? s * 9 : 0, 0.35], false, false);
+  for (const o of [0, 1]) S2.net(n, 4, (i, j) => { const a = K[Math.max(0, i - 1)], b = K[Math.min(n, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]), m = o * 0.014; return [K[i][0] - (b[1] - a[1]) / l * m, (j / 2 - 1) * wide(i), K[i][1] + (b[0] - a[0]) / l * m]; }, o ? deep : red, () => o ? [0, 0, -9] : [0, 0, 0.42], false, false);
+  // gold along every edge, and a scroll on each side
+  for (const s of [-1, 1]) {
+    S2.tube([[-0.6, s * 0.175, 0.735], [-0.585, s * 0.18, 0.71], ...E.map(([x, z], i) => [x, s * wide(i), z]), [0.4, s * 0.18, 0.585]], 0.0135, gold, 8); S2.tube(K.map(([x, z], i) => [x, s * (wide(i) + 0.004), z]), 0.0085, gold, 7);
+    for (const [cx, cz, q, d] of [[-0.31, 0.33, 0.085, 1], [0.27, 0.31, 0.062, -1]]) S2.tube(Array.from({ length: 20 }, (_, k) => { const a = k / 19 * 9.2, r = q * (1 - k / 22); return [cx + d * Math.cos(a) * r, s * (hw + 0.034), cz + Math.sin(a) * r * 0.9]; }), 0.0066, gold, 5); S2.tube([[-0.22, s * (hw + 0.036), 0.27], [-0.06, s * (hw + 0.036), 0.225], [0.1, s * (hw + 0.036), 0.23], [0.21, s * (hw + 0.034), 0.28]], 0.0066, gold, 5);
+    // runners that curl up in front
+    const y = s * 0.17; S2.tube([[-0.6, y, 0.055], [-0.52, y, 0.024], [-0.3, y, 0.016], [0.1, y, 0.016], [0.36, y, 0.022], [0.51, y, 0.06], [0.6, y, 0.145], [0.62, y, 0.24], [0.575, y, 0.3], [0.52, y, 0.285], [0.515, y, 0.24], [0.545, y, 0.225]], [[0.014, 0.012]], gold, 9);
+    for (const x of [-0.34, -0.03, 0.27]) S2.tube([[x - 0.02, y * 0.98, 0.17], [x + 0.012, y, 0.09], [x, y, 0.02]], [0.013, 0.0095, 0.012], gold, 7);
+  }
+  // little coloured lights along the rim
+  const BULB = [[255, 104, 84], [118, 236, 146], [255, 224, 120], [128, 186, 255]]; S2.lit(() => { for (const s of [-1, 1]) for (let k = 1; k < 9; k++) { const u = k / 9 * n, i = Math.floor(u), f = u - i; S2.ball(lerp(E[i][0], E[i + 1][0], f), s * (wide(i) + 0.016), lerp(E[i][1], E[i + 1][1], f) - 0.024, 0.0135, 0.0125, 0.0155, BULB[k % 4], 7, 5); } }, 0.95);
+  // the bench, and a small lantern on the bow
+  S2.box(-0.2, 0.06, -hw + 0.02, hw - 0.02, 0.15, 0.285, wood, 0.01); S2.box(-0.2, 0.07, -hw + 0.018, hw - 0.018, 0.28, 0.315, [44, 104, 72], 0.014);
+  S2.tube([[0.44, 0, 0.56], [0.45, 0, 0.66], [0.5, 0, 0.7], [0.55, 0, 0.675]], 0.008, gold, 6); S2.lathe(0.55, 0, [[0.012, 0.67], [0.03, 0.652], [0.032, 0.645]], gold, 8); S2.lathe(0.55, 0, [[0.032, 0.578], [0.034, 0.588], [0.02, 0.59]], gold, 8); S2.lit(() => S2.ball(0.55, 0, 0.617, 0.025, 0.025, 0.031, [255, 214, 130], 10, 8), 1);
+  // the sack, tied loosely, with presents looking out
+  const sack = [168, 118, 72]; S2.net(12, 18, (i, j) => { const v = i / 12, a = j / 18 * 6.2832, r = [0.1, 0.165, 0.19, 0.198, 0.198, 0.192, 0.18, 0.162, 0.138, 0.112, 0.1, 0.12, 0.136][i] * (1 + 0.03 * Math.sin(a * 5 + i) + (i > 8 ? 0.05 * Math.sin(a * 7) : 0)); return [-0.335 + Math.cos(a) * r * 0.88, Math.sin(a) * r, 0.21 + v * 0.56]; }, (i, j) => shadeC(sack, 0.9 + 0.2 * hash(i, j)), i => [-0.335, 0, 0.21 + i / 12 * 0.56], false); S2.lathe(-0.335, 0, [[0.112, 0.64], [0.118, 0.65], [0.108, 0.662]], red, 14, { sx: 0.88 }); S2.lathe(-0.335, 0, [[0.115, 0.755], [0, 0.745]], shadeC(sack, 0.55), 14);
+  const gift = (x, y, z, w, h, c, rib, rz, ry) => S2.at(x, y, z, () => { S2.box(-w, w, -w, w, 0, h, c, 0.006); S2.box(-w - 0.003, w + 0.003, -0.011, 0.011, 0, h + 0.003, rib, 0.002); S2.box(-0.011, 0.011, -w - 0.003, w + 0.003, 0, h + 0.003, rib, 0.002); for (const s of [-1, 1]) S2.ball(s * 0.02, 0, h + 0.014, 0.022, 0.012, 0.014, rib, 7, 5); }, { rz, ry });
+  gift(-0.4, -0.05, 0.735, 0.052, 0.1, [58, 132, 104], gold, 0.4, -0.16); gift(-0.3, 0.05, 0.73, 0.046, 0.085, [92, 130, 200], [250, 248, 240], 0.9, 0.14); gift(-0.4, 0.06, 0.73, 0.036, 0.12, [246, 226, 188], red, 0.1, -0.1);
+  // a teddy bear
+  S2.ball(-0.27, -0.05, 0.8, 0.045, 0.047, 0.043, [186, 130, 78], 11, 8); for (const s of [-1, 1]) S2.ball(-0.28, -0.05 + s * 0.036, 0.836, 0.012, 0.017, 0.017, [170, 114, 66], 7, 5); S2.ball(-0.23, -0.05, 0.79, 0.016, 0.02, 0.016, [226, 188, 140], 8, 6); S2.ball(-0.216, -0.05, 0.796, 0.006, 0.008, 0.006, [40, 30, 30], 6, 4); S2.at(-0.27, -0.05, 0.8, () => eyes(S2, 0.041, 0.017, 0.012, 0.0062, false));
+}
+// Santa on the bench, reins in one hand, waving with the other; w is where the wave is, 0 to 6.28
+function makeSanta(S2, w) {
+  const red = SANTA_RED, fluff = [250, 250, 250], black = [44, 40, 46], look = { coat: red, pants: shadeC(red, 0.9), shoe: black, mitts: [60, 128, 92], hat: "santa", hatC: red, hair: [246, 246, 246], beard: [248, 248, 248] }, a = Math.sin(w) * 0.38, el = [0.125, 0.115, 0.29], ha = [0.215 + Math.sin(a) * 0.1, 0.1, 0.32 + Math.cos(a) * 0.12], le = [0.09, -0.12, 0.225], lh = [0.18, -0.06, 0.245];
+  S2.at(-0.075, 0, 0.165, () => {
+    makePerson(S2, { hip: [0, 0, 0.19], chest: [0.005, 0, 0.325], head: [0.022, 0, 0.462], look, legs: [[[0.13, 0.055, 0.185], [0.16, 0.06, 0.0]], [[0.13, -0.055, 0.185], [0.16, -0.06, 0.0]]], arms: [[el, ha], [le, lh]], turn: 0.72 });
+    // a round belly, a belt, and white fur down the front, round the hem and at the cuffs
+    S2.ball(0.018, 0, 0.245, 0.104, 0.103, 0.098, red, 18, 12); S2.lathe(0.016, 0, [[0.1035, 0.222], [0.1085, 0.226], [0.1085, 0.252], [0.1035, 0.256]], black, 20); S2.box(0.118, 0.13, -0.022, 0.022, 0.219, 0.26, [240, 196, 92], 0.004); S2.box(0.127, 0.132, -0.011, 0.011, 0.229, 0.25, black);
+    for (const z of [0.272, 0.292, 0.312, 0.332]) S2.ball(0.112 - (z - 0.272) * 0.72, 0, z, 0.016, 0.02, 0.014, fluff, 7, 5); for (let k = 0; k < 16; k++) { const b = k / 16 * 6.2832; S2.ball(0.012 + Math.cos(b) * 0.092, Math.sin(b) * 0.092, 0.168, 0.021, 0.021, 0.019, fluff, 7, 5); }
+    for (const [e, h] of [[le, lh], [el, ha]]) { const d = v3.unit(v3.sub(h, e)); S2.tube([h.map((v, i) => v - d[i] * 0.02), h.map((v, i) => v + d[i] * 0.004)], 0.0285, fluff, 9); } for (const s of [-1, 1]) S2.lathe(0.152, s * 0.058, [[0.022, 0.055], [0.032, 0.06], [0.032, 0.076], [0.022, 0.082]], fluff, 9);
+  }, { s: 1.14 });
+}
+// one of the team: the winter reindeer at a gallop, in red harness with bells
+function makeFlyer(S2, ph) {
+  const gold = [246, 200, 96], red = SANTA_RED, B = 0.3 + Math.sin(ph * 2) * 0.006, ring = (x, ry, rz, w, c, k = 0) => S2.tube(Array.from({ length: 19 }, (_, q) => { const a = q / 18 * 6.2832; return [x + k * Math.sin(a), Math.cos(a) * ry, B + Math.sin(a) * rz]; }), w, c, 6, { ends: false });
+  makeDeer(S2, "fly", ph, 0, { fur: [166, 116, 78], furD: [116, 80, 58] });
+  // a red blanket with a gold hem
+  S2.net(6, 12, (i, j) => { const a = lerp(-1.15, 1.15, j / 12), x = lerp(-0.105, 0.035, i / 6); return [x, Math.sin(a) * 0.076, B + 0.004 + Math.cos(a) * 0.088]; }, (i, j) => i === 0 || i === 6 || j === 0 || j === 12 ? gold : red, i => [lerp(-0.105, 0.035, i / 6), 0, B - 0.1], false, false);
+  ring(0.085, 0.077, 0.09, [[0.009, 0.011]], [120, 40, 34]); ring(0.17, 0.06, 0.075, [[0.011, 0.012]], red, 0.035);
+  for (const s of [-1, 1]) S2.tube([[0.175, s * 0.06, B + 0.01], [0.085, s * 0.08, B + 0.012], [-0.06, s * 0.079, B + 0.01], [-0.2, s * 0.05, B + 0.01]], 0.0062, [120, 40, 34], 5);
+  for (const a of [-2.3, -1.95, -1.57, -1.2, -0.85]) S2.ball(0.17 + 0.035 * Math.sin(a) + 0.012, Math.cos(a) * 0.066, B + Math.sin(a) * 0.083, 0.0125, 0.0125, 0.0125, gold, 7, 5);
+}
+// where the team is at time t: the sleigh's place on the screen, the size of one unit, and the arc it follows
+function teamAt(t) {
+  const p = (t / 1000 % TEAM.every) / TEAM.takes; if (p >= 1 || SEASON !== "winter" || nightAmt() <= 0.5) return null;
+  const k = Math.max(27, TW * 1.3), x0 = -TEAM_LEN * k, span = W + (TEAM_LEN + TEAM.back) * k;
+  return { k, x: x0 + p * span, y: x => { const a = Math.sin(clamp((x - x0) / span, 0, 1) * Math.PI); return H * (GL_PHONE() ? 0.28 - 0.07 * a : 0.31 - 0.11 * a); } }; // low enough to pass under the name
+}
+// a place in the world that lands on this spot of the screen, d nearer than the middle of the island
+function skySpot(X, Y, d) {
+  const f = 1 + cam.persp * (DP / Math.max(4, DP - d) - 1), rx = (X - OX) / (SC * f), v = (OY - Y) / (SC * f), ry = d * cosP - v * sinP, z = d * sinP + v * cosP;
+  return [rx * cosY + ry * sinY + CX, -rx * sinY + ry * cosY + CY, z / ZU + CZ];
+}
+// every model of the team by name; poses come in twelve steps
+const teamModel = key => model(key, S2 => S2.lit(q => { const [, kind, k] = key.match(/^([a-z]+)(\d*)$/), a = k / 12 * 6.2832; kind === "sleigh" ? makeSleigh(q) : kind === "santa" ? makeSanta(q, a) : kind === "flyer" ? makeFlyer(q, a) : q.lit(() => q.ball(0.4305, 0, 0.482, 0.021, 0.023, 0.021, [255, 62, 44], 10, 8), 1); }, skyLift()));
+// they are sculpted one per frame once a winter night begins, so their first flight starts without a hitch
+const TEAM_KEYS = ["sleigh", "rudolph", ...Array.from({ length: 24 }, (_, k) => (k % 2 ? "santa" : "flyer") + (k >> 1))]; let teamReady = 0;
+// without WebGL each pose is painted once on a small canvas of its own and stamped from there
+const STAMPS = new Map();
+function stamp(key, X, Y, slope, k, turn) {
+  const id = [key, k.toFixed(1), DPR, cosP.toFixed(2), Math.round(S.light * 25)].join(), R = k * 1.05; let c = STAMPS.get(id);
+  if (!c) {
+    if (STAMPS.size > 60) STAMPS.clear(); c = document.createElement("canvas"); c.width = c.height = Math.ceil(R * 2 * DPR); STAMPS.set(id, c);
+    const q = skySpot(OX, OY, 0), pc = ctx; ctx = c.getContext("2d"); ctx.setTransform(DPR, 0, 0, DPR, (R - OX) * DPR, (R * 1.3 - OY) * DPR);
+    place3(teamModel(key), q[0], q[1], q[2], turn - cam.yaw, k / SC, turn ? Math.sin(turn) * sinP / cosP : 0); ctx = pc;
+  }
+  ctx.save(); ctx.translate(X, Y); ctx.rotate(-Math.atan(slope)); ctx.drawImage(c, -R, -R * 1.3, R * 2, R * 2); ctx.restore();
+}
+function drawSanta(t) {
+  if (SEASON === "winter" && nightAmt() > 0.3 && teamReady < TEAM_KEYS.length) teamModel(TEAM_KEYS[teamReady++]);
+  const T = teamAt(t); if (!T || teamReady < TEAM_KEYS.length) return;
+  // turned a little toward the viewer; from straight above there is no up or down, so there they steer along the arc
+  const flat = cosP < 0.25, turn0 = flat ? 0 : 0.3, s = T.k / SC, spot = (e, side = 0, up = 0) => {
+    const X = T.x + e * T.k * Math.cos(turn0), slope = (T.y(X - 4) - T.y(X + 4)) / 8, turn = flat ? -Math.atan(slope) : turn0, g = flat ? 0 : (slope * Math.cos(turn) + Math.sin(turn) * sinP) / cosP, dir = turn - cam.yaw, q = skySpot(X, T.y(X), e * s * (Math.sin(turn) * cosP + g * sinP));
+    return { x: q[0] - Math.sin(dir) * side * s, y: q[1] + Math.cos(dir) * side * s, h: q[2] + up * s / ZU, dir, g, slope };
+  };
+  const put = (key, o) => { if (CAP) return place3(teamModel(key), o.x, o.y, o.h, o.dir, s, o.g); const [X, Y] = P(o.x, o.y, o.h); stamp(key, X, Y, o.slope, T.k, turn0); };
+  const team = []; for (let r = 0; r <= TEAM.rows; r++) for (const sd of r < TEAM.rows ? [-1, 1] : [0]) { const ph = t * 0.0105 - r * 1.15 + sd * 0.5; team.push({ sd, ph, o: spot(TEAM.first + r * TEAM.gap + 0.02 * Math.sin(ph * 0.31 + r), sd * 0.15, 0.028 * Math.sin(ph) + 0.02 * Math.sin(t * 0.0017 + r * 0.9)) }); }
+  const base = spot(0, 0, 0.03 + 0.022 * Math.sin(t * 0.0021)); put("sleigh", base); put("santa" + frameOf(t * 0.0062), base);
+  for (const d of team) { put("flyer" + frameOf(d.ph), d.o); if (!d.sd) put("rudolph", d.o); }
+  // the reins: from his mitten along each side of the team to Rudolph
+  const pt = (o, x, y, z) => { const c = Math.cos(o.dir), d = Math.sin(o.dir); return [o.x + (x * c - y * d) * s, o.y + (x * d + y * c) * s, o.h * ZU + (z + x * o.g) * s]; }, reins = new Sculpt();
+  reins.lit(() => { for (const sd of [1, -1]) { let a = pt(base, 0.12, -0.05, 0.42); for (const d of team) if (d.sd === sd || !d.sd) { const b = pt(d.o, 0.09, d.sd ? -sd * 0.082 : sd * 0.08, 0.33), mid = a.map((v, e) => (v + b[e]) / 2 - (e === 2 ? 0.035 * s : 0)); reins.tube([a, mid, b], 0.0075 * s, [206, 150, 84], 4, { ends: false }); a = b; } } }, 0.5);
+  place3(reins.done(), 0, 0, 0);
+}
+const skyLift = () => GL_PHONE() ? 0.22 : 0.36; // the sky is darker than the island, so the team carries a little light of its own
+// a thin trail of gold dust that falls behind the sleigh and goes out
+function drawSleighDust(t) {
+  const T = teamAt(t); if (!T || reduceMotion) return;
+  for (let k = 0; k < 46; k++) {
+    const q = (t * 0.00042 + hash(k, 21)) % 1, X = T.x - T.k * (0.45 + q * 3.1 + 0.2 * hash(k, 22)), Y = T.y(X) + T.k * (0.02 + (hash(k, 23) - 0.5) * (0.1 + 0.42 * q) + 0.34 * q * q), a = (1 - q) * (1 - q) * (0.35 + 0.65 * Math.abs(Math.sin(t * 0.004 + k * 2.1)));
+    ctx.fillStyle = rgba(k % 3 ? [255, 214, 130] : [255, 246, 222], 0.8 * a); ctx.beginPath(); ctx.arc(X, Y, T.k * (0.009 + 0.011 * hash(k, 24)) * (1.1 - 0.5 * q), 0, Math.PI * 2); ctx.fill();
+  }
 }
 // ---------- the pier ----------
 // It starts on the bank, where the ground reaches the height of the deck, and runs out over the water.
@@ -3690,11 +3817,12 @@ function glSolids(pass, mirror) {
 }
 function glSmallTargets() {
   const g = GL.g, w = Math.max(8, Math.round(W * 0.6)), h = Math.max(8, Math.round(H * 0.6)), key = w + "x" + h; if (GL.tKey === key) return; GL.tKey = key; GL.reflKey = "";
-  for (const f of [GL.reflF, GL.lowF, GL.aF, GL.bF]) if (f) { if (f.rb) g.deleteRenderbuffer(f.rb); g.deleteFramebuffer(f); } for (const t of [GL.refl, GL.lowC, GL.lowD, GL.a, GL.b]) if (t) g.deleteTexture(t);
+  for (const f of [GL.reflF, GL.lowF, GL.aF, GL.bF, GL.auF]) if (f) { if (f.rb) g.deleteRenderbuffer(f.rb); g.deleteFramebuffer(f); } for (const t of [GL.refl, GL.lowC, GL.lowD, GL.a, GL.b, GL.au]) if (t) g.deleteTexture(t);
   GL.rw = w; GL.rh = h; GL.refl = glTex(5, w, h, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, null); GL.reflF = glTarget(GL.refl, null, [w, h]);
   const lw = GL.lw = Math.max(8, Math.round(W / 2)), lh = GL.lh = Math.max(8, Math.round(H / 2));
   GL.lowC = glTex(7, lw, lh, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, null); GL.lowD = glTex(6, lw, lh, g.DEPTH_COMPONENT24, g.DEPTH_COMPONENT, g.UNSIGNED_INT, null, { near: true }); GL.lowF = glTarget(GL.lowC, GL.lowD);
   GL.a = glTex(7, lw, lh, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, null); GL.aF = glTarget(GL.a); GL.b = glTex(7, lw, lh, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, null); GL.bF = glTarget(GL.b);
+  GL.au = glTex(7, lw, lh >> 1, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, null); GL.auF = glTarget(GL.au);
 }
 const glFull = () => { GL.g.bindVertexArray(GL.quad); GL.g.drawArrays(GL.g.TRIANGLES, 0, 3); };
 function glRender(t) {
@@ -3709,6 +3837,7 @@ function glRender(t) {
   // moving things: me at my desk, the plane, the swing and the windsock as meshes, all other drawings as ink
   const D = GL.dynM; GL.moving = []; D.n = 0; D.bias = 0.1; D.kind = 0; INK.reset(); INKON = true; const pc = ctx; ctx = INK.ctx;
   CAP = D; if (GL.deskSeen = !occluded(...CW([0, 0, 0.6]))) { D.bias = 0.14; drawMe(t); } D.bias = 0.3; drawPlane(); D.bias = 0.12; drawSwing(); drawWindsock();
+  D.bias = cosP < 0.25 ? 30 : -20; drawSanta(t); // far behind the island, or over it when seen from above
   D.bias = 0.1; for (const c of creatures()) c[1]();
   if (SEASON === "spring" && S.light > 0.6) butterflies.forEach(drawButterfly);
   if (SEASON === "summer" && KITE && !isNight()) drawKite3(t);
@@ -3739,11 +3868,13 @@ function glRender(t) {
     g.useProgram(p.shafts.prog); g.uniform1f(p.shafts.u.uShaft, GL.lite ? 0 : GLOW.shaft); glFull();
     g.useProgram(p.blur.prog); for (const [f, tx, x, y] of [[GL.bF, GL.a, 1, 0], [GL.aF, GL.b, 0, 1], [GL.bF, GL.a, 2.2, 0], [GL.aF, GL.b, 0, 2.2]]) { g.bindTexture(g.TEXTURE_2D, null); g.bindFramebuffer(g.FRAMEBUFFER, f); g.bindTexture(g.TEXTURE_2D, tx); g.uniform2f(p.blur.u.uStep, x / GL.lw, y / GL.lh); glFull(); }
   }
+  const aurora = auroraAmt();
+  if (aurora > 0.01) { g.disable(g.DEPTH_TEST); g.activeTexture(g.TEXTURE7); g.bindTexture(g.TEXTURE_2D, null); g.bindFramebuffer(g.FRAMEBUFFER, GL.auF); g.viewport(0, 0, GL.lw, GL.lh >> 1); g.useProgram(p.aurora.prog); glFull(); g.bindTexture(g.TEXTURE_2D, GL.au); }
   // the picture itself: solids front, then sky where nothing covers it, then everything see-through
   g.bindFramebuffer(g.FRAMEBUFFER, null); g.viewport(0, 0, GL.cv.width, GL.cv.height); g.enable(g.DEPTH_TEST); g.depthMask(true); g.clear(g.DEPTH_BUFFER_BIT);
   glSolids(0, false);
   g.useProgram(p.grass.prog); g.bindVertexArray(GL.grass); g.drawArraysInstanced(g.TRIANGLES, 0, 9, GL.grassN);
-  g.depthMask(false); g.useProgram(p.sky.prog); g.uniform1f(p.sky.u.uAurora, SEASON === "winter" ? clamp((0.62 - S.light) / 0.2, 0, 1) : 0); glFull();
+  g.depthMask(false); g.useProgram(p.sky.prog); g.uniform1f(p.sky.u.uAurora, aurora); glFull();
   g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
   const ink = (a, b) => { if (b > a) { g.useProgram(p.ink.prog); g.bindVertexArray(GL.ink); g.drawArrays(g.TRIANGLES, a, b - a); } };
   ink(0, cuts[0]);
@@ -4203,16 +4334,16 @@ function stepSkyExtras(dt) {
   if (SEASON === "winter") stepSmoke(dt);
 }
 function drawSkyExtras(t, night) {
-  // northern lights on winter nights
-  if (SEASON === "winter" && night > 0.2 && !GL.on) { // (the WebGL sky draws its own)
-    ctx.save(); ctx.globalCompositeOperation = "lighter";
-    for (let b = 0; b < 3; b++) {
-      const base = H * (0.16 + b * 0.06), col = b === 1 ? [150, 110, 255] : [80, 255, 170];
-      ctx.beginPath();
-      for (let k = 0; k <= 40; k++) { const x = W * (-0.05 + k / 40 * 1.1), y = base + Math.sin(k * 0.35 + t * 0.0004 * (b + 1) + b) * H * 0.03; k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-      for (let k = 40; k >= 0; k--) { const x = W * (-0.05 + k / 40 * 1.1), y = base + Math.sin(k * 0.35 + t * 0.0004 * (b + 1) + b) * H * 0.03 + H * (0.12 + 0.04 * Math.sin(k * 0.5 + t * 0.0007)); ctx.lineTo(x, y); }
-      const g = ctx.createLinearGradient(0, base, 0, base + H * 0.16); g.addColorStop(0, rgba(col, 0)); g.addColorStop(0.35, rgba(col, 0.16 * night)); g.addColorStop(1, rgba(col, 0));
-      ctx.fillStyle = g; ctx.fill();
+  // northern lights on winter nights: upright rays side by side along three winding lines
+  const au = GL.on ? 0 : auroraAmt(); // (the WebGL sky draws its own)
+  if (au > 0.02) {
+    ctx.save(); ctx.globalCompositeOperation = "lighter"; const n = Math.ceil(W / 6), w = 6;
+    const g = ctx.createLinearGradient(0, 0, 0, -1); for (const [q, c, a] of [[0, [220, 110, 160], 0], [0.05, [120, 230, 150], 0.3], [0.13, [60, 250, 150], 0.5], [0.4, [50, 180, 190], 0.2], [0.7, [140, 90, 230], 0.09], [1, [140, 90, 230], 0]]) g.addColorStop(q, rgba(c, a));
+    ctx.fillStyle = g;
+    for (let b = 0; b < 3; b++) for (let k = 0; k <= n; k++) {
+      const x = k * w / H, q = x * 2.1 + b * 2.4 + t * 0.00003, bend = Math.sin(q) + 0.5 * Math.sin(q * 2.3 + 1 + t * 0.00005), base = H * (0.2 + 0.07 * b + 0.045 * bend);
+      const ray = 0.5 + 0.28 * Math.sin(x * 23 + b * 5 + bend * 3 + t * 0.0003) + 0.22 * Math.sin(x * 51 + b * 2 - t * 0.0002), far = clamp(0.5 + 0.6 * Math.sin(x * 1.7 + b * 1.9 + t * 0.00004), 0, 1), a = au * ray * far * (0.62 - 0.14 * b); if (a < 0.02) continue;
+      ctx.save(); ctx.globalAlpha = a; ctx.translate(k * w, base); ctx.scale(1, H * (0.13 + 0.1 * ray)); ctx.fillRect(0, -1, w, 1); ctx.restore();
     }
     ctx.restore();
   }
@@ -4222,33 +4353,7 @@ function drawSkyExtras(t, night) {
     const g = ctx.createLinearGradient(x, y, x - Math.cos(sh.a) * L, y - Math.sin(sh.a) * L); g.addColorStop(0, `rgba(255,255,240,${0.9 * night})`); g.addColorStop(1, "rgba(255,255,240,0)");
     ctx.strokeStyle = g; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - Math.cos(sh.a) * L, y - Math.sin(sh.a) * L); ctx.stroke();
   }
-  // Santa crosses the winter night sky now and then
-  if (SEASON === "winter" && night > 0.5) {
-    const cyc = (t / 1000) % 45, p = cyc / 9;
-    if (p < 1) drawSanta(W * (-0.15 + p * 1.3), H * (0.28 - Math.sin(p * Math.PI) * 0.12), t);
-  }
-}
-function drawSanta(x, y, t) {
-  const u = Math.max(6, TW * 0.22), bob = Math.sin(t * 0.008) * u * 0.3;
-  ctx.save(); ctx.translate(x, y);
-  ctx.strokeStyle = "rgba(230,200,140,0.8)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(u * 1.2, -u * 0.3); ctx.lineTo(u * 9.5, -u * 0.6 + bob); ctx.stroke();
-  for (let k = 0; k < 4; k++) {
-    const rx = u * (3 + k * 2), ry = -u * 0.7 + bob * (0.5 + k * 0.2) + Math.sin(t * 0.01 + k) * u * 0.2, lg = Math.sin(t * 0.02 + k) * u * 0.35;
-    ctx.fillStyle = "#8a5a3a"; ctx.beginPath(); ctx.ellipse(rx, ry, u * 0.8, u * 0.32, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(rx + u * 0.85, ry - u * 0.4, u * 0.28, u * 0.2, -0.4, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "#8a5a3a"; ctx.lineWidth = Math.max(1, u * 0.15); ctx.beginPath(); ctx.moveTo(rx - u * 0.5, ry); ctx.lineTo(rx - u * 0.7 - lg, ry + u * 0.6); ctx.moveTo(rx + u * 0.5, ry); ctx.lineTo(rx + u * 0.7 + lg, ry + u * 0.6); ctx.stroke();
-    ctx.strokeStyle = "#d8c8a8"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(rx + u * 0.9, ry - u * 0.55); ctx.lineTo(rx + u * 0.75, ry - u * 0.95); ctx.moveTo(rx + u * 0.9, ry - u * 0.55); ctx.lineTo(rx + u * 1.15, ry - u * 0.9); ctx.stroke();
-    if (k === 3) { ctx.fillStyle = "#ff4a3a"; ctx.beginPath(); ctx.arc(rx + u * 1.12, ry - u * 0.38, u * 0.12, 0, Math.PI * 2); ctx.fill(); }
-  }
-  ctx.fillStyle = "#c8322a"; ctx.beginPath(); ctx.moveTo(-u * 1.4, -u * 0.2); ctx.lineTo(u * 1.4, -u * 0.2); ctx.quadraticCurveTo(u * 1.6, u * 0.5, u * 0.8, u * 0.6); ctx.lineTo(-u * 1.2, u * 0.6); ctx.quadraticCurveTo(-u * 1.8, u * 0.3, -u * 1.4, -u * 0.2); ctx.fill();
-  ctx.strokeStyle = "#e8c060"; ctx.lineWidth = Math.max(1, u * 0.12); ctx.beginPath(); ctx.moveTo(-u * 1.6, u * 0.85); ctx.quadraticCurveTo(0, u * 1.0, u * 1.7, u * 0.7); ctx.stroke();
-  ctx.fillStyle = "#c8322a"; ctx.beginPath(); ctx.arc(0, -u * 0.55, u * 0.45, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#f0d0b0"; ctx.beginPath(); ctx.arc(u * 0.05, -u * 1.1, u * 0.3, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(u * 0.12, -u * 0.92, u * 0.25, 0, Math.PI); ctx.fill();
-  ctx.fillStyle = "#c8322a"; ctx.beginPath(); ctx.moveTo(-u * 0.3, -u * 1.25); ctx.lineTo(u * 0.35, -u * 1.25); ctx.lineTo(-u * 0.55, -u * 1.75); ctx.fill();
-  ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(-u * 0.58, -u * 1.75, u * 0.12, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#6a4a2a"; ctx.beginPath(); ctx.ellipse(-u * 0.9, -u * 0.45, u * 0.45, u * 0.38, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
+  drawSleighDust(t);
 }
 function drawRain() {
   if (SEASON === "winter" && !reduceMotion && snowAmt > 0) drawSnowfall();
