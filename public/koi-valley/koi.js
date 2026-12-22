@@ -396,7 +396,10 @@ const LAKE = { cx: 12.0, cy: 12.2, rx: 2.8, ry: 2.4 };
 const lakeD = (x, y) => ((x - LAKE.cx) / LAKE.rx) ** 2 + ((y - LAKE.cy) / LAKE.ry) ** 2;
 const WATER_H = 1.25;
 const ICX = 8.7, ICY = 8.7;
-const rimR = a => 8.7 + 0.7 * Math.sin(3 * a + 1) + 0.35 * Math.sin(5 * a + 2);
+// The bank in front of the pond and the cut for the steps came after the wood was planted, so they are left out while
+// trees and flowers pick their spots.
+let NEWLAND = true;
+const rimR = a => 8.7 + 0.7 * Math.sin(3 * a + 1) + 0.35 * Math.sin(5 * a + 2) + (NEWLAND ? 1.05 * Math.exp(-((((a - 0.76) % 6.2832 + 9.4248) % 6.2832 - 3.1416) ** 2) / 0.194) : 0);
 const PEAKS = [[8.7, 8.5, 9.0, 2.3], [6.5, 7.2, 2.4, 1.3], [10.3, 6.6, 2.0, 1.2], [7.0, 10.6, 1.2, 1.1]];
 const RIVER_PATH = [[7.7, 9.5], [7.9, 10.4], [8.4, 11.2], [9.1, 11.8], [10.0, 12.1], [10.6, 12.2]];
 const RSEG = RIVER_PATH.slice(1).map((p, k) => { const a = RIVER_PATH[k]; return [a, p, Math.hypot(p[0] - a[0], p[1] - a[1])]; });
@@ -478,19 +481,29 @@ CAVE.h = hRaw(CAVE.x, CAVE.y);
 const ZEN = { x0: 14.3, x1: 16.2, y0: 5.4, y1: 6.9 };
 ZEN.cx = (ZEN.x0 + ZEN.x1) / 2; ZEN.cy = (ZEN.y0 + ZEN.y1) / 2; ZEN.h = hRaw(ZEN.cx, ZEN.cy);
 const zenD = (x, y) => Math.hypot(Math.max(ZEN.x0 - x, 0, x - ZEN.x1), Math.max(ZEN.y0 - y, 0, y - ZEN.y1));
-// paths: wooden steps up to the torii, stepping stones from the cabin to the pavilion
+// paths: stepping stones from the cabin to the pavilion, then wooden steps that wind up to the gate
 const bez = (a, c, b, t) => [(1 - t) * (1 - t) * a[0] + 2 * (1 - t) * t * c[0] + t * t * b[0], (1 - t) * (1 - t) * a[1] + 2 * (1 - t) * t * c[1] + t * t * b[1]];
-const STAIR_A = [12.05, 6.8], STAIR_C = [13.0, 7.05], STAIR_B = [14.1, 7.95];
 const STONE_A = [15.0, 11.0], STONE_C = [15.0, 9.4], STONE_B = [13.05, 9.75];
 const sampleBez = (a, c, b, n) => Array.from({ length: n + 1 }, (_, k) => bez(a, c, b, k / n));
-const STAIR_LINE = sampleBez(STAIR_A, STAIR_C, STAIR_B, 40), STONE_LINE = sampleBez(STONE_A, STONE_C, STONE_B, 40);
+const STONE_LINE = sampleBez(STONE_A, STONE_C, STONE_B, 40);
 const lineD = (L, x, y) => { let d = 1e9; for (const q of L) d = Math.min(d, Math.hypot(q[0] - x, q[1] - y)); return d; };
+const CLIMB = (() => {
+  const K = [[13.8, 9.3], [13.6, 8.72], [13.14, 8.26], [12.56, 7.92], [12.02, 7.6], [11.63, 7.26], [11.5, 6.72]], pts = [];
+  const at = (q, t, c) => { const [a, b, d, e] = [-1, 0, 1, 2].map(o => K[clamp(q + o, 0, K.length - 1)][c]); return 0.5 * (2 * b + (d - a) * t + (2 * a - 5 * b + 4 * d - e) * t * t + (3 * b - a - 3 * d + e) * t * t * t); };
+  for (let q = 0; q < K.length - 1; q++) for (let k = 0; k < 14; k++) pts.push([at(q, k / 14, 0), at(q, k / 14, 1), 0]);
+  pts.push([...K[K.length - 1], 0]); let len = 0; for (let k = 1; k < pts.length; k++) pts[k][2] = len += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+  return { pts, len, h0: hRaw(...K[0]), h1: MARKS[2].flat, top: 0.34 };
+})();
+// how high the path is, s along it; the last stretch, under the gate, is level
+const climbH = s => lerp(CLIMB.h0, CLIMB.h1, clamp(s / (CLIMB.len - CLIMB.top), 0, 1));
+function climbAt(x, y) { let d = 1e9, s = 0; if (x < 10.6 || x > 14.6 || y < 5.8 || y > 10.2) return [9, 0]; for (const p of CLIMB.pts) { const q = Math.hypot(p[0] - x, p[1] - y); if (q < d) { d = q; s = p[2]; } } return [d, s]; }
 function hf(x, y) {
   let h = hRaw(x, y);
   { const d = Math.hypot(x - CAVE.x, y - CAVE.y); if (d < 2.0) h = lerp(h, CAVE.h, smooth(2.0, 1.45, d)); }
   { const d = zenD(x, y); if (d < 1.1) { h = lerp(h, ZEN.h, smooth(1.1, 0.5, d)); } }
   const rw = runwayD(x, y); if (rw < 1.5) h = lerp(h, RUNWAY.h, smooth(1.5, 0.8, rw));
   for (const m of MARKS) { const d = Math.hypot(x - m.i - 0.5, y - m.j - 0.5); if (d < 1.05) h = lerp(h, m.flat, smooth(1.05, 0.6, d)); }
+  if (NEWLAND) { const [d, s] = climbAt(x, y); if (d < 0.78) h = lerp(h, climbH(s) - 0.1, smooth(0.78, 0.34, d)); }
   return h;
 }
 function insideIsland(x, y, s = 1) { const a = Math.atan2(y - ICY, x - ICX); return Math.hypot(x - ICX, y - ICY) < rimR(a) * s; }
@@ -519,12 +532,13 @@ for (let k = 2; k <= NR; k++) for (let s = 0; s < NS; s++) {
 }
 // The rings stretch into long needles where they cross the mountain, so its long edges are halved (twice). Both
 // triangles that share an edge make the same choice, which leaves no gaps.
-for (const max of [0.62, 0.4]) {
+for (const [max, last] of [[0.62], [0.4], [0.4, 0.4]]) {
   const mids = new Map(), out = [];
   const mid = (a, b) => {
     const key = a < b ? a * 1e5 + b : b * 1e5 + a; if (mids.has(key)) return mids.get(key);
     const A = verts[a], B = verts[b]; let id = -1;
-    if (((A.h + B.h) / 2 > 3.6 || Math.abs(A.h - B.h) > 0.9) && Math.hypot(A.x - B.x, A.y - B.y, (A.h - B.h) * 0.45) > max) {
+    const cut = climbAt((A.x + B.x) / 2, (A.y + B.y) / 2)[0] < 0.7; // finer where the steps are cut in
+    if (cut ? Math.hypot(A.x - B.x, A.y - B.y) > 0.2 : max !== last && ((A.h + B.h) / 2 > 3.6 || Math.abs(A.h - B.h) > 0.9) && Math.hypot(A.x - B.x, A.y - B.y, (A.h - B.h) * 0.45) > max) {
       const j = Math.hypot(A.x - B.x, A.y - B.y) * 0.22, x = (A.x + B.x) / 2 + (hash(A.x * 7 + B.x * 7, A.y + B.y) - 0.5) * j, y = (A.y + B.y) / 2 + (hash(A.y * 7 + B.y * 7, A.x + B.x) - 0.5) * j;
       verts.push({ x, y, h: hf(x, y) }); id = verts.length - 1;
     }
@@ -656,7 +670,7 @@ function makeTree(x, y, h) {
   return t;
 }
 const trees = [];
-CRAGS = false;
+CRAGS = false; NEWLAND = false;
 for (let n = 0; n < 3000 && trees.length < 84; n++) {
   const x = rnd() * N, y = rnd() * N;
   if (!insideIsland(x, y, 0.93)) continue;
@@ -685,6 +699,9 @@ for (let n = 0, added = 0; n < 600 && added < 14; n++) {
   if (t.kind === "bush") continue;
   trees.push(t); added++;
 }
+NEWLAND = true;
+// the few trees that stood where the steps now climb make way, and the rest settle on the new ground
+for (const t of trees) { t.h = hf(t.i, t.j); if (climbAt(t.i, t.j)[0] < 0.42) t.gone = true; }
 
 // per-season foliage; autumn keeps the colours each tree was born with
 const SEASON_TREES = {
@@ -1081,56 +1098,7 @@ function drawRibbonSeg(k, t) {
   ctx.beginPath(); pts.forEach((p, q) => q ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath();
   ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = fill; ctx.lineWidth = 1; ctx.stroke();
 }
-const RW = 0.17;
-function drawRunwaySeg(q, n) {
-  const { a, b, tan, rad } = RUNWAY, h = RUNWAY.h + 0.07, t0 = q / n, t1 = (q + 1) / n;
-  const at = t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-  const quad = (u0, u1, w0, w1, col) => {
-    const p0 = at(u0), p1 = at(u1);
-    if (CAP) return flat3([[p0, w0], [p1, w0], [p1, w1], [p0, w1]].map(([p, w]) => [p[0] + rad[0] * w, p[1] + rad[1] * w, h + (col[0] > 100 ? 0.012 : 0)]), col);
-    poly([P(p0[0] + rad[0] * w0, p0[1] + rad[1] * w0, h), P(p1[0] + rad[0] * w0, p1[1] + rad[1] * w0, h), P(p1[0] + rad[0] * w1, p1[1] + rad[1] * w1, h), P(p0[0] + rad[0] * w1, p0[1] + rad[1] * w1, h)], rgb(lit(col)));
-  };
-  quad(t0, t1 + 0.002, -RW, RW, [74, 74, 82]);
-  if (q % 2 && q > 0 && q < n - 1) quad(t0 + 0.02, t1 - 0.02, -0.015, 0.015, [236, 234, 226]);
-  if (q === 0 || q === n - 1) { const m = q === 0 ? t0 + 0.02 : t1 - 0.06; for (let s2 = -3; s2 <= 3; s2++) if (s2) quad(m, m + 0.04, s2 * 0.045 - 0.012, s2 * 0.045 + 0.012, [236, 234, 226]); }
-}
-const TOWER = (() => { const { c, rad, tan } = RUNWAY; return [c[0] + rad[0] * 0.75 + tan[0] * 0.9, c[1] + rad[1] * 0.75 + tan[1] * 0.9]; })();
-function drawTower() {
-  const [x, y] = TOWER, h = hf(x, y);
-  const conc = [222, 214, 200], concD = [176, 170, 160], trim = [60, 58, 66], glass = [110, 168, 192];
-  // straight shaft with a band halfway up, drawn bottom to top so nothing paints over what sits above it
-  box(x - 0.12, y - 0.12, x + 0.12, y + 0.12, h, h + 0.46, conc);
-  box(x - 0.135, y - 0.135, x + 0.135, y + 0.135, h + 0.46, h + 0.5, concD);
-  box(x - 0.12, y - 0.12, x + 0.12, y + 0.12, h + 0.5, h + 0.95, conc);
-  box(x - 0.2, y - 0.2, x + 0.2, y + 0.2, h + 0.95, h + 1.0, concD); // deck under the cab
-  // glass cab with corner frames: the far frames go behind the glass, the near ones in front
-  const post = (sx, sy) => { const m = 0.18; box(x + sx * m - 0.014, y + sy * m - 0.014, x + sx * m + 0.014, y + sy * m + 0.014, h + 1.0, h + 1.24, trim); };
-  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]], near = ([sx, sy]) => depth(x + sx, y + sy) > depth(x, y);
-  corners.filter(c => !near(c)).forEach(c => post(...c));
-  box(x - 0.18, y - 0.18, x + 0.18, y + 0.18, h + 1.0, h + 1.24, glass, 1.15);
-  corners.filter(near).forEach(c => post(...c));
-  box(x - 0.23, y - 0.23, x + 0.23, y + 0.23, h + 1.24, h + 1.3, trim); // roof with overhang
-  box(x - 0.1, y - 0.1, x + 0.1, y + 0.1, h + 1.3, h + 1.37, concD);
-  if (CAP) { bar3([x, y, h + 1.37], [x, y, h + 1.6], 0.018, [90, 88, 92]); ball3(x, y, h + 1.61, 0.028, 0.028, 0.028, [214, 60, 50], false, 6, 4); return; }
-  const m0 = P(x, y, h + 1.37), m1 = P(x, y, h + 1.6);
-  ctx.strokeStyle = rgb(lit([90, 88, 92])); ctx.lineWidth = Math.max(1, TW * cam.zoom * 0.012); ctx.beginPath(); ctx.moveTo(m0[0], m0[1]); ctx.lineTo(m1[0], m1[1]); ctx.stroke();
-  ctx.fillStyle = rgb(lit([200, 60, 50], 1.2)); ctx.beginPath(); ctx.arc(m1[0], m1[1], Math.max(1.2, TW * cam.zoom * 0.018), 0, Math.PI * 2); ctx.fill();
-  drawWindsock();
-}
-function drawWindsock() {
-  const wx = RUNWAY.b[0] + RUNWAY.rad[0] * 0.45, wy = RUNWAY.b[1] + RUNWAY.rad[1] * 0.45, wh = hf(wx, wy);
-  const p0 = P(wx, wy, wh), p1 = P(wx, wy, wh + 0.8), sway = Math.sin(performance.now() * 0.002) * 0.08;
-  if (CAP) {
-    // a striped sock on its pole, filling and dropping a little with the breeze
-    const T = RUNWAY.tan, at = u => [wx + T[0] * u + sway * u * 0.6, wy + T[1] * u + sway * u, wh + 0.75 - u * u * (0.5 + sway * 1.5)];
-    bar3([wx, wy, wh - 0.05], [wx, wy, wh + 0.82], 0.022, [90, 88, 92]);
-    for (let q = 0; q < 4; q++) bar3(at(q * 0.085), at(q * 0.085 + 0.085), 0.1 - q * 0.014, q % 2 ? [240, 236, 226] : [236, 112, 40], false, 0.086 - q * 0.014);
-    return;
-  }
-  ctx.strokeStyle = rgb(lit([90, 88, 92])); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
-  const s1 = P(wx + RUNWAY.tan[0] * 0.35, wy + RUNWAY.tan[1] * 0.35 + sway, wh + 0.72);
-  ctx.fillStyle = rgb(lit([236, 120, 40])); ctx.beginPath(); ctx.moveTo(p1[0], p1[1] - 3); ctx.lineTo(s1[0], s1[1]); ctx.lineTo(p1[0], p1[1] + 3); ctx.closePath(); ctx.fill();
-}
+const RW = 0.19;
 // plane: parked at the threshold, or flying a Catmull-Rom circuit around the island
 const plane = { mode: "parked", t: 0 };
 const FLIGHT = (() => {
@@ -1169,26 +1137,6 @@ function planePose() {
   let hx = q[0] - p[0], hy = q[1] - p[1]; const hl = Math.hypot(hx, hy) || 1; hx /= hl; hy /= hl;
   return { x: p[0], y: p[1], h: p[2], hx, hy, pitch: Math.atan2(q[2] - p[2], hl) * 0.8 };
 }
-const PLANE_PARTS = [
-  { col: [236, 236, 232], pts: [[0.12, 0, 0.07], [-0.05, 0.5, 0.07], [-0.17, 0.5, 0.07], [-0.12, 0, 0.07], [-0.17, -0.5, 0.07], [-0.05, -0.5, 0.07]] },
-  { col: [236, 236, 232], pts: [[-0.33, 0, 0.12], [-0.43, 0.19, 0.12], [-0.47, 0.19, 0.12], [-0.45, 0, 0.12], [-0.47, -0.19, 0.12], [-0.43, -0.19, 0.12]] },
-  { col: [220, 222, 226], pts: [[0.46, 0, 0.03], [0.46, 0, 0.12], [-0.44, 0, 0.15], [-0.44, 0, 0.06]] },
-  { col: [246, 246, 242], pts: [[0.46, 0, 0.08], [0.24, 0.07, 0.12], [-0.42, 0.035, 0.13], [-0.42, -0.035, 0.13], [0.24, -0.07, 0.12]] },
-  { col: [70, 120, 170], pts: [[0.3, 0.05, 0.125], [0.36, 0, 0.12], [0.3, -0.05, 0.125]] },
-  { col: [204, 54, 40], pts: [[-0.3, 0, 0.12], [-0.45, 0, 0.36], [-0.49, 0, 0.36], [-0.45, 0, 0.12]] },
-];
-function drawPlane() {
-  const o = planePose(), sp = Math.sin(o.pitch), PS = 0.95;
-  const W = ([fx, fy, fz]) => [o.x + (fx * o.hx - fy * o.hy) * PS, o.y + (fx * o.hy + fy * o.hx) * PS, o.h + (fz + fx * sp) * PS];
-  const g = groundAt(o.x, o.y);
-  if (!CAP && g !== null && o.h - g < 6) {
-    ctx.fillStyle = rgba([0, 0, 0], 0.18 * S.light * (1 - (o.h - g) / 6));
-    const sh = PLANE_PARTS[0].pts.map(q => { const w = W(q); return P(w[0], w[1], g + 0.02); });
-    poly(sh, ctx.fillStyle);
-  }
-  for (const part of PLANE_PARTS) if (CAP) both3(part.pts.map(W), part.col); else poly(part.pts.map(q => P(...W(q))), rgb(lit(part.col)));
-  const c = P(o.x, o.y, o.h); plane.sx = c[0]; plane.sy = c[1];
-}
 function launchPlane() {
   if (plane.mode === "flying") return;
   plane.mode = "flying"; plane.t = 0;
@@ -1196,16 +1144,6 @@ function launchPlane() {
 }
 // me: a desk on the grass behind the mountain
 const CK = 0.95, CW = ([u, v, z]) => [CAVE.x + (CAVE.out[0] * u + CAVE.tan[0] * v) * CK, CAVE.y + (CAVE.out[1] * u + CAVE.tan[1] * v) * CK, CAVE.h + 0.05 + z * CK];
-let OB_DU = 0, OB_DV = 0;
-const CI = ([u, v, z]) => CW([u + OB_DU, v + OB_DV, z]);
-function obox(u0, u1, v0, v1, z0, z1, col, boost) {
-  const F = pts => face(pts.map(CI), col, boost);
-  F([[u1, v0, z0], [u1, v1, z0], [u1, v1, z1], [u1, v0, z1]]);
-  F([[u0, v0, z0], [u0, v0, z1], [u0, v1, z1], [u0, v1, z0]]);
-  F([[u0, v1, z0], [u0, v1, z1], [u1, v1, z1], [u1, v1, z0]]);
-  F([[u0, v0, z0], [u1, v0, z0], [u1, v0, z1], [u0, v0, z1]]);
-  F([[u0, v0, z1], [u1, v0, z1], [u1, v1, z1], [u0, v1, z1]]);
-}
 // a generic oriented box: origin, unit axis, height base
 function rbox(ox, oy, ax, ay, oh, u0, u1, v0, v1, z0, z1, col, boost) {
   const W = ([u, v, z]) => [ox + ax * u - ay * v, oy + ay * u + ax * v, oh + z];
@@ -1217,77 +1155,11 @@ function rbox(ox, oy, ax, ay, oh, u0, u1, v0, v1, z0, z1, col, boost) {
   F([[u0, v0, z1], [u1, v0, z1], [u1, v1, z1], [u0, v1, z1]]);
 }
 const CODE_COLS = [[255, 170, 90], [140, 210, 255], [190, 240, 160], [240, 140, 200]];
-const HOODIE = [128, 86, 56], PANTS = [38, 38, 44], SKIN = [238, 198, 162], HAIR = [32, 26, 28];
-function caveFacing() { return CAVE.out[0] * V[0] + CAVE.out[1] * V[1] > 0.02; }
-function drawMe(t) {
-  const tp = Math.sin(t * 0.016) > 0 ? 0.012 : 0, tq = Math.sin(t * 0.016 + 1.9) > 0 ? 0.012 : 0;
-  const rug = () => !CAP && poly([[-0.55, -0.5, 0.01], [0.75, -0.5, 0.01], [0.75, 0.5, 0.01], [-0.55, 0.5, 0.01]].map(q => P(...CW(q))), rgb(lit([176, 70, 52])));
-  const chair = () => { obox(-0.36, -0.12, -0.13, 0.13, 0.17, 0.21, [120, 82, 52]); obox(-0.38, -0.34, -0.13, 0.13, 0.21, 0.5, [120, 82, 52]); for (const [u, v] of [[-0.34, -0.11], [-0.34, 0.09], [-0.16, -0.11], [-0.16, 0.09]]) obox(u, u + 0.03, v, v + 0.03, 0, 0.17, [100, 68, 44]); };
-  const me = () => {
-    // legs under the desk, body, arms on the laptop, head with glasses
-    obox(-0.22, 0.08, -0.11, -0.02, 0.17, 0.24, PANTS); obox(-0.22, 0.08, 0.02, 0.11, 0.17, 0.24, PANTS);
-    obox(0.04, 0.1, -0.11, -0.02, 0, 0.22, PANTS); obox(0.04, 0.1, 0.02, 0.11, 0, 0.22, PANTS);
-    obox(-0.3, -0.1, -0.14, 0.14, 0.19, 0.48, HOODIE);
-    obox(-0.33, -0.27, -0.12, 0.12, 0.42, 0.52, HOODIE);
-    obox(-0.2, 0.2, -0.16, -0.1, 0.33 + tp, 0.39 + tp, HOODIE); obox(-0.2, 0.2, 0.1, 0.16, 0.33 + tq, 0.39 + tq, HOODIE);
-    obox(0.2, 0.25, -0.16, -0.1, 0.34 + tp, 0.38 + tp, SKIN); obox(0.2, 0.25, 0.1, 0.16, 0.34 + tq, 0.38 + tq, SKIN);
-    obox(-0.3, -0.06, -0.12, 0.12, 0.48, 0.74, SKIN);
-    obox(-0.32, -0.08, -0.13, 0.13, 0.7, 0.8, HAIR); obox(-0.33, -0.25, -0.13, 0.13, 0.52, 0.72, HAIR);
-    obox(-0.12, -0.05, -0.13, -0.11, 0.66, 0.74, HAIR); obox(-0.12, -0.05, 0.11, 0.13, 0.66, 0.74, HAIR);
-    // glasses on the face (u = -0.06 plane) and along the temples
-    if (CAP) {
-      const G = (v, z, u = -0.05) => CW([u, v, z]), fr = [34, 32, 36];
-      for (const e of [-1, 1]) {
-        const a = e * 0.015, b = e * 0.1; for (const [p, q] of [[G(a, 0.6), G(b, 0.6)], [G(b, 0.6), G(b, 0.66)], [G(b, 0.66), G(a, 0.66)], [G(a, 0.66), G(a, 0.6)]]) bar3(p, q, 0.014, fr);
-        bar3(G(b, 0.65), G(e * 0.125, 0.65, -0.12), 0.012, fr); obox(-0.059, -0.054, e * 0.058 - 0.011, e * 0.058 + 0.011, 0.612, 0.642, [44, 34, 34]);
-      }
-      bar3(G(-0.015, 0.645), G(0.015, 0.645), 0.012, fr);
-    } else if (caveFacing()) {
-      const G = (u, v, z) => P(...CW([u, v, z]));
-      ctx.strokeStyle = rgb(lit([30, 28, 30])); ctx.lineWidth = Math.max(1, TW * cam.zoom * 0.012); ctx.lineJoin = "round";
-      for (const [v0, v1] of [[-0.1, -0.015], [0.015, 0.1]]) { const q = [G(-0.055, v0, 0.6), G(-0.055, v1, 0.6), G(-0.055, v1, 0.655), G(-0.055, v0, 0.655)]; ctx.fillStyle = rgba([210, 230, 255], 0.35); ctx.beginPath(); q.forEach((p, k) => k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.fill(); ctx.stroke(); }
-      const b0 = G(-0.055, -0.015, 0.64), b1 = G(-0.055, 0.015, 0.64); ctx.beginPath(); ctx.moveTo(b0[0], b0[1]); ctx.lineTo(b1[0], b1[1]); ctx.stroke();
-      ctx.fillStyle = rgb(lit([40, 30, 30])); for (const v of [-0.058, 0.058]) { const e = G(-0.056, v, 0.625); ctx.beginPath(); ctx.arc(e[0], e[1], Math.max(0.8, TW * cam.zoom * 0.008), 0, Math.PI * 2); ctx.fill(); }
-    }
-  };
-  const desk = () => {
-    obox(0.12, 0.62, -0.42, 0.42, 0.28, 0.32, [168, 118, 74]);
-    for (const [u, v] of [[0.14, -0.4], [0.14, 0.37], [0.57, -0.4], [0.57, 0.37]]) obox(u, u + 0.03, v, v + 0.03, 0, 0.28, [120, 82, 52]);
-    // laptop: base, then the lid leaning back toward me
-    obox(0.2, 0.42, -0.17, 0.17, 0.32, 0.335, [176, 178, 186]);
-    const lid = [[0.42, -0.17, 0.335], [0.42, 0.17, 0.335], [0.47, 0.17, 0.58], [0.47, -0.17, 0.58]];
-    if (CAP) {
-      const typed = (t * 0.0009) % 8, on = S.light < 0.7;
-      CAP.face(lid.map(CW), [196, 198, 206]); CAP.face(lid.map(([u, v, z]) => CW([u - 0.006, v, z])).reverse(), on ? [44, 62, 100] : [30, 40, 62], on ? 2 : 1);
-      obox(0.45, 0.456, -0.02, 0.02, 0.45, 0.49, [244, 246, 250]);
-      for (let r = 0; r < 6; r++) { const len = (0.08 + hash(r, 5) * 0.16) * clamp(typed - r, 0, 1); if (len <= 0) continue; const z = 0.55 - r * 0.035, u = 0.408 + (z - 0.335) * 0.2, v = -0.13 + [0, 0.03, 0.06, 0.06, 0.03, 0][r]; bar3(CW([u, v, z]), CW([u, v + len, z]), 0.011, CODE_COLS[r % 4], true); }
-      obox(0.48, 0.55, 0.26, 0.33, 0.32, 0.4, [226, 92, 50]); obox(0.5, 0.56, -0.36, -0.3, 0.32, 0.38, [190, 120, 80]); obox(0.49, 0.57, -0.37, -0.29, 0.38, 0.46, [96, 150, 84]);
-      return;
-    }
-    const L = lid.map(q => P(...CW(q))), back = caveFacing();
-    poly(L, rgb(lit(back ? [196, 198, 206] : [30, 40, 62])));
-    if (back) { const c = P(...CW([0.448, 0, 0.47])); ctx.fillStyle = rgba([255, 255, 255], 0.75 * S.light + 0.2); ctx.beginPath(); ctx.arc(c[0], c[1], Math.max(1.2, TW * cam.zoom * 0.02), 0, Math.PI * 2); ctx.fill(); }
-    else {
-      const typed = (t * 0.0009) % 8; ctx.lineWidth = Math.max(1, TW * cam.zoom * 0.012); ctx.lineCap = "round";
-      for (let r = 0; r < 6; r++) { const len = (0.08 + hash(r, 5) * 0.16) * clamp(typed - r, 0, 1); if (len <= 0) continue; const z = 0.55 - r * 0.035, u = 0.42 + (z - 0.335) * 0.2; const a = P(...CW([u - 0.003, -0.13 + [0, 0.03, 0.06, 0.06, 0.03, 0][r], z])), b = P(...CW([u - 0.003, -0.13 + [0, 0.03, 0.06, 0.06, 0.03, 0][r] + len, z])); ctx.strokeStyle = rgb(CODE_COLS[r % 4]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
-    }
-    obox(0.48, 0.55, 0.26, 0.33, 0.32, 0.4, [226, 92, 50]);
-    obox(0.5, 0.56, -0.36, -0.3, 0.32, 0.38, [190, 120, 80]); obox(0.49, 0.57, -0.37, -0.29, 0.38, 0.46, [96, 150, 84]);
-  };
-  groundShadow(CAVE.x, CAVE.y, CAVE.h, 0.32);
-  rug();
-  // draw in order of distance from the camera
-  const order = caveFacing() ? [chair, me, desk] : [desk, me, chair];
-  for (const f of order) f();
-  if (!CAP) drawDeskCode(t);
-  const c = P(...CW([0, 0, 0.5])); CAVE.sx = c[0]; CAVE.sy = c[1];
-}
 // a little "</>" drifting up now and then
 function drawDeskCode(t) {
   const ph = (t * 0.0004) % 1;
   if (ph < 0.6) { const c = P(...CW([0.1, 0, 0.95 + ph * 0.6])); ctx.font = `600 ${Math.max(8, TW * cam.zoom * 0.11) | 0}px ui-monospace, monospace`; ctx.textAlign = "center"; ctx.fillStyle = rgba(lit([255, 250, 240]), (1 - ph / 0.6) * 0.85); ctx.fillText("</>", c[0], c[1]); }
 }
-const drawDeskSpot = () => flat3([[-0.55, -0.5, 0.01], [0.75, -0.5, 0.01], [0.75, 0.5, 0.01], [-0.55, 0.5, 0.01]].map(CW), [176, 70, 52]); // the rug
 // a little pond in front of my desk, the way into The Pond page
 const MINI = (() => { const [x, y] = CW([1.0, 0.62, 0]); return { x, y, h: CAVE.h + 0.04, r: 0.4 }; })();
 const miniRing = (r, k0) => Array.from({ length: 20 }, (_, k) => { const a = k / 20 * Math.PI * 2, w = r * (1 + 0.1 * Math.sin(a * 3 + k0) + 0.05 * Math.cos(a * 5)); return [MINI.x + Math.cos(a) * w, MINI.y + Math.sin(a) * w * 0.85]; });
@@ -1331,47 +1203,12 @@ function miniStones(ice) {
   }
 }
 // The Pond works out the same season and the live hour on its own, so the URL only carries a hand-picked season or a scrubbed hour.
-// The swing's branch: two tapered four-sided pieces out of the trunk, rising a little toward the tip.
-function drawSwingBranch(sw) {
-  const { t, dir, L, zb } = sw, pts = [[t.i, t.j, zb - 0.06], [t.i + dir[0] * L * 0.55, t.j + dir[1] * L * 0.55, zb + 0.03], [t.i + dir[0] * (L + 0.1), t.j + dir[1] * (L + 0.1), zb + 0.06]];
-  const rad = [0.055, 0.04, 0.028];
-  for (let q = 0; q < 2; q++) {
-    const A = pts[q], B = pts[q + 1], ra = rad[q], rb = rad[q + 1];
-    const ring = (c, r) => [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([a, b]) => [c[0] + sw.n[0] * a * r, c[1] + sw.n[1] * a * r, c[2] + b * r / ZU]);
-    const RA = ring(A, ra), RB = ring(B, rb), tris = [];
-    for (let m = 0; m < 4; m++) { const m1 = (m + 1) % 4; tris.push([RA[m], RA[m1], RB[m1]], [RA[m], RB[m1], RB[m]]); }
-    tris.push([RB[0], RB[1], RB[2]], [RB[0], RB[2], RB[3]]);
-    solid(tris, [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2], C.bark, 1);
-  }
-  // in winter a line of snow rests along the top of the branch
-  if (SEASON === "winter" && CAP) { const up = (p, r) => [p[0], p[1], p[2] + r / ZU]; bar3(up(pts[0], 0.055), up(pts[1], 0.04), 0.05, [240, 243, 248], false, 0.045); bar3(up(pts[1], 0.04), up(pts[2], 0.028), 0.045, [240, 243, 248], false, 0.03); }
-  else if (SEASON === "winter") {
-    ctx.strokeStyle = rgb(lit([240, 243, 248])); ctx.lineCap = "round"; ctx.lineWidth = Math.max(1, TW * cam.zoom * 0.03);
-    const a = P(pts[0][0], pts[0][1], pts[0][2] + 0.06 / ZU), b = P(pts[1][0], pts[1][1], pts[1][2] + 0.045 / ZU), c = P(pts[2][0], pts[2][1], pts[2][2] + 0.03 / ZU);
-    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.stroke();
-  }
-}
 // It sways a little on its own, as if the breeze moves it; a tap gives it a push before the page opens.
 function stepSwing(t, dt) {
   const sw = SWING;
   sw.push = Math.max(0, sw.push - dt * 0.12);
   const amp = reduceMotion ? 0 : 0.07 + 0.025 * Math.sin(t * 0.00013) + sw.push;
   sw.ang = amp * Math.sin(t * 0.0019);
-}
-function drawSwing() {
-  const sw = SWING, { dir, n, rope, x, y, z } = sw, s = Math.sin(sw.ang), c = Math.cos(sw.ang);
-  const sx = x + n[0] * s * rope * ZU, sy = y + n[1] * s * rope * ZU, sz = z - c * rope;
-  // two ropes from the branch to the ends of the seat
-  ctx.strokeStyle = rgb(lit([206, 182, 132], 0.9)); ctx.lineCap = "round"; ctx.lineWidth = Math.max(1, TW * cam.zoom * 0.016);
-  for (const u of [-0.15, 0.15]) {
-    if (CAP) { bar3([x + dir[0] * u, y + dir[1] * u, z - 0.02], [sx + dir[0] * u, sy + dir[1] * u, sz + 0.03], 0.02, [206, 182, 132]); continue; }
-    const A = P(x + dir[0] * u, y + dir[1] * u, z - 0.02), B = P(sx + dir[0] * u, sy + dir[1] * u, sz + 0.03);
-    ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
-  }
-  // the seat: a small plank
-  rbox(sx, sy, dir[0], dir[1], sz, -0.19, 0.19, -0.075, 0.075, -0.012, 0.03, [150, 104, 64]);
-  if (SEASON === "winter") rbox(sx, sy, dir[0], dir[1], sz, -0.17, 0.17, -0.06, 0.06, 0.03, 0.045, [240, 243, 248]);
-  const p = P(sx, sy, sz); sw.sx = p[0]; sw.sy = p[1];
 }
 function swingAt(x, y) { return SWING.sx !== undefined && Math.hypot(SWING.sx - x, SWING.sy - y) < TW * cam.zoom * 0.45 && !occluded(SWING.x, SWING.y, SWING.z - SWING.rope); }
 // The Swing is its own page too, with the same season and hour.
@@ -1400,30 +1237,12 @@ function caveAt(x, y) { return CAVE.sx && Math.hypot(CAVE.sx - x, CAVE.sy - y) <
 function visitCave() {
   showToast(`<span><b>You found me.</b> Probably fixing a bug I wrote yesterday.</span><button class="chip" data-place="about" type="button">About me</button>`);
 }
-// stairs: wooden treads that follow the slope, with posts and a rope
-const STAIRS = (() => {
-  const out = [];
-  let acc = 0;
-  for (let k = 1; k < STAIR_LINE.length; k++) {
-    const a = STAIR_LINE[k - 1], b = STAIR_LINE[k], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    acc += l;
-    if (acc >= 0.17) { acc = 0; const d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; out.push({ x: b[0], y: b[1], d, h: hf(b[0], b[1]) }); }
-  }
+// the steps: evenly spaced along the path, each level, stopping short of the gate
+const STEPS = (() => {
+  const { pts, len, top } = CLIMB, end = len - top, n = 25, out = []; let q = 1;
+  for (let k = 0; k < n; k++) { const s = (k + 0.5) / n * end; while (q < pts.length - 1 && pts[q][2] < s) q++; const a = pts[q - 1], b = pts[q], u = (s - a[2]) / (b[2] - a[2]), o = pts[Math.min(pts.length - 1, q + 2)], i = pts[Math.max(0, q - 3)]; out.push({ x: lerp(a[0], b[0], u), y: lerp(a[1], b[1], u), h: climbH((k + 1) / n * end), dir: Math.atan2(o[1] - i[1], o[0] - i[0]), run: end / n }); }
   return out;
 })();
-function drawTread(k) {
-  const s2 = STAIRS[k], col = [146, 104, 66].map(c => c * (0.9 + hash(k, 2) * 0.18));
-  rbox(s2.x, s2.y, s2.d[0], s2.d[1], s2.h, -0.06, 0.06, -0.24, 0.24, -0.04, 0.05, col);
-  if (k % 3 === 0) for (const sd of [-1, 1]) rbox(s2.x, s2.y, s2.d[0], s2.d[1], s2.h, -0.03, 0.03, sd * 0.29 - 0.03, sd * 0.29 + 0.03, 0, 0.32, [110, 76, 50]);
-}
-function drawRopes() {
-  ctx.strokeStyle = rgb(lit([196, 170, 120])); ctx.lineWidth = Math.max(1, TW * cam.zoom * 0.012);
-  for (const sd of [-1, 1]) {
-    ctx.beginPath(); let first = true;
-    for (let k = 0; k < STAIRS.length; k += 3) { const s2 = STAIRS[k], px = s2.x - s2.d[1] * sd * 0.29, py = s2.y + s2.d[0] * sd * 0.29, [X, Y] = P(px, py, s2.h + 0.3); first ? ctx.moveTo(X, Y) : ctx.lineTo(X, Y); first = false; }
-    ctx.stroke();
-  }
-}
 // stepping stones
 const STONES = (() => {
   const out = []; let acc = 0.2;
@@ -1451,11 +1270,6 @@ const DOCK = (() => {
   const [sx, sy] = SHORE[k], d = [LAKE.cx - sx, LAKE.cy - sy], dl = Math.hypot(...d);
   return { x: sx, y: sy, ax: d[0] / dl, ay: d[1] / dl };
 })();
-function drawDockParts() {
-  const { x, y, ax, ay } = DOCK, h = WATER_H + 0.12;
-  for (const u of [0.55, 1.15]) for (const v of [-0.2, 0.17]) rbox(x, y, ax, ay, WATER_H - 0.1, u, u + 0.06, v, v + 0.06, 0, 0.3, [96, 66, 44]);
-  for (let q = 0; q < 8; q++) { const u = -0.35 + q * 0.19; rbox(x, y, ax, ay, h, u, u + 0.16, -0.23, 0.23, -0.04, 0.02, [150, 108, 70].map(c => c * (0.9 + hash(q, 8) * 0.16))); }
-}
 // zen garden: raked gravel, a few rocks with rings, a wooden border
 const ZEN_ROCKS = [[14.9, 6.0, 0.22, 0.28], [15.75, 5.8, 0.15, 0.2], [15.55, 6.5, 0.12, 0.14]];
 function drawZen(t) {
@@ -1496,40 +1310,8 @@ function drawZenRock(k) {
 }
 // after dark the animals settle down and sleep where they stop; each has its own bedtime so they don't all drop at once
 const bedtime = a => S.light < (a.nap ??= 0.43 + Math.random() * 0.07);
-function drawSleeper(a, u, o) {
-  const h = hf(a.x, a.y), [x, y] = P(a.x, a.y, h);
-  const ah = P(a.x + Math.cos(a.dir) * 0.3, a.y + Math.sin(a.dir) * 0.3, h), face = ah[0] >= x ? 1 : -1;
-  const t = performance.now() / 1000, br = 1 + 0.05 * Math.sin(t * 1.7 + (a.phase || 0) * 3); // slow breathing
-  const E = (cx, cy, rx, ry, rot, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(cx * u, cy * u, rx * u, ry * u, rot, 0, Math.PI * 2); ctx.fill(); };
-  const dark = rgb(lit([40, 30, 26]));
-  ctx.fillStyle = rgba([0, 0, 0], 0.16 * S.light); ctx.beginPath(); ctx.ellipse(x, y, u * 0.95, u * 0.28, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.save(); ctx.translate(x, y); ctx.scale(face, 1); ctx.lineCap = "round";
-  if (o.ears === "long") { E(-0.05, -0.62 * br, 0.08, 0.3, 1.25, o.furD); E(0.05, -0.58 * br, 0.08, 0.3, 1.35, o.fur); }
-  E(-0.08, -0.3 * br, 0.68, 0.32 * br, 0, o.fur);
-  if (o.belly) E(0.0, -0.18, 0.5, 0.12, 0, o.belly);
-  if (o.tail) { E(0.12, -0.13, 0.62, 0.15, -0.04, o.fur); E(0.7, -0.15, 0.15, 0.1, -0.1, o.tail); } // brush wrapped round the front
-  // head tucked down at the front, resting on the ground
-  const hx = 0.55, hy = -0.27 - (br - 1) * 0.6;
-  if (o.ears === "fox") for (const [ex, col] of [[-0.12, o.furD], [0.04, o.fur]]) { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo((hx + ex - 0.08) * u, (hy - 0.12) * u); ctx.lineTo((hx + ex - 0.2) * u, (hy - 0.34) * u); ctx.lineTo((hx + ex + 0.06) * u, (hy - 0.16) * u); ctx.closePath(); ctx.fill(); }
-  if (o.ears === "round") { E(hx - 0.14, hy - 0.2, 0.09, 0.09, 0, o.furD); E(hx + 0.08, hy - 0.22, 0.09, 0.09, 0, o.fur); }
-  if (o.ears === "deer") { E(hx - 0.12, hy - 0.2, 0.05, 0.12, -0.9, o.furD); E(hx + 0.02, hy - 0.22, 0.05, 0.12, -0.5, o.fur); }
-  if (o.antlers) { ctx.strokeStyle = o.antlers; ctx.lineWidth = Math.max(1, u * 0.06); ctx.beginPath(); ctx.moveTo((hx - 0.05) * u, (hy - 0.15) * u); ctx.quadraticCurveTo((hx - 0.35) * u, (hy - 0.45) * u, (hx - 0.3) * u, (hy - 0.7) * u); ctx.moveTo((hx - 0.2) * u, (hy - 0.38) * u); ctx.lineTo((hx - 0.02) * u, (hy - 0.55) * u); ctx.stroke(); }
-  E(hx, hy, 0.24 * (o.head || 1), 0.18 * (o.head || 1), 0.15, o.fur);
-  if (o.muzzle) E(hx + 0.2, hy + 0.05, 0.12, 0.08, 0.1, o.muzzle);
-  ctx.strokeStyle = dark; ctx.lineWidth = Math.max(0.8, u * 0.035); ctx.beginPath(); ctx.arc((hx + 0.06) * u, (hy - 0.04) * u, u * 0.05, 0.2, Math.PI - 0.2); ctx.stroke(); // closed eye
-  ctx.restore();
-  // a couple of z's drifting up
-  ctx.save(); ctx.font = `600 ${Math.max(8, u * 0.42)}px system-ui, sans-serif`; ctx.textAlign = "center";
-  for (let k = 0; k < 2; k++) {
-    const q = (t * 0.35 + (a.phase || 0) * 0.37 + k * 0.5) % 1;
-    ctx.fillStyle = `rgba(232,238,255,${(0.75 * Math.sin(q * Math.PI)).toFixed(3)})`;
-    ctx.fillText("z", x + face * u * (0.45 + q * 0.35), y - u * (0.75 + q * 1.1));
-  }
-  ctx.restore();
-  a.sx = x; a.sy = y - u * 0.3;
-}
 // foxes
-function foxOk(x, y) { const h = hf(x, y); return insideIsland(x, y, 0.9) && lakeD(x, y) > 1.3 && h > WATER_H + 0.35 && h < 4.3 && riverInfo(x, y)[0] > 0.3 && runwayD(x, y) > 0.3 && !MARKS.some(m => Math.hypot(m.i + 0.5 - x, m.j + 0.5 - y) < 1.05) && Math.hypot(x - CAVE.x, y - CAVE.y) > 1.1 && zenD(x, y) > 0.35 && Math.hypot(x - (SWING.t.i + SWING.x) / 2, y - (SWING.t.j + SWING.y) / 2) > 1.15; }
+function foxOk(x, y) { const h = hf(x, y); return insideIsland(x, y, 0.9) && lakeD(x, y) > 1.3 && h > WATER_H + 0.35 && h < 4.3 && riverInfo(x, y)[0] > 0.3 && runwayD(x, y) > 0.3 && climbAt(x, y)[0] > 0.45 && !MARKS.some(m => Math.hypot(m.i + 0.5 - x, m.j + 0.5 - y) < 1.05) && Math.hypot(x - CAVE.x, y - CAVE.y) > 1.1 && zenD(x, y) > 0.35 && Math.hypot(x - (SWING.t.i + SWING.x) / 2, y - (SWING.t.j + SWING.y) / 2) > 1.15; }
 function foxPath(x0, y0, x1, y1) { for (let q = 1; q <= 10; q++) if (!foxOk(lerp(x0, x1, q / 10), lerp(y0, y1, q / 10))) return false; return true; }
 function foxTarget(f, far, away) {
   for (let n = 0; n < 40; n++) {
@@ -1578,42 +1360,6 @@ function stepBears(dt, list = bears, speed = 0.32) {
 }
 // winter: reindeer wandering through the snow, stopping now and then to nose for lichen
 const reindeer = [[12.8, 14.8], [6.2, 10.4]].map(p => foxHome(...p)).map(([x, y], k) => ({ x, y, tx: x, ty: y, dir: 2 + k * 2, state: "sit", timer: 1.5 + k * 2.5, phase: k * 2, sitting: 0 }));
-function drawReindeer(r, o = {}) {
-  const h = hf(r.x, r.y), [x, y, sf] = P(r.x, r.y, h), u = TW * sf * cam.zoom * 0.22 * (o.scale || 1);
-  if ((r.sleep || 0) > 0.5) return drawSleeper(r, u * 1.05, { fur: rgb(lit(o.fur || [128, 92, 64])), furD: rgb(lit(o.furD || [96, 68, 48])), belly: rgb(lit([226, 214, 196])), ears: "deer", antlers: o.antlers === false ? null : rgb(lit([206, 184, 150])) });
-  const ah = P(r.x + Math.cos(r.dir) * 0.3, r.y + Math.sin(r.dir) * 0.3, h), face = ah[0] >= x ? 1 : -1;
-  const fur = rgb(lit(o.fur || [128, 92, 64])), furD = rgb(lit(o.furD || [96, 68, 48])), pale = rgb(lit([226, 214, 196])), antler = rgb(lit([206, 184, 150])), dark = rgb(lit([40, 30, 26]));
-  const walk = r.state === "walk" ? r.phase * 1.4 : 0, graze = r.sitting; // standing still: head dips to graze
-  ctx.fillStyle = rgba([0, 0, 0], 0.14 * S.light); ctx.beginPath(); ctx.ellipse(x, y, u * 1.0, u * 0.26, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.save(); ctx.translate(x, y); ctx.scale(face, 1); ctx.lineCap = "round";
-  // legs: thin, stepping in pairs
-  ctx.lineWidth = Math.max(1.2, u * 0.13);
-  for (const [lx, ph, col] of [[-0.55, Math.PI, furD], [0.45, 0, furD], [-0.42, 0, fur], [0.58, Math.PI, fur]]) {
-    const sw = Math.sin(walk + ph) * 0.14; ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(lx * u, -0.75 * u); ctx.lineTo((lx + sw) * u, 0); ctx.stroke();
-  }
-  const E = (cx, cy, rx, ry, rot, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(cx * u, cy * u, rx * u, ry * u, rot, 0, Math.PI * 2); ctx.fill(); };
-  E(0, -0.95, 0.78, 0.36, 0, fur); E(0.05, -0.78, 0.55, 0.16, 0, pale); E(-0.78, -1.08, 0.12, 0.1, 0, pale);
-  // neck and head (lowered while grazing)
-  const hx = 0.82 + graze * 0.3, hy = -1.55 + graze * 0.95 + Math.sin(walk * 0.5) * 0.03;
-  ctx.strokeStyle = fur; ctx.lineWidth = u * 0.3; ctx.beginPath(); ctx.moveTo(0.55 * u, -1.05 * u); ctx.lineTo(hx * u, hy * u); ctx.stroke();
-  ctx.strokeStyle = pale; ctx.lineWidth = u * 0.14; ctx.beginPath(); ctx.moveTo(0.62 * u, -0.95 * u); ctx.lineTo((hx + 0.04) * u, (hy + 0.12) * u); ctx.stroke();
-  E(hx + 0.12, hy, 0.24, 0.15, 0.35 * (1 - graze) + 0.9 * graze, fur); E(hx + 0.3, hy + 0.06 + graze * 0.05, 0.08, 0.06, 0, dark);
-  E(hx + 0.08, hy - 0.06, 0.035, 0.035, 0, dark); E(hx - 0.06, hy - 0.12, 0.09, 0.04, -0.6, furD);
-  if (o.spots) { ctx.fillStyle = pale; for (const [sx2, sy2] of [[-0.4, -1.12], [-0.15, -1.18], [0.12, -1.12], [-0.28, -0.98], [0.02, -1.0], [0.3, -1.05]]) { ctx.beginPath(); ctx.arc(sx2 * u, sy2 * u, u * 0.05, 0, Math.PI * 2); ctx.fill(); } }
-  if (o.ears) { E(hx - 0.04, hy - 0.2, 0.06, 0.13, -0.5, fur); E(hx + 0.1, hy - 0.2, 0.06, 0.13, 0.3, furD); }
-  // antlers: two branching sweeps
-  if (o.antlers !== false) {
-  ctx.strokeStyle = antler; ctx.lineWidth = Math.max(1, u * 0.07);
-  for (const off of [-0.05, 0.06]) {
-    const bx = (hx + off) * u, by = (hy - 0.14) * u;
-    ctx.beginPath(); ctx.moveTo(bx, by); ctx.quadraticCurveTo(bx - 0.25 * u, by - 0.35 * u, bx - 0.1 * u, by - 0.65 * u);
-    ctx.moveTo(bx - 0.15 * u, by - 0.28 * u); ctx.lineTo(bx + 0.08 * u, by - 0.42 * u);
-    ctx.moveTo(bx - 0.17 * u, by - 0.48 * u); ctx.lineTo(bx - 0.36 * u, by - 0.62 * u);
-    ctx.moveTo(bx - 0.12 * u, by - 0.58 * u); ctx.lineTo(bx + 0.05 * u, by - 0.74 * u); ctx.stroke();
-  }
-  }
-  ctx.restore();
-}
 // summer: a doe and her fawn; the fawn trots after its mother
 const doe = (() => { const [x, y] = foxHome(13.6, 14.2); return { x, y, tx: x, ty: y, dir: 2.4, state: "sit", timer: 2, phase: 0, sitting: 0 }; })();
 const fawn = { x: doe.x - 0.4, y: doe.y + 0.2, tx: doe.x, ty: doe.y, dir: 2.4, state: "sit", timer: 0, phase: 1, sitting: 0 };
@@ -1626,234 +1372,6 @@ function stepDeer(dt) {
 }
 // spring: rabbits hopping about the meadow, pausing to nibble
 const rabbits = [[6.4, 12.6], [13.2, 13.2], [9.2, 15.4]].map(p => foxHome(...p)).map(([x, y], k) => ({ x, y, tx: x, ty: y, dir: k * 2.1, state: "sit", timer: 0.8 + k, phase: k, sitting: 0 }));
-function drawRabbit(r) {
-  const h = hf(r.x, r.y), [x, y0, sf] = P(r.x, r.y, h), u = TW * sf * cam.zoom * 0.16;
-  if ((r.sleep || 0) > 0.5) return drawSleeper(r, u * 1.1, { fur: rgb(lit([170, 140, 112])), furD: rgb(lit([136, 108, 84])), ears: "long", head: 1.1 });
-  const ah = P(r.x + Math.cos(r.dir) * 0.3, r.y + Math.sin(r.dir) * 0.3, h), face = ah[0] >= x ? 1 : -1;
-  const hop = r.state === "walk" ? Math.abs(Math.sin(r.phase * 1.6)) : 0, y = y0 - hop * u * 0.9;
-  const fur = rgb(lit([170, 140, 112])), furD = rgb(lit([136, 108, 84])), pale = rgb(lit([244, 238, 228])), pink = rgb(lit([236, 170, 170]));
-  ctx.fillStyle = rgba([0, 0, 0], 0.14 * S.light); ctx.beginPath(); ctx.ellipse(x, y0, u * (0.9 - hop * 0.3), u * 0.25, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.save(); ctx.translate(x, y); ctx.scale(face, 1);
-  const E = (cx, cy, rx, ry, rot, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(cx * u, cy * u, rx * u, ry * u, rot, 0, Math.PI * 2); ctx.fill(); };
-  E(-0.25, -0.2, 0.32, 0.18, 0, furD);
-  E(0, -0.55 - hop * 0.05, 0.62, 0.45 - hop * 0.08, -hop * 0.3, fur);
-  E(-0.62, -0.62, 0.17, 0.17, 0, pale);
-  E(0.5, -0.95, 0.3, 0.27, 0, fur);
-  E(0.36, -1.5, 0.09, 0.32, -0.25, furD); E(0.52, -1.48, 0.09, 0.32, 0.15, fur); E(0.52, -1.46, 0.04, 0.22, 0.15, pink);
-  E(0.62, -1.0, 0.045, 0.05, 0, "#2a2020"); E(0.8, -0.9, 0.05, 0.04, 0, pink);
-  ctx.restore();
-}
-function drawBear(b) {
-  const h = hf(b.x, b.y), [x, y, sf] = P(b.x, b.y, h), u = TW * sf * cam.zoom * 0.26;
-  if ((b.sleep || 0) > 0.5) return drawSleeper(b, u * 1.15, { fur: rgb(lit([122, 82, 52])), furD: rgb(lit([92, 60, 38])), belly: rgb(lit([142, 98, 64])), muzzle: rgb(lit([196, 156, 112])), ears: "round", head: 1.25 });
-  const ah = P(b.x + Math.cos(b.dir) * 0.3, b.y + Math.sin(b.dir) * 0.3, h), face = ah[0] >= x ? 1 : -1;
-  const fur = rgb(lit([122, 82, 52])), furD = rgb(lit([92, 60, 38])), muz = rgb(lit([196, 156, 112])), dark = rgb(lit([40, 30, 24]));
-  const walk = b.state === "walk" ? b.phase : 0, sit = b.sitting;
-  ctx.fillStyle = rgba([0, 0, 0], 0.16 * S.light); ctx.beginPath(); ctx.ellipse(x, y, u * 1.1, u * 0.3, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.save(); ctx.translate(x, y - Math.abs(Math.sin(walk)) * u * 0.06); ctx.scale(face, 1);
-  const E = (cx, cy, rx, ry, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(cx * u, cy * u, rx * u, ry * u, 0, 0, Math.PI * 2); ctx.fill(); };
-  // legs (back pair darker), waddling
-  for (const [lx, ph, col] of [[-0.5, Math.PI, furD], [0.42, 0, furD], [-0.38, 0, fur], [0.55, Math.PI, fur]]) { const sw = Math.sin(walk + ph) * 0.1 * (1 - sit); E(lx + sw, -0.12, 0.17, 0.2, col); }
-  // big round belly body, squashing down when sitting
-  E(0, -0.62 + sit * 0.12, 0.92, 0.6 - sit * 0.06, fur);
-  E(0.1, -0.45 + sit * 0.12, 0.62, 0.36, rgb(lit([142, 98, 64])));
-  E(-0.86, -0.72 + sit * 0.12, 0.12, 0.1, furD);
-  // head
-  const hx = 0.88, hy = -0.95 + sit * 0.2 + Math.sin(walk * 0.5) * 0.03;
-  E(hx - 0.2, hy - 0.3, 0.12, 0.12, fur); E(hx + 0.18, hy - 0.3, 0.12, 0.12, fur); E(hx - 0.2, hy - 0.3, 0.06, 0.06, muz);
-  E(hx, hy, 0.36, 0.32, fur); E(hx + 0.24, hy + 0.08, 0.17, 0.13, muz);
-  E(hx + 0.36, hy + 0.03, 0.06, 0.045, dark); E(hx + 0.1, hy - 0.08, 0.04, 0.045, dark);
-  ctx.restore();
-}
-function drawFox(f) {
-  const h = hf(f.x, f.y), [x, y, sf] = P(f.x, f.y, h), u = TW * sf * cam.zoom * 0.2;
-  if ((f.sleep || 0) > 0.5 && f.hop <= 0) { const wf = SEASON === "winter"; return drawSleeper(f, u * 0.95, { fur: rgb(lit(wf ? [242, 244, 248] : [216, 104, 40])), furD: rgb(lit(wf ? [206, 212, 222] : [170, 74, 30])), tail: rgb(lit([250, 246, 240])), ears: "fox" }); }
-  const ah = P(f.x + Math.cos(f.dir) * 0.3, f.y + Math.sin(f.dir) * 0.3, h), face = ah[0] >= x ? 1 : -1;
-  const lift = Math.sin(Math.min(1, f.hop) * Math.PI) * u * 1.6 + (f.state === "run" ? Math.abs(Math.sin(f.phase)) * u * 0.2 : 0);
-  ctx.fillStyle = rgba([0, 0, 0], 0.16 * S.light); ctx.beginPath(); ctx.ellipse(x, y, u * 0.85, u * 0.26, 0, 0, Math.PI * 2); ctx.fill();
-  const wf = SEASON === "winter";
-  const fur = rgb(lit(wf ? [242, 244, 248] : [216, 104, 40])), furD = rgb(lit(wf ? [206, 212, 222] : [170, 74, 30])), white = rgb(lit(wf ? [255, 255, 255] : [246, 238, 228])), dark = rgb(lit([50, 34, 30]));
-  const E = (cx, cy, rx, ry, rot, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(cx * u, cy * u, rx * u, ry * u, rot, 0, Math.PI * 2); ctx.fill(); };
-  const T = (pts, col) => { ctx.fillStyle = col; ctx.beginPath(); pts.forEach(([px, py], q) => q ? ctx.lineTo(px * u, py * u) : ctx.moveTo(px * u, py * u)); ctx.closePath(); ctx.fill(); };
-  const head = (hx, hy) => {
-    T([[hx - 0.13, hy - 0.1], [hx - 0.07, hy - 0.44], [hx + 0.04, hy - 0.14]], furD);
-    T([[hx + 0.02, hy - 0.15], [hx + 0.12, hy - 0.46], [hx + 0.2, hy - 0.11]], fur);
-    T([[hx + 0.09, hy - 0.38], [hx + 0.12, hy - 0.46], [hx + 0.15, hy - 0.36]], dark);
-    E(hx, hy, 0.22, 0.2, 0, fur);
-    T([[hx + 0.08, hy - 0.1], [hx + 0.44, hy + 0.04], [hx + 0.08, hy + 0.14]], fur);
-    E(hx + 0.13, hy + 0.08, 0.15, 0.08, 0.1, white);
-    E(hx + 0.43, hy + 0.04, 0.045, 0.04, 0, dark);
-    E(hx + 0.08, hy - 0.04, 0.035, 0.035, 0, dark);
-  };
-  ctx.save(); ctx.translate(x, y - lift); ctx.scale(face, 1);
-  ctx.lineCap = "round"; ctx.strokeStyle = dark; ctx.lineWidth = Math.max(1, u * 0.09);
-  if (f.state === "sit") {
-    E(-0.32, -0.12, 0.58, 0.17, 0.08, fur); E(0.2, -0.1, 0.14, 0.1, 0, white);
-    E(-0.02, -0.55, 0.3, 0.44, -0.22, fur); E(0.12, -0.6, 0.13, 0.28, -0.2, white);
-    ctx.beginPath(); ctx.moveTo(0.1 * u, -0.3 * u); ctx.lineTo(0.13 * u, 0); ctx.moveTo(0.2 * u, -0.3 * u); ctx.lineTo(0.23 * u, 0); ctx.stroke();
-    head(0.12, -1.05);
-  } else {
-    const sw = Math.sin(f.phase) * 0.75;
-    for (const [px, s2] of [[0.36, 1], [0.26, -1], [-0.36, -1], [-0.46, 1]]) { const an = sw * s2; ctx.beginPath(); ctx.moveTo(px * u, -0.48 * u); ctx.lineTo((px + Math.sin(an) * 0.4) * u, (-0.48 + Math.cos(an) * 0.47) * u); ctx.stroke(); }
-    E(-0.95, -0.72 + Math.sin(f.phase) * 0.05, 0.44, 0.16, -0.22, fur); E(-1.33, -0.82 + Math.sin(f.phase) * 0.05, 0.14, 0.11, -0.2, white);
-    E(0, -0.6, 0.6, 0.24, 0, fur); E(0.12, -0.5, 0.32, 0.1, 0, white);
-    head(0.66, -0.84);
-  }
-  ctx.restore();
-  f.sx = x; f.sy = y - u * 0.6 - lift;
-}
-function sortedDraw(list) { list.map(o => [depth(o.c[0], o.c[1]), o]).sort((a, b) => a[0] - b[0]).forEach(([, o]) => o.d()); }
-function drawMark(m) {
-  const { i, j, h } = m;
-  const night = S.light < 0.7, winCol = night ? [255, 196, 110] : [70, 80, 96], winBoost = night ? 1.6 / Math.max(0.3, S.light) : 1;
-  if (m.kind === "cabin") {
-    // stone footing, timber corner posts and a top beam, framed windows with sills, a door with a step,
-    // and a thick overhanging gable roof with barge boards, a ridge cap and a stone chimney
-    const x0 = i + 0.12, x1 = i + 0.92, y0 = j + 0.15, y1 = j + 0.85, wb = h + 0.1, wt = h + 1.1;
-    const stoneC = [150, 142, 134], timber = [92, 58, 38], frame = [84, 54, 36], fascia = [52, 40, 46];
-    // windows and the door sit on the outside of a wall: those on walls facing away are drawn before the walls
-    // so the walls hide them, otherwise their frames show through the front of the house
-    const facing = (dx, dy) => depth(i + 0.5 + dx, j + 0.5 + dy) > depth(i + 0.5, j + 0.5);
-    const fittings = [
-      // windows: dark frame, glass set in the frame, a sill below
-      [0, 1, () => { box(i + 0.37, y1, i + 0.65, y1 + 0.03, h + 0.36, h + 0.79, frame); box(i + 0.4, y1 + 0.03, i + 0.62, y1 + 0.035, h + 0.4, h + 0.75, winCol, winBoost); box(i + 0.35, y1, i + 0.67, y1 + 0.07, h + 0.32, h + 0.36, timber); }],
-      [0, -1, () => { box(i + 0.37, y0 - 0.03, i + 0.65, y0, h + 0.36, h + 0.79, frame); box(i + 0.4, y0 - 0.035, i + 0.62, y0 - 0.03, h + 0.4, h + 0.75, winCol, winBoost); }],
-      [1, 0, () => { box(x1, j + 0.35, x1 + 0.03, j + 0.65, h + 0.36, h + 0.79, frame); box(x1 + 0.03, j + 0.38, x1 + 0.035, j + 0.62, h + 0.4, h + 0.75, winCol, winBoost); box(x1, j + 0.33, x1 + 0.07, j + 0.67, h + 0.32, h + 0.36, timber); }],
-      // door on the west wall with a frame and a stone step
-      [-1, 0, () => { box(x0 - 0.12, j + 0.34, x0 - 0.04, j + 0.66, h - 0.06, h + 0.04, stoneC); box(x0 - 0.03, j + 0.35, x0, j + 0.65, wb, h + 0.86, frame); box(x0 - 0.035, j + 0.38, x0 - 0.03, j + 0.62, wb, h + 0.82, C.wood); }],
-    ];
-    for (const [dx, dy, d] of fittings) if (!facing(dx, dy)) d();
-    box(x0 - 0.04, y0 - 0.04, x1 + 0.04, y1 + 0.04, h - 0.06, wb, stoneC);
-    box(x0, y0, x1, y1, wb, wt, C.plaster);
-    for (const [cx, cy] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) box(cx - 0.03, cy - 0.03, cx + 0.03, cy + 0.03, wb, wt, timber);
-    box(x0 - 0.02, y0 - 0.02, x1 + 0.02, y1 + 0.02, wt - 0.09, wt, timber);
-    for (const [dx, dy, d] of fittings) if (facing(dx, dy)) d();
-    // roof: slopes lifted by the roof thickness, eave and barge strips along the edges
-    const zr = wt, zt = h + 1.85, ym = j + 0.5, X0 = i - 0.02, X1 = i + 1.06, Y0 = j - 0.02, Y1 = j + 1.02, t = 0.07;
-    face([[X1, Y0, zr], [X1, Y1, zr], [X1, ym, zt]], C.wood);
-    face([[X0, Y0, zr], [X0, ym, zt], [X0, Y1, zr]], C.wood);
-    face([[X0, Y0, zr - t], [X1, Y0, zr - t], [X1, Y0, zr], [X0, Y0, zr]], fascia);
-    face([[X0, Y1, zr - t], [X0, Y1, zr], [X1, Y1, zr], [X1, Y1, zr - t]], fascia);
-    face([[X1, Y0, zr - t], [X1, ym, zt - t], [X1, ym, zt], [X1, Y0, zr]], fascia); face([[X1, ym, zt - t], [X1, Y1, zr - t], [X1, Y1, zr], [X1, ym, zt]], fascia);
-    face([[X0, Y0, zr - t], [X0, Y0, zr], [X0, ym, zt], [X0, ym, zt - t]], fascia); face([[X0, ym, zt - t], [X0, ym, zt], [X0, Y1, zr], [X0, Y1, zr - t]], fascia);
-    sortedDraw([
-      { c: [i + 0.5, j + 0.2], d: () => face([[X0, Y0, zr], [X1, Y0, zr], [X1, ym, zt], [X0, ym, zt]], C.roof) },
-      { c: [i + 0.73, j + 0.3], d: () => { box(i + 0.66, j + 0.24, i + 0.8, j + 0.38, zr + 0.2, zt + 0.4, [132, 98, 84]); box(i + 0.64, j + 0.22, i + 0.82, j + 0.4, zt + 0.4, zt + 0.46, [96, 74, 66]); } },
-      { c: [i + 0.5, j + 0.8], d: () => face([[X0, ym, zt], [X1, ym, zt], [X1, Y1, zr], [X0, Y1, zr]], C.roof) },
-    ]);
-    box(X0, ym - 0.035, X1, ym + 0.035, zt - 0.02, zt + 0.04, fascia);
-    m.glowW = [[i + 0.51, y1 + 0.05, h + 0.58], [i + 0.51, y0 - 0.05, h + 0.58], [x1 + 0.05, j + 0.5, h + 0.58]];
-    m.topW = [i + 0.5, j + 0.5, h + 2.15];
-  } else if (m.kind === "pavilion") {
-    // a stone plinth with a front step, a timber floor shaded under the eaves, railed posts with
-    // a beam ring, and a two-tier hipped roof with thick eaves and a finial
-    const stoneC = [168, 158, 148], beam = [130, 38, 28], rail = [104, 62, 38], fascia = [52, 40, 46];
-    // soft shadow the wide eaves throw on the ground around the plinth
-    if (!CAP) poly([[i - 0.12, j - 0.12], [i + 1.18, j - 0.12], [i + 1.18, j + 1.2], [i - 0.12, j + 1.2]].map(([x, y]) => P(x, y, h - 0.07)), rgba([20, 14, 10], 0.2 * S.light));
-    box(i + 0.02, j + 0.02, i + 0.98, j + 0.98, h - 0.08, h + 0.1, stoneC);
-    box(i + 0.36, j + 0.98, i + 0.64, j + 1.14, h - 0.08, h + 0.02, stoneC);
-    box(i + 0.1, j + 0.1, i + 0.9, j + 0.9, h + 0.1, h + 0.17, C.wood);
-    face([[i + 0.2, j + 0.2, h + 0.171], [i + 0.8, j + 0.2, h + 0.171], [i + 0.8, j + 0.8, h + 0.171], [i + 0.2, j + 0.8, h + 0.171]], C.wood, 0.62);
-    const fz = h + 0.17, top = h + 1.0, P0 = 0.18, P1 = 0.82, pw = 0.055;
-    const railX = (x, y0, y1) => () => { box(x - 0.02, y0, x + 0.02, y1, fz + 0.36, fz + 0.41, rail); box(x - 0.015, y0, x + 0.015, y1, fz + 0.14, fz + 0.18, rail); };
-    const railY = (y, x0, x1) => () => { box(x0, y - 0.02, x1, y + 0.02, fz + 0.36, fz + 0.41, rail); box(x0, y - 0.015, x1, y + 0.015, fz + 0.14, fz + 0.18, rail); };
-    sortedDraw([
-      ...[[P0, P0], [P1, P0], [P0, P1], [P1, P1]].map(([px, py]) => ({ c: [i + px, j + py], d: () => box(i + px - pw, j + py - pw, i + px + pw, j + py + pw, fz, top, C.roofRed) })),
-      { c: [i + 0.5, j + P0], d: railY(j + P0, i + P0 + pw, i + P1 - pw) },
-      { c: [i + P0, j + 0.5], d: railX(i + P0, j + P0 + pw, j + P1 - pw) },
-      { c: [i + P1, j + 0.5], d: railX(i + P1, j + P0 + pw, j + P1 - pw) },
-      { c: [i + 0.5, j + P0 - 0.01], d: () => box(i + P0 - pw, j + P0 - pw, i + P1 + pw, j + P0 + pw, top - 0.12, top, beam) },
-      { c: [i + P0 - 0.01, j + 0.5], d: () => box(i + P0 - pw, j + P0 - pw, i + P0 + pw, j + P1 + pw, top - 0.12, top, beam) },
-      { c: [i + P1 + 0.01, j + 0.5], d: () => box(i + P1 - pw, j + P0 - pw, i + P1 + pw, j + P1 + pw, top - 0.12, top, beam) },
-      { c: [i + 0.5, j + P1 + 0.01], d: () => box(i + P0 - pw, j + P1 - pw, i + P1 + pw, j + P1 + pw, top - 0.12, top, beam) },
-    ]);
-    // lower roof: a thick eave slab, then hipped slopes up to a ring
-    const a0 = i - 0.16, a1 = i + 1.16, b0 = j - 0.16, b1 = j + 1.16, e0 = top, e1 = top + 0.08, z2 = top + 0.48;
-    const c0 = i + 0.3, c1 = i + 0.7, d0 = j + 0.3, d1 = j + 0.7;
-    box(a0, b0, a1, b1, e0, e1, fascia);
-    face([[a0, b0, e1], [a1, b0, e1], [c1, d0, z2], [c0, d0, z2]], C.roof); face([[a1, b0, e1], [a1, b1, e1], [c1, d1, z2], [c1, d0, z2]], C.roof);
-    face([[a1, b1, e1], [a0, b1, e1], [c0, d1, z2], [c1, d1, z2]], C.roof); face([[a0, b1, e1], [a0, b0, e1], [c0, d0, z2], [c0, d1, z2]], C.roof);
-    // upper tier: a short red drum and a small pyramid roof with its own eave and a gold finial
-    const ridge = (pts) => { if (CAP) { for (const [p, q] of pts) bar3(p, q, 0.028, [112, 94, 100]); return; } ctx.strokeStyle = rgba(lit([150, 128, 132]), 0.75); ctx.lineWidth = Math.max(1, TW * cam.zoom * 0.018); ctx.lineCap = "round"; ctx.beginPath();
-      // hip ridges: skip the one at the far corner, which the roof itself hides (all four show from above)
-      if (cam.pitch < 1.3) pts = pts.map(r => [depth(r[0][0], r[0][1]), r]).sort((x, y) => x[0] - y[0]).slice(1).map(x => x[1]);
-      for (const [p, q] of pts) { const A = P(...p), B = P(...q); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); } ctx.stroke(); };
-    ridge([[[a0, b0, e1], [c0, d0, z2]], [[a1, b0, e1], [c1, d0, z2]], [[a1, b1, e1], [c1, d1, z2]], [[a0, b1, e1], [c0, d1, z2]]]);
-    box(i + 0.34, j + 0.34, i + 0.66, j + 0.66, z2, z2 + 0.24, beam);
-    const u0 = i + 0.22, u1 = i + 0.78, v0 = j + 0.22, v1 = j + 0.78, ue = z2 + 0.24, ut = z2 + 0.64, UT = [i + 0.5, j + 0.5, ut];
-    box(u0, v0, u1, v1, ue, ue + 0.05, fascia);
-    face([[u0, v0, ue + 0.05], [u1, v0, ue + 0.05], UT], C.roof); face([[u1, v0, ue + 0.05], [u1, v1, ue + 0.05], UT], C.roof);
-    face([[u1, v1, ue + 0.05], [u0, v1, ue + 0.05], UT], C.roof); face([[u0, v1, ue + 0.05], [u0, v0, ue + 0.05], UT], C.roof);
-    ridge([[[u0, v0, ue + 0.05], UT], [[u1, v0, ue + 0.05], UT], [[u1, v1, ue + 0.05], UT], [[u0, v1, ue + 0.05], UT]]);
-    box(i + 0.47, j + 0.47, i + 0.53, j + 0.53, ut - 0.04, ut + 0.16, [214, 168, 72]);
-    m.glowW = [[i + 0.5, j + 0.5, h + 0.75]]; // a lamp hung under the eaves
-    m.topW = [i + 0.5, j + 0.5, h + 2.3];
-  } else if (m.kind === "torii") {
-    sortedDraw([
-      { c: [i + 0.25, j + 0.5], d: () => box(i + 0.2, j + 0.45, i + 0.3, j + 0.55, h, h + 1.25, C.torii) },
-      { c: [i + 0.75, j + 0.5], d: () => box(i + 0.7, j + 0.45, i + 0.8, j + 0.55, h, h + 1.25, C.torii) },
-      { c: [i + 0.5, j + 0.2], d: () => {
-        // a small stone lantern behind the gate: stepped base, pillar, lit firebox in a dark frame, peaked cap
-        const cx = i + 0.5, cy = j + 0.2, st = [150, 146, 140], stD = [112, 108, 106], ink = [52, 48, 52], paper = [236, 220, 190];
-        const L = (r, z0, z1, col, b) => box(cx - r, cy - r, cx + r, cy + r, h + z0, h + z1, col, b);
-        L(0.11, 0, 0.05, stD); L(0.04, 0.05, 0.3, st); L(0.09, 0.3, 0.35, st);
-        L(0.065, 0.35, 0.5, ink); L(0.05, 0.36, 0.49, paper, night ? 1.4 / Math.max(0.3, S.light) : 1);
-        L(0.11, 0.5, 0.53, ink);
-        const r = 0.11, z = h + 0.53, T = [cx, cy, h + 0.66];
-        face([[cx - r, cy - r, z], [cx + r, cy - r, z], T], st); face([[cx + r, cy - r, z], [cx + r, cy + r, z], T], st);
-        face([[cx + r, cy + r, z], [cx - r, cy + r, z], T], st); face([[cx - r, cy + r, z], [cx - r, cy - r, z], T], st);
-        L(0.018, 0.63, 0.7, stD);
-      } },
-    ]);
-    box(i + 0.12, j + 0.46, i + 0.88, j + 0.54, h + 0.95, h + 1.03, C.torii);
-    box(i - 0.02, j + 0.42, i + 1.02, j + 0.58, h + 1.25, h + 1.38, [44, 34, 38]);
-    m.glowW = [[i + 0.5, j + 0.2, h + 0.43]];
-    m.topW = [i + 0.5, j + 0.5, h + 1.7];
-  } else if (m.kind === "lantern") {
-    // a stone tōrō: stepped base, pillar, platform, a glowing paper box in a dark frame and an eaved cap,
-    // with the red post box beside it on its own little post
-    const st = [150, 146, 142], stD = [112, 108, 106], ink = [52, 48, 52], paper = [236, 220, 190], glowB = night ? 1.4 / Math.max(0.3, S.light) : 1;
-    const L = (a0, a1, z0, z1, col, b) => box(i + a0, j + a0, i + a1, j + a1, h + z0, h + z1, col, b);
-    sortedDraw([
-      { c: [i + 0.5, j + 0.5], d: () => {
-        L(0.28, 0.72, 0, 0.08, stD); L(0.34, 0.66, 0.08, 0.16, st); L(0.43, 0.57, 0.16, 0.78, st); L(0.32, 0.68, 0.78, 0.88, st);
-        const fz0 = h + 0.88, fz1 = h + 1.22, q0 = 0.35, q1 = 0.65, fw = 0.035;
-        sortedDraw([
-          ...[[q0, q0], [q1, q0], [q0, q1], [q1, q1]].map(([px, py]) => ({ c: [i + px, j + py], d: () => box(i + px - fw, j + py - fw, i + px + fw, j + py + fw, fz0, fz1, ink) })),
-          { c: [i + 0.5, j + 0.5], d: () => L(0.37, 0.63, 0.88, 1.22, paper, glowB) },
-        ]);
-        L(0.26, 0.74, 1.22, 1.28, ink);
-        const r0 = i + 0.24, r1 = i + 0.76, s0 = j + 0.24, s1 = j + 0.76, rz = h + 1.28, RT = [i + 0.5, j + 0.5, h + 1.52];
-        face([[r0, s0, rz], [r1, s0, rz], RT], st); face([[r1, s0, rz], [r1, s1, rz], RT], st);
-        face([[r1, s1, rz], [r0, s1, rz], RT], st); face([[r0, s1, rz], [r0, s0, rz], RT], st);
-        L(0.47, 0.53, 1.48, 1.6, stD);
-      } },
-      { c: [i + 0.86, j + 0.3], d: () => {
-        // a classic round red pillar postbox: dark plinth, ten-sided body, a lipped cap rising to a dome,
-        // a letter slot with a little hood and a white collection plate
-        const cx = i + 0.86, cy = j + 0.3, n = 10, red = [196, 44, 34], redD = [150, 32, 26];
-        const ring = (r, z0, z1, col) => { for (let k = 0; k < n; k++) { const a0 = (k / n) * Math.PI * 2, a1 = ((k + 1) / n) * Math.PI * 2;
-          face([[cx + r * Math.cos(a0), cy + r * Math.sin(a0), z0], [cx + r * Math.cos(a1), cy + r * Math.sin(a1), z0], [cx + r * Math.cos(a1), cy + r * Math.sin(a1), z1], [cx + r * Math.cos(a0), cy + r * Math.sin(a0), z1]], col); } };
-        const cone = (r, z0, z1, col) => { for (let k = 0; k < n; k++) { const a0 = (k / n) * Math.PI * 2, a1 = ((k + 1) / n) * Math.PI * 2;
-          face([[cx + r * Math.cos(a0), cy + r * Math.sin(a0), z0], [cx + r * Math.cos(a1), cy + r * Math.sin(a1), z0], [cx, cy, z1]], col); } };
-        ring(0.15, h - 0.02, h + 0.06, ink);
-        ring(0.12, h + 0.06, h + 0.6, red);
-        ring(0.135, h + 0.6, h + 0.65, redD);
-        cone(0.135, h + 0.65, h + 0.8, red);
-        box(cx - 0.02, cy - 0.02, cx + 0.02, cy + 0.02, h + 0.79, h + 0.84, redD);
-        // the slot faces east and the plate south; each is drawn only while its side faces the camera
-        if (CAP || depth(cx + 1, cy) > depth(cx, cy) || cam.pitch > 1.3) { box(cx + 0.118, cy - 0.06, cx + 0.128, cy + 0.06, h + 0.45, h + 0.475, ink); box(cx + 0.118, cy - 0.07, cx + 0.15, cy + 0.07, h + 0.48, h + 0.5, redD); }
-        if (CAP || depth(cx, cy + 1) > depth(cx, cy) || cam.pitch > 1.3) box(cx - 0.05, cy + 0.118, cx + 0.05, cy + 0.123, h + 0.24, h + 0.36, [242, 238, 228]);
-      } },
-    ]);
-    m.glowW = [[i + 0.5, j + 0.5, h + 1.05]];
-    m.topW = [i + 0.5, j + 0.5, h + 1.85];
-  }
-}
-function drawDock() {
-  const m = MARKS[1];
-  for (let k = 0; k < 4; k++) box(m.i + 0.32, m.j + 0.7 + k * 0.42, m.i + 0.68, m.j + 1.06 + k * 0.42, WATER_H + 0.05, WATER_H + 0.18, C.wood);
-}
 
 // ---------- sky ----------
 const stars = Array.from({ length: 170 }, () => [Math.random(), Math.random() * 0.7, Math.random() * 1.4 + 0.4, Math.random() * 6]);
@@ -2017,8 +1535,6 @@ function drawKoi(f) {
 const calmRings = [];
 function ringW(x, y, r) { ctx.beginPath(); for (let k = 0; k <= 24; k++) { const a = k / 24 * Math.PI * 2, p = P(x + Math.cos(a) * r, y + Math.sin(a) * r, WATER_H); k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); } }
 function drawWater(t) {
-  { const e = RIBBON[RIBBON.length - 1];
-    if (SEASON !== "winter") for (let q = 0; q < 3; q++) { const r = (t * 0.0001 + q / 3) % 1; ctx.strokeStyle = `rgba(255,255,255,${(1 - r) * 0.35})`; ctx.lineWidth = 1.2; ringW(e.x, e.y, 0.12 + r * 0.45); ctx.stroke(); } }
   ctx.save();
   // calm water: just a few slow, faint rings where a koi has touched the surface
   ctx.strokeStyle = rgb(mix([255, 255, 255], S.bot, 0.3)); ctx.lineWidth = 1;
@@ -2040,6 +1556,7 @@ function drawWater(t) {
 
 // ---------- leaves & fireflies (world space, so they turn with the island) ----------
 const leaves = [];
+const hidden = t => t.gone || (t.yule && SEASON === "winter");
 const maples = trees.filter(t => t.blobs.length && !t.gone);
 let windX = 0;
 function spawnLeaf(t) {
@@ -2135,29 +1652,29 @@ function renderScene(t) {
   early.sort(byKey).forEach(([, tr]) => seq.push([0, () => drawTri(tr), tr]));
   seq.push([lakeKey, drawLakeSurface, LAKE], [lakeKey, () => drawWater(t)]);
   const bias = 0.35;
-  for (const tr of trees) if (!tr.gone) items.push([depthKey(tr.i, tr.j, tr.h) + bias, () => drawTreeCached(tr), tr]);
+  for (const tr of trees) if (!hidden(tr)) items.push([depthKey(tr.i, tr.j, tr.h) + bias, () => drawTreeCached(tr), tr]);
   for (const m of MARKS) items.push([depthKey(m.i + 0.5, m.j + 0.5, m.h) + bias + 0.1, () => drawMark(m), m]);
+  items.push([depthKey(12.6, 8.1, 3.6) + 0.5, drawSteps, CLIMB]);
+  for (const q of POND_EDGE.rocks) items.push([depthKey(q.x, q.y, q.h) + bias * 0.6, () => drawRock(q), q]);
+  for (const q of POND_EDGE.tufts) items.push([depthKey(q.x, q.y, q.h) + bias, () => drawReeds(q), q]);
+  if (SEASON !== "winter") for (const q of POND_EDGE.pads) items.push([depthKey(q.x, q.y, WATER_H) + 0.06, () => drawLily(q), q]);
+  { const e = RIBBON[RIBBON.length - 1]; items.push([depthKey(e.x, e.y, WATER_H) + 0.7, () => drawSplash(t)]); }
   for (const f of koi) items.push([depthKey(f.x, f.y, WATER_H) + 0.05, () => { if (SEASON === "winter") ctx.globalAlpha = 0.45; drawKoi(f); ctx.globalAlpha = 1; }]);
   for (let k = 0; k < RIBBON.length - 1; k++) { const a = RIBBON[k], b = RIBBON[k + 1]; items.push([depthKey((a.x + b.x) / 2, (a.y + b.y) / 2, (a.h + b.h) / 2) + 0.3, () => drawRibbonSeg(k, t)]); }
-  const RN = 10;
   // flat ground decals sort by their front-most corner so the terrain under them never paints over
   const frontKey = (pts, h) => Math.max(...pts.map(([x, y]) => depthKey(x, y, h)));
   let rk;
   { const { a, b, rad } = RUNWAY, w = 0.3; rk = frontKey([[a[0] + rad[0] * w, a[1] + rad[1] * w], [a[0] - rad[0] * w, a[1] - rad[1] * w], [b[0] + rad[0] * w, b[1] + rad[1] * w], [b[0] - rad[0] * w, b[1] - rad[1] * w]], RUNWAY.h) + 0.05;
-    items.push([rk, () => { for (let q = 0; q < RN; q++) drawRunwaySeg(q, RN); }, RUNWAY]); RWY_KEY = rk; }
-  items.push([Math.max(depthKey(TOWER[0], TOWER[1], RUNWAY.h) + bias, rk + 0.01), drawTower]); // stands beside the runway, so never under it
-  items.push([frontKey([[-0.6, -0.55], [0.8, -0.55], [0.8, 0.55], [-0.6, 0.55]].map(([u, v]) => CW([u, v, 0])), CAVE.h) + 0.05, () => drawMe(t)]);
+    items.push([rk, drawRunway, RUNWAY]); RWY_KEY = rk; }
+  items.push([Math.max(depthKey(TOWER[0], TOWER[1], RUNWAY.h) + bias, rk + 0.01), () => { drawTower(); drawWindsock(); }]); // stands beside the runway, so never under it
+  items.push([frontKey([[-0.6, -0.55], [0.8, -0.55], [0.8, 0.55], [-0.6, 0.55]].map(([u, v]) => CW([u, v, 0])), CAVE.h) + 0.05, () => { drawDeskSpot(); drawMe(t); drawDeskCode(t); }]);
   items.push([frontKey(MINI_RIM, MINI.h) + 0.05, () => drawMiniPond(t)]);
   items.push([depthKey(SWING.x, SWING.y, SWING.z - SWING.rope) + 0.35, drawSwing]);
   for (const s2 of STONES) items.push([depthKey(s2.x, s2.y, s2.h) + 0.25, () => drawStone(s2), s2]);
   items.push([depthKey(DOCK.x + DOCK.ax * 0.4, DOCK.y + DOCK.ay * 0.4, WATER_H) + 0.35, drawDockParts, DOCK]);
   const zk = frontKey([[ZEN.x0 - 0.1, ZEN.y0 - 0.1], [ZEN.x1 + 0.1, ZEN.y0 - 0.1], [ZEN.x1 + 0.1, ZEN.y1 + 0.1], [ZEN.x0 - 0.1, ZEN.y1 + 0.1]], ZEN.h) + 0.05;
   items.push([zk, () => { drawZen(t); ZEN_ROCKS.map((r, k) => [depthKey(r[0], r[1], ZEN.h), k]).sort((a, b) => a[0] - b[0]).forEach(([, k]) => drawZenRock(k)); drawZenFront(); }, ZEN]);
-  for (const f of foxes) items.push([depthKey(f.x, f.y, hf(f.x, f.y)) + bias, () => drawFox(f)]);
-  if (SEASON === "autumn") for (const b of bears) items.push([depthKey(b.x, b.y, hf(b.x, b.y)) + bias, () => drawBear(b)]);
-  if (SEASON === "spring") for (const r of rabbits) items.push([depthKey(r.x, r.y, hf(r.x, r.y)) + bias, () => drawRabbit(r)]);
-  if (SEASON === "summer") for (const [d, o] of [[doe, { antlers: false, ears: true, fur: [168, 112, 70], furD: [130, 84, 52] }], [fawn, { antlers: false, ears: true, spots: true, scale: 0.65, fur: [184, 124, 78], furD: [146, 96, 60] }]]) items.push([depthKey(d.x, d.y, hf(d.x, d.y)) + bias, () => drawReindeer(d, o)]);
-  if (SEASON === "winter") for (const r of reindeer) items.push([depthKey(r.x, r.y, hf(r.x, r.y)) + bias, () => drawReindeer(r)]);
+  for (const c of creatures()) { const [a, fn] = c; items.push([depthKey(a.x, a.y, hf(a.x, a.y)) + bias, () => { shadeUnder(c); fn(); if (asleep(a)) drawZs(a); }]); }
   const pp = planePose(), pg = groundAt(pp.x, pp.y), airborne = pg === null || pp.h - pg > 1.2;
   if (!airborne) items.push([Math.max(depthKey(pp.x, pp.y, pp.h) + bias + 0.1, rk + 0.01), drawPlane]);
   seasonalItems(items, t, bias); moreSeasonalItems(items, t, bias);
@@ -2403,9 +1920,13 @@ const GL_SRC = {
   // ground, buildings, trunks, pines: flat faces, each with its own colour
   mesh: [`
     layout(location=0) in vec3 pos; layout(location=1) in vec3 nrm; layout(location=2) in vec4 col; layout(location=3) in float bias; layout(location=4) in vec4 kind;
-    uniform float uMirror; out vec3 vW; flat out vec3 vN; out vec4 vC; flat out vec4 vK; out float vY;
-    void main() { vec3 p = pos; vW = p; if (uMirror > 0.5) p.z = 2.0 * lake2.x - p.z; vec4 q = proj(p); gl_Position = clip(q.xy, q.w + bias); vN = nrm; vC = col; vK = kind * 255.0; vY = q.y / scr.w; }`,
-  `in vec3 vW; flat in vec3 vN; in vec4 vC; flat in vec4 vK; in float vY; uniform float uMirror; out vec4 o; ${GLSL_LIGHT}
+    uniform float uMirror, uSize; uniform vec4 uAt, uTurn; out vec3 vW; out vec3 vN; out vec4 vC; flat out vec4 vK; out float vY;
+    void main() {
+      vec3 p = pos, n = nrm; float near = bias;
+      // things that move keep their own unchanging mesh and are only told where to stand (see place3)
+      if (uSize > 0.0) { p = uAt.xyz + vec3(pos.x * uTurn.x - pos.y * uTurn.y, pos.x * uTurn.y + pos.y * uTurn.x, pos.z + pos.x * uTurn.z + pos.y * uTurn.w) * vec3(1.0, 1.0, uSize); n = vec3(nrm.x * uTurn.x - nrm.y * uTurn.y, nrm.x * uTurn.y + nrm.y * uTurn.x, nrm.z * length(uTurn.xy)); near = uAt.w; }
+      vW = p; if (uMirror > 0.5) p.z = 2.0 * lake2.x - p.z; vec4 q = proj(p); gl_Position = clip(q.xy, q.w + near); vN = n; vC = col; vK = kind * 255.0; vY = q.y / scr.w; }`,
+  `in vec3 vW; in vec3 vN; in vec4 vC; flat in vec4 vK; in float vY; uniform float uMirror; out vec4 o; ${GLSL_LIGHT}
     void main() {
       if (uMirror > 0.5 && vW.z < lake2.x - 0.02) discard;
       if (uPass > 0.5) { o = vec4(vK.x < 0.5 ? vC.rgb * vC.a * lit.y : vec3(0.0), 1.0); return; }
@@ -2528,7 +2049,7 @@ const GL_SRC = {
         vec3 H = normalize(sun.xyz + view.xyz), Nn = normalize(vec3(N * 0.9, 1.0));
         float gl = pow(max(0.0, dot(Nn, H)), 90.0) * sh * sun.w * lit.x * 0.32; c.rgb += sunCol() * tint.rgb * gl;
         // foam: a thin broken line at the bank and a soft patch where the stream lands
-        float mouth = length((vP - lake2.yz) * vec2(1.0, 1.0)), fm = smoothstep(0.075, 0.015, dep + (n2.r - 0.5) * 0.09) * 0.5 + smoothstep(0.55, 0.05, mouth) * smoothstep(0.42, 0.62, n2.r) * 0.55;
+        float mouth = length((vP - lake2.yz) * vec2(1.0, 1.0)), fm = smoothstep(0.075, 0.015, dep + (n2.r - 0.5) * 0.09) * 0.5 + smoothstep(0.75, 0.1, mouth) * smoothstep(0.36, 0.6, texture(uNoise, vP * 1.9 - normalize(vP - lake2.yz + 0.001) * T * 0.1).a * 0.6 + n2.r * 0.4 + 0.16 * smoothstep(0.35, 0.0, mouth)) * 0.85;
         fm *= smoothstep(-0.05, 0.0, dep); vec3 fc = uShallow.rgb * 0.35 + vec3(0.72, 0.78, 0.8) * lit.x * tint.rgb * mix(0.75, 1.0, sh);
         c = vec4(fc * fm, fm) + c * (1.0 - fm);
       }
@@ -2577,15 +2098,17 @@ const GL_SRC = {
   // mist and spray: big soft puffs that thin out where they meet the ground instead of cutting into it
   mist: [`layout(location=0) in vec2 tpl; layout(location=1) in vec4 at; layout(location=2) in vec4 sz; out vec2 q0; out vec3 vW; out float vY; flat out vec4 vS;
     void main() {
-      vec3 p = at.xyz; float t = ctr.w * sz.w + at.w * 7.0; p.xy += vec2(sin(t), cos(t * 0.8 + at.w)) * sz.x * 0.35; p.z += sin(t * 0.7) * sz.y * 0.1;
-      p.xy += vec2(rot.x, -rot.y) * tpl.x * sz.x; p.z += tpl.y * sz.y; vec4 q = proj(p); gl_Position = clip(q.xy, q.w); q0 = tpl; vW = p; vY = q.y / scr.w; vS = vec4(at.w, sz.z, sz.x, 0.0); }`,
+      vec3 p = at.xyz; float t = ctr.w * sz.w + at.w * 7.0, life = 1.0, grow = 1.0;
+      // spray billows up from the foot of the falls, spreads over the water and thins away
+      if (sz.z > 1.5) { float q = fract(ctr.w * sz.w + at.w), a = at.w * 39.0; p.z += (0.1 + 0.55 * at.w) * sqrt(q) * 1.7; p.xy += vec2(cos(a), sin(a)) * q * 0.45; life = sin(3.1416 * sqrt(q)); grow = 0.55 + 1.0 * q; } p.xy += vec2(sin(t), cos(t * 0.8 + at.w)) * sz.x * 0.35; p.z += sin(t * 0.7) * sz.y * 0.1;
+      p.xy += vec2(rot.x, -rot.y) * tpl.x * sz.x * grow; p.z += tpl.y * sz.y * grow; vec4 q = proj(p); gl_Position = clip(q.xy, q.w); q0 = tpl; vW = p; vY = q.y / scr.w; vS = vec4(at.w, sz.z, sz.x, life); }`,
   `in vec2 q0; in vec3 vW; in float vY; flat in vec4 vS; out vec4 o; uniform vec3 uAmt; ${GLSL_LIGHT}
     void main() {
       float r = dot(q0, q0); if (r > 1.0) discard;
       float n = texture(uNoise, q0 * vec2(0.13, 0.1) * min(vS.z, 2.0) + vS.x + ctr.w * vec2(0.004, 0.0015)).r * 0.7 + texture(uNoise, q0 * 0.3 + vS.x * 3.0 - ctr.w * 0.005).a * 0.4;
-      float a = (1.0 - r) * (1.0 - r) * smoothstep(0.3, 0.75, n) * (vS.y < 0.5 ? uAmt.x : vS.y < 1.5 ? uAmt.y : uAmt.z);
+      float a = (1.0 - r) * (1.0 - r) * smoothstep(0.3, 0.75, n) * (vS.y < 0.5 ? uAmt.x : vS.y < 1.5 ? uAmt.y : uAmt.z * vS.w);
       if (vS.y < 1.5 && vS.y > 0.5) a *= smoothstep(0.0, 0.5, vW.z - groundH(vW.xy)); // soft against the ground
-      vec3 c = mix(skyAt(vY - 0.04), vec3(1.0) * lit.x * tint.rgb, 0.32) + lamps(vW, vec3(0.0, 0.0, 1.0)) * 0.25; o = vec4(c * a, a);
+      vec3 c = mix(skyAt(vY - 0.04), vec3(1.0) * lit.x * tint.rgb, vS.y > 1.5 ? 0.72 : 0.32) + lamps(vW, vec3(0.0, 0.0, 1.0)) * 0.25; o = vec4(c * a, a);
     }`],
   // canvas drawings turned into triangles; each one dims a little when it stands in shade
   ink: [`layout(location=0) in vec3 pos; layout(location=1) in vec4 col; layout(location=2) in vec4 anc; ${GLSL_LIGHT_V} out vec4 vc;
@@ -2779,14 +2302,7 @@ function bar3(a, b, w, col, glow, wb = w) {
   const at = (p, q, r) => { const c = [[1, 1], [-1, 1], [-1, -1], [1, -1]][q % 4]; return [p[0] + (u[0] * c[0] + v[0] * c[1]) * r / 2, p[1] + (u[1] * c[0] + v[1] * c[1]) * r / 2, p[2] + (u[2] * c[0] + v[2] * c[1]) * r / 2 / ZU]; };
   for (let q = 0; q < 4; q++) CAP.face([at(a, q, w), at(a, q + 1, w), at(b, q + 1, wb), at(b, q, wb)], col, glow ? 2 : 1);
 }
-// a faceted ball, squashed by sx, sy, sz (sz in height units before the island's own height scale)
-function ball3(x, y, z, sx, sy, sz, col, glow, seg = 10, rings = 6) {
-  const at = (r, s) => { const a = r / rings * Math.PI, b = s / seg * Math.PI * 2; return [x + Math.sin(a) * Math.cos(b) * sx, y + Math.sin(a) * Math.sin(b) * sy, z + Math.cos(a) * sz / ZU]; };
-  for (let r = 0; r < rings; r++) for (let s = 0; s < seg; s++) {
-    const a = at(r, s), b = at(r + 1, s), c = at(r + 1, s + 1), d = at(r, s + 1);
-    if (r === 0) CAP.face([a, b, c], col, glow ? 2 : 1); else if (r === rings - 1) CAP.face([a, b, d], col, glow ? 2 : 1); else CAP.face([a, b, c, d], col, glow ? 2 : 1);
-  }
-}
+const ball3 = (x, y, z, sx, sy, sz, col, glow, seg = 10, rings = 6) => place3(new Sculpt().lit(q => q.ball(0, 0, 0, sx, sy, sz, col, seg + 4, rings + 3), glow ? 1 : 0).done(), x, y, z);
 // where a point sits on the ground mesh itself (the smooth height hf() can differ a little between its corners)
 const GRID = (() => { let cells = null; const n = 42, s = MAP.size / n;
   return (x, y) => {
@@ -2799,6 +2315,708 @@ const GRID = (() => { let cells = null; const n = 42, s = MAP.size / n;
   }; })();
 const meshH = (x, y) => GRID(x, y)?.h ?? hf(x, y);
 
+// ---------- sculpted models ----------
+// Buildings, animals and people are built once as small 3D models, in real units (one unit is one step across the
+// ground, up included) with x forward and z up, then kept. Placing one copies it into the scene at a spot, turned
+// and scaled. Round parts carry smooth normals, so light runs over them softly; flat parts keep their crisp faces.
+const DETAIL = () => GL.on && !GL_PHONE() ? 1 : 0.7;
+const v3 = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], unit: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; } };
+const shadeC = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
+class Sculpt {
+  constructor() { this.P = []; this.N = []; this.C = []; this.n = 0; this.m = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]; this.glow = 0; }
+  // draw fn's parts moved to x, y, z and turned: rz around the upright, then ry (nose down), then rx (roll), scaled by s
+  at(x, y, z, fn, { rz = 0, ry = 0, rx = 0, s = 1 } = {}) {
+    const o = this.m, cz = Math.cos(rz), sz = Math.sin(rz), cy = Math.cos(ry), sy = Math.sin(ry), cx = Math.cos(rx), sx = Math.sin(rx);
+    const r = [cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx, sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx, -sy, cy * sx, cy * cx].map(v => v * s), m = [];
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) m[i * 3 + j] = o[i * 3] * r[j] + o[i * 3 + 1] * r[3 + j] + o[i * 3 + 2] * r[6 + j];
+    for (let i = 0; i < 3; i++) m[9 + i] = o[i * 3] * x + o[i * 3 + 1] * y + o[i * 3 + 2] * z + o[9 + i];
+    this.m = m; fn(this); this.m = o; return this;
+  }
+  vert(p, n, c) {
+    const m = this.m, l = Math.hypot(n[0], n[1], n[2]) * Math.hypot(m[0], m[3], m[6]) || 1;
+    this.P.push(m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[9], m[3] * p[0] + m[4] * p[1] + m[5] * p[2] + m[10], m[6] * p[0] + m[7] * p[1] + m[8] * p[2] + m[11]);
+    this.N.push((m[0] * n[0] + m[1] * n[1] + m[2] * n[2]) / l, (m[3] * n[0] + m[4] * n[1] + m[5] * n[2]) / l, (m[6] * n[0] + m[7] * n[1] + m[8] * n[2]) / l);
+    this.C.push(c[0], c[1], c[2], this.glow); this.n++;
+  }
+  // flat polygon, corners counter-clockwise from outside
+  poly(pts, col) { const n = v3.unit(v3.cross(v3.sub(pts[1], pts[0]), v3.sub(pts[2], pts[0]))); for (let q = 1; q < pts.length - 1; q++) for (const p of [pts[0], pts[q], pts[q + 1]]) this.vert(p, n, col); return this; }
+  poly2(pts, col, back = col) { this.poly(pts, col); return this.poly([...pts].reverse(), back); }
+  lit(fn, k = 1) { const g = this.glow; this.glow = k; fn(this); this.glow = g; return this; }
+  // box with its edges planed off, so they catch the light
+  box(x0, x1, y0, y1, z0, z1, col, e = 0) {
+    if (!e) { for (const f of [[[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [[x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]]]) this.poly(f, col); return this; }
+    const X = [x0, x1], Y = [y0, y1], Z = [z0, z1], c = (i, j, k, a) => [X[i] + (a === 0 ? 0 : i ? -e : e), Y[j] + (a === 1 ? 0 : j ? -e : e), Z[k] + (a === 2 ? 0 : k ? -e : e)], mid = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
+    const out = (pts, cl) => { const n = v3.cross(v3.sub(pts[1], pts[0]), v3.sub(pts[2], pts[0])); this.poly(v3.dot(n, v3.sub(pts[0], mid)) >= 0 ? pts : [...pts].reverse(), cl); };
+    for (const s of [0, 1]) { out([c(s, 0, 0, 0), c(s, 1, 0, 0), c(s, 1, 1, 0), c(s, 0, 1, 0)], col); out([c(0, s, 0, 1), c(1, s, 0, 1), c(1, s, 1, 1), c(0, s, 1, 1)], col); out([c(0, 0, s, 2), c(1, 0, s, 2), c(1, 1, s, 2), c(0, 1, s, 2)], col); }
+    const hi = shadeC(col, 1.06);
+    for (const a of [0, 1]) for (const b of [0, 1]) { out([c(a, b, 0, 0), c(a, b, 1, 0), c(a, b, 1, 1), c(a, b, 0, 1)], hi); out([c(a, 0, b, 0), c(a, 1, b, 0), c(a, 1, b, 2), c(a, 0, b, 2)], hi); out([c(0, a, b, 1), c(1, a, b, 1), c(1, a, b, 2), c(0, a, b, 2)], hi); for (const k of [0, 1]) out([c(a, b, k, 0), c(a, b, k, 1), c(a, b, k, 2)], hi); }
+    return this;
+  }
+  // a skin over a net of points; near(i, j) tells which way is in, so every face turns outward
+  net(nu, nv, at, col, near, flat, loop = true) {
+    const G = [], cf = typeof col === "function" ? col : () => col;
+    for (let i = 0; i <= nu; i++) { G.push([]); for (let j = 0; j <= nv; j++) G[i].push(at(i, loop ? j % nv : j)); }
+    const N = G.map((row, i) => row.map((p, j) => {
+      const a = G[Math.max(0, i - 1)][j], b = G[Math.min(nu, i + 1)][j], c = loop ? G[i][(j + nv - 1) % nv] : G[i][Math.max(0, j - 1)], d = loop ? G[i][(j + 1) % nv] : G[i][Math.min(nv, j + 1)];
+      let n = v3.cross(v3.sub(b, a), v3.sub(d, c)); const o = v3.sub(p, near(i, j)); if (Math.hypot(...n) < 1e-9) n = o; n = v3.unit(n); return v3.dot(n, o) < 0 ? [-n[0], -n[1], -n[2]] : n;
+    }));
+    const tri = (A, B, C) => {
+      const [a, b, c] = [A, B, C].map(([i, j]) => G[i][j]), f = v3.cross(v3.sub(b, a), v3.sub(c, a)); if (Math.hypot(...f) < 1e-10) return;
+      const s = [A, B, C].reduce((q, [i, j]) => q + v3.dot(f, N[i][j]), 0), L = s >= 0 ? [A, B, C] : [A, C, B], fn = flat ? v3.unit(s >= 0 ? f : [-f[0], -f[1], -f[2]]) : null;
+      const cc = flat ? cf(...A) : null; for (const [i, j] of L) this.vert(G[i][j], fn || N[i][j], cc || cf(i, j));
+    };
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { tri([i, j], [i + 1, j], [i + 1, j + 1]); tri([i, j], [i + 1, j + 1], [i, j + 1]); }
+    return this;
+  }
+  // turned on a lathe: profile is [radius, height] from bottom to top
+  lathe(x, y, prof, col, seg = 16, { flat = false, rot = 0, sx = 1, sy = 1 } = {}) {
+    const n = seg > 8 ? Math.max(8, Math.round(seg * DETAIL())) : seg;
+    return this.net(prof.length - 1, n, (i, j) => { const a = rot + j / n * 6.283185; return [x + Math.cos(a) * prof[i][0] * sx, y + Math.sin(a) * prof[i][0] * sy, prof[i][1]]; }, col, i => [x, y, prof[Math.min(prof.length - 1, Math.max(0, i))][1] + (i === 0 ? 1e-3 : i === prof.length - 1 ? -1e-3 : 0)], flat);
+  }
+  ball(x, y, z, rx, ry, rz, col, seg = 12, rings = 8) {
+    const s = Math.max(6, Math.round(seg * DETAIL())), r = Math.max(4, Math.round(rings * DETAIL())), f = typeof col === "function" ? (i, j) => { const a = i / r * Math.PI, b = j / s * 6.283185; return col(Math.sin(a) * Math.cos(b), Math.sin(a) * Math.sin(b), Math.cos(a)); } : col;
+    return this.net(r, s, (i, j) => { const a = i / r * Math.PI, b = j / s * 6.283185; return [x + Math.sin(a) * Math.cos(b) * rx, y + Math.sin(a) * Math.sin(b) * ry, z + Math.cos(a) * rz]; }, f, () => [x, y, z]);
+  }
+  // a limb, rope or body along a line of points; r is one radius or [sideways, up] at each point, and col may be a
+  // function of (how far along 0-1, which way that bit of skin faces: -1 down to 1 up). Ends are rounded off.
+  tube(pts, r, col, seg = 8, { ends = true, flat = false } = {}) {
+    const n = seg > 6 ? Math.max(5, Math.round(seg * DETAIL())) : seg, R = pts.map((_, k) => { const q = Array.isArray(r) ? r[Math.min(k, r.length - 1)] : r; return Array.isArray(q) ? q : [q, q]; }), rows = [], last = pts.length - 1;
+    const tan = k => v3.unit(v3.sub(pts[Math.min(last, k + 1)], pts[Math.max(0, k - 1)])), cap = (k, sg) => { const t = tan(k), m = Math.min(...R[k]); for (const q of sg < 0 ? [1, 0.7] : [0.7, 1]) { const c = Math.sqrt(Math.max(0, 1 - q * q)); rows.push({ p: pts[k].map((v, e) => v + t[e] * sg * q * m), r: R[k].map(v => v * c), t, u: k / (last || 1) }); } };
+    if (ends) cap(0, -1); pts.forEach((p, k) => rows.push({ p, r: R[k], t: tan(k), u: k / (last || 1) })); if (ends) cap(last, 1);
+    for (const w of rows) { let s = v3.cross([0, 0, 1], w.t); if (Math.hypot(...s) < 0.12) s = v3.cross([1, 0, 0], w.t).map(v => -v); w.s = v3.unit(s); w.v = v3.cross(w.t, w.s); }
+    for (let k = 1; k < rows.length; k++) if (v3.dot(rows[k].s, rows[k - 1].s) < 0) { rows[k].s = rows[k].s.map(v => -v); rows[k].v = rows[k].v.map(v => -v); }
+    const f = typeof col === "function" ? (i, j) => col(rows[i].u, Math.sin(j / n * 6.283185) * Math.sign(rows[i].v[2] || 1), j / n) : col;
+    return this.net(rows.length - 1, n, (i, j) => { const w = rows[i], a = j / n * 6.283185, c = Math.cos(a) * w.r[0], d = Math.sin(a) * w.r[1]; return [0, 1, 2].map(e => w.p[e] + w.s[e] * c + w.v[e] * d); }, f, i => { const w = rows[i], e = !ends ? 0 : i === 0 ? 1e-3 : i === rows.length - 1 ? -1e-3 : 0; return w.p.map((v, q) => v + w.t[q] * e); }, flat);
+  }
+  // a tapered square bar between two points
+  bar(a, b, w, col, wb = w) { return this.tube([a, b], [w / 2 * 1.4142, wb / 2 * 1.4142], col, 4, { ends: false, flat: true }); }
+  cone(a, b, r, col, seg = 7) { return this.tube([a, b], [r, 0.0005], col, seg, { ends: false }); }
+  done() { this.P = new Float32Array(this.P); this.N = new Float32Array(this.N); this.C = Uint8Array.from(this.C, (v, k) => k % 4 === 3 ? Math.round(clamp(v, 0, 1) * 255) : clamp(Math.round(v), 0, 255)); return this; }
+}
+const MODELS = new Map();
+function model(key, make) { let m = MODELS.get(key); if (!m) { m = new Sculpt(); make(m); m.kept = true; MODELS.set(key, m.done()); } return m; }
+// Stand a model at x, y, h, facing dir; gx, gy tilt its feet to the slope of the ground. sheen is the least each
+// part glows, for things that are lit from inside.
+function place3(m, x, y, h, dir = 0, s = 1, gx = 0, gy = 0) {
+  const c = Math.cos(dir) * s, d = Math.sin(dir) * s, cn = Math.cos(dir), dn = Math.sin(dir), { P: p, N: nn, C: cc, n } = m;
+  if (CAP && CAP === GL.dynM && m.kept) { GL.moving.push([m, x, y, h, CAP.bias, c, d, gx, gy, s / ZU]); return; }
+  if (CAP) {
+    while (CAP.n + n > CAP.cap) CAP.alloc(CAP.cap * 2);
+    const { f, u, i8, bias, kind } = CAP;
+    for (let k = 0, o = CAP.n, a = 0, b = 0; k < n; k++, o++, a += 3, b += 4) {
+      const q = o * 7, w = o * 28, X = p[a], Y = p[a + 1];
+      f[q] = x + X * c - Y * d; f[q + 1] = y + X * d + Y * c; f[q + 2] = h + (p[a + 2] + X * gx + Y * gy) * s / ZU;
+      i8[w + 12] = (nn[a] * cn - nn[a + 1] * dn) * 127; i8[w + 13] = (nn[a] * dn + nn[a + 1] * cn) * 127; i8[w + 14] = nn[a + 2] * 127;
+      u[w + 16] = cc[b]; u[w + 17] = cc[b + 1]; u[w + 18] = cc[b + 2]; u[w + 19] = cc[b + 3]; f[q + 5] = bias; u[w + 24] = kind;
+    }
+    CAP.n += n; return;
+  }
+  // without WebGL: the faces turned toward the viewer, far ones first
+  const L = [], at = a => { const X = p[a], Y = p[a + 1]; return [x + X * c - Y * d, y + X * d + Y * c, h + (p[a + 2] + X * gx + Y * gy) * s / ZU]; };
+  for (let k = 0; k < n; k += 3) {
+    const a = k * 3, A = at(a), B = at(a + 3), C3 = at(a + 6), sa = P(...A), sb = P(...B), sc = P(...C3); if ((sb[0] - sa[0]) * (sc[1] - sa[1]) - (sb[1] - sa[1]) * (sc[0] - sa[0]) <= 0.02) continue;
+    L.push([depthKey((A[0] + B[0] + C3[0]) / 3, (A[1] + B[1] + C3[1]) / 3, (A[2] + B[2] + C3[2]) / 3), sa, sb, sc, k]);
+  }
+  L.sort((a, b) => a[0] - b[0]); ctx.lineWidth = 0.7; ctx.lineJoin = "round";
+  for (const [, sa, sb, sc, k] of L) {
+    const a = k * 3, b = k * 4, X = nn[a] + nn[a + 3] + nn[a + 6], Y = nn[a + 1] + nn[a + 4] + nn[a + 7], Z = nn[a + 2] + nn[a + 5] + nn[a + 8], g = cc[b + 3] / 255, col = [0, 1, 2].map(e => (cc[b + e] + cc[b + 4 + e] + cc[b + 8 + e]) / 3);
+    const l = lit(col, 0.6 + 0.46 * Math.max(0, ((X * cn - Y * dn) * SUN[0] + (X * dn + Y * cn) * SUN[1] + Z * SUN[2]) / 3)); ctx.fillStyle = ctx.strokeStyle = rgb(g ? lerp3(l, col, g) : l);
+    ctx.beginPath(); ctx.moveTo(sa[0], sa[1]); ctx.lineTo(sb[0], sb[1]); ctx.lineTo(sc[0], sc[1]); ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+}
+// how much the ground rises ahead of and beside something standing on it, in the model's own directions
+function slopeAt(x, y, dir, r = 0.14) { const c = Math.cos(dir) * r, d = Math.sin(dir) * r, k = ZU / (2 * r); return [clamp((gridH(x + c, y + d) - gridH(x - c, y - d)) * k, -0.7, 0.7), clamp((gridH(x - d, y + c) - gridH(x + d, y - c)) * k, -0.7, 0.7)]; }
+// the soft dark patch under something that moves (standing things get real shadows)
+function footShadow(x, y, h, dir, a, b, gx = 0, gy = 0) {
+  for (const [k, al] of [[1.25, 0.07], [1, 0.08], [0.72, 0.09]]) {
+    ctx.beginPath();
+    for (let q = 0; q < 14; q++) { const t = q / 14 * 6.2832, u = Math.cos(t) * a * k, v = Math.sin(t) * b * k, p = P(x + u * Math.cos(dir) - v * Math.sin(dir), y + u * Math.sin(dir) + v * Math.cos(dir), h + (u * gx + v * gy) / ZU); q ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
+    ctx.closePath(); ctx.fillStyle = rgba([16, 14, 24], al * (0.4 + 0.6 * S.light)); ctx.fill();
+  }
+}
+const isNight = () => S.light < 0.7, SNOW = [240, 244, 250];
+
+// ---------- buildings ----------
+// A tiled roof with n sides, hollowed on its way up and lifting at the corners. R is how far the eaves reach, r the
+// width left at the top; ribs are the rows of round tiles.
+function tiledRoof(S2, n, R, r, z0, H, lift, col, { ribs = 0, th = 0.035, snow = false, rot = 0, ridge = shadeC(col, 1.35), trim = shadeC(col, 0.72), hollow = 0.42, ridgeW = 0.016 } = {}) {
+  const T = Math.tan(Math.PI / n), nv = 5, nu = 10, half = v => lerp(R, r, v), z = (u, v) => z0 + H * v * (1 - hollow + hollow * v) + lift * Math.pow(Math.abs(u), 3.2) * (1 - v) * (1 - v);
+  for (let k = 0; k < n; k++) S2.at(0, 0, 0, () => {
+    const at = (u, v, dz = 0) => [half(v), u * half(v) * T, z(u, v) + dz], inn = () => [0, 0, z0 - 9];
+    S2.net(nv, nu, (i, j) => at(j / nu * 2 - 1, i / nv), (i, j) => shadeC(col, 0.94 + 0.12 * hash(i * 3 + k, j)), inn, false, false);
+    // the edge under the tiles, and the boards seen from below
+    S2.net(1, nu, (i, j) => { const p = at(j / nu * 2 - 1, 0); return i ? p : [p[0] - 0.006, p[1] * 0.99, p[2] - th]; }, trim, () => [0, 0, z0], true, false);
+    S2.net(1, nu, (i, j) => { const u = j / nu * 2 - 1, p = at(u, 0); return i ? [p[0] - 0.006, p[1] * 0.99, p[2] - th] : [r * 0.9 + R * 0.25, u * (r * 0.9 + R * 0.25) * T, z0 - th * 0.4]; }, [104, 66, 44], () => [0, 0, z0 + 9], true, false);
+    if (ribs && !snow) for (let q = 0; q < ribs; q++) {
+      const y = ((q + 0.5) / ribs * 2 - 1) * R * T, top = Math.min(1, (R - Math.abs(y) / T) / (R - r)) - 0.02, w = R * T / ribs * 0.42, m = 4; if (top < 0.06) continue;
+      for (let e = 0; e < m; e++) { const P2 = [e, e + 1].map(g => { const v = top * g / m, h = half(v), b = [h, y, z(clamp(y / (h * T), -1, 1), v)]; return [[b[0], y - w, b[2]], [b[0], y, b[2] + 0.013], [b[0], y + w, b[2]]]; }); S2.poly([P2[0][0], P2[0][1], P2[1][1], P2[1][0]], shadeC(col, 1.1)); S2.poly([P2[0][1], P2[0][2], P2[1][2], P2[1][1]], shadeC(col, 1.02)); if (!e) S2.poly([[P2[0][0][0], y - w, P2[0][0][2] - 0.008], [P2[0][2][0], y + w, P2[0][2][2] - 0.008], P2[0][1]], shadeC(col, 1.3)); }
+    }
+    if (snow) {
+      // a quilt of snow that stops at an uneven line above the eaves
+      const lo = u => 0.05 + 0.1 * hash(Math.round(u * 5) + k * 7, 3), sn = (i, j) => { const u = j / nu * 2 - 1, v = i === 0 ? lo(u) : lerp(lo(u), 1, (i - 1) / (nv - 1)); return at(u, v, i === 0 ? 0 : 0.032 + 0.008 * hash(i + k, j)); };
+      S2.net(nv, nu, sn, SNOW, inn, false, false);
+    }
+    const c = Array.from({ length: 6 }, (_, q) => { const v = q / 5 * 0.98; return [half(v), half(v) * T, z(1, v) + (snow ? 0.022 : 0.006)]; }); c[0][2] += 0.012;
+    S2.tube(c, c.map((_, q) => ridgeW * (q ? 1 : 1.25)), snow ? SNOW : ridge, 6);
+  }, { rz: rot + k / n * 6.283185 });
+}
+// rows of slightly different stones around a block
+function stoneBase(S2, x0, x1, y0, y1, z0, z1, col, n = 4, rows = 1, seed = 1) {
+  const e = 0.012; S2.box(x0 + e, x1 - e, y0 + e, y1 - e, z0, z1 - 0.004, shadeC(col, 0.62));
+  for (let r = 0; r < rows; r++) { const a = lerp(z0, z1, r / rows), b = lerp(z0, z1, (r + 1) / rows);
+    for (const [ax, lo, hi] of [[0, x0, x1], [1, y0, y1]]) for (const sd of [0, 1]) { let p = 0; for (let q = 0; q < n; q++) { const w = q === n - 1 ? 1 : (q + 1 + (hash(q + seed, r * 3 + ax + sd * 5) - 0.5) * 0.5) / n, c = shadeC(col, 0.88 + 0.22 * hash(q * 3 + seed, r + ax * 2 + sd * 7)), u0 = lerp(lo, hi, p) + 0.003, u1 = lerp(lo, hi, w) - 0.003, d = 0.05; p = w;
+      ax ? S2.box(sd ? x1 - d : x0, sd ? x1 : x0 + d, u0, u1, a + 0.002, b - 0.002, c, 0.007) : S2.box(u0, u1, sd ? y1 - d : y0, sd ? y1 : y0 + d, a + 0.002, b - 0.002, c, 0.007); } } }
+}
+const TILE = [82, 70, 84], VERM = [204, 58, 38], VERMD = [150, 40, 30], GOLD = [222, 176, 78], STONE = [164, 158, 150];
+function makePagoda(S2, snow, night) {
+  const wood = [128, 82, 52], dark = [92, 58, 38];
+  stoneBase(S2, -0.5, 0.5, -0.5, 0.5, -0.12, 0.045, STONE, 5, 2, 3); S2.box(-0.47, 0.47, -0.47, 0.47, 0.03, 0.062, shadeC(STONE, 1.12), 0.012);
+  S2.box(-0.17, 0.17, 0.47, 0.6, -0.1, 0.03, shadeC(STONE, 1.02), 0.012); S2.box(-0.17, 0.17, 0.58, 0.71, -0.12, -0.012, shadeC(STONE, 0.94), 0.012);
+  if (snow) { S2.box(-0.15, 0.15, 0.61, 0.7, -0.014, 0.002, SNOW, 0.006); for (const s of [-1, 1]) S2.box(s < 0 ? -0.48 : 0.41, s < 0 ? -0.41 : 0.48, -0.46, 0.46, 0.06, 0.078, SNOW, 0.008); }
+  for (let q = 0; q < 9; q++) S2.box(-0.4 + q * 0.089, -0.314 + q * 0.089, -0.4, 0.4, 0.06, 0.09, shadeC(wood, 0.86 + 0.22 * hash(q, 5)), 0.004);
+  const p = 0.33, top = 0.6;
+  for (const [x, y] of [[-p, -p], [p, -p], [-p, p], [p, p]]) {
+    S2.lathe(x, y, [[0.056, 0.085], [0.056, 0.105], [0.04, 0.118], [0.036, 0.13], [0.036, top - 0.1], [0.036, top]], VERM, 12); S2.lathe(x, y, [[0.0375, 0.5], [0.0415, 0.503], [0.0415, 0.522], [0.0375, 0.525]], GOLD, 12);
+    S2.box(x - 0.07, x + 0.07, y - 0.026, y + 0.026, top - 0.065, top - 0.035, VERMD, 0.005); S2.box(x - 0.026, x + 0.026, y - 0.07, y + 0.07, top - 0.066, top - 0.036, VERMD, 0.005);
+  }
+  for (const s of [-1, 1]) { S2.box(-0.4, 0.4, s * p - 0.024, s * p + 0.024, top - 0.04, top + 0.02, VERMD, 0.005); S2.box(s * p - 0.024, s * p + 0.024, -0.4, 0.4, top - 0.041, top + 0.019, VERMD, 0.005); }
+  // railings on three sides; the steps lead in on the fourth
+  const rail = (rz) => S2.at(0, 0, 0, () => { S2.box(p - 0.017, p + 0.017, -p, p, 0.255, 0.283, VERM, 0.006); S2.box(p - 0.01, p + 0.01, -p, p, 0.145, 0.162, VERMD, 0.003); for (let q = 0; q < 7; q++) S2.box(p - 0.007, p + 0.007, -0.255 + q * 0.085 - 0.007, -0.255 + q * 0.085 + 0.007, 0.09, 0.258, VERMD); }, { rz });
+  rail(0); rail(Math.PI); rail(-Math.PI / 2);
+  // a low tea table with two cushions, under a hanging paper lamp
+  S2.box(-0.11, 0.11, -0.08, 0.08, 0.15, 0.17, dark, 0.006); for (const [x, y] of [[-0.09, -0.06], [0.09, -0.06], [-0.09, 0.06], [0.09, 0.06]]) S2.box(x - 0.01, x + 0.01, y - 0.01, y + 0.01, 0.09, 0.15, dark);
+  S2.lathe(-0.03, 0.01, [[0.02, 0.17], [0.027, 0.185], [0.02, 0.2], [0.004, 0.207]], [96, 122, 110], 10); S2.lathe(0.05, -0.02, [[0.01, 0.17], [0.014, 0.188]], [236, 232, 220], 8);
+  for (const s of [-1, 1]) S2.ball(s * 0.19, 0, 0.105, 0.065, 0.065, 0.02, [96, 78, 128]);
+  S2.tube([[0, 0, 0.6], [0, 0, 0.52]], 0.004, [50, 40, 40], 4); S2.lit(() => S2.ball(0, 0, 0.475, 0.048, 0.048, 0.05, [255, 214, 150], 10, 8), night ? 1 : 0.15); for (const z of [0.43, 0.515]) S2.lathe(0, 0, [[0.026, z], [0.028, z + 0.006], [0.02, z + 0.013]], [60, 44, 40], 10);
+  tiledRoof(S2, 4, 0.7, 0.2, 0.625, 0.27, 0.075, TILE, { ribs: 11, snow, ridge: [124, 108, 122] });
+  // upper storey: lattice windows between red posts
+  S2.box(-0.165, 0.165, -0.165, 0.165, 0.84, 1.03, [234, 222, 200]); S2.box(-0.205, 0.205, -0.205, 0.205, 0.872, 0.888, VERMD, 0.004);
+  for (let k = 0; k < 4; k++) S2.at(0, 0, 0, () => {
+    S2.box(0.15, 0.182, 0.15, 0.182, 0.84, 1.03, VERM, 0.005); S2.box(0.16, 0.178, -0.165, 0.165, 0.995, 1.03, VERMD); S2.box(0.198, 0.206, -0.206, 0.206, 0.915, 0.925, VERM); for (let q = -4; q <= 4; q++) S2.box(0.199, 0.205, q * 0.049 - 0.004, q * 0.049 + 0.004, 0.885, 0.918, VERM);
+    S2.lit(() => S2.poly([[0.1665, -0.085, 0.905], [0.1665, 0.085, 0.905], [0.1665, 0.085, 0.985], [0.1665, -0.085, 0.985]], night ? [246, 190, 118] : [92, 74, 66]), night ? 0.8 : 0);
+    for (let q = -2; q <= 2; q++) S2.box(0.165, 0.172, q * 0.042 - 0.004, q * 0.042 + 0.004, 0.9, 0.99, dark); S2.box(0.165, 0.173, -0.09, 0.09, 0.941, 0.949, dark);
+  }, { rz: k * Math.PI / 2 });
+  tiledRoof(S2, 4, 0.37, 0.022, 1.04, 0.25, 0.055, TILE, { ribs: 7, snow, ridge: [124, 108, 122], ridgeW: 0.013 });
+  S2.lathe(0, 0, [[0.04, 1.28], [0.042, 1.3], [0.022, 1.315], [0.03, 1.335], [0.009, 1.35], [0.008, 1.47], [0.018, 1.485], [0.02, 1.5], [0.001, 1.535]], GOLD, 12); for (let q = 0; q < 4; q++) S2.lathe(0, 0, [[0.008, 1.363 + q * 0.026], [0.026 - q * 0.003, 1.369 + q * 0.026], [0.026 - q * 0.003, 1.374 + q * 0.026], [0.008, 1.38 + q * 0.026]], GOLD, 12);
+}
+const flowerBox = (S2, w, snow) => { S2.box(-0.004, 0.06, -w, w, -0.045, 0, [112, 70, 44], 0.005); for (let q = 0; q < 7; q++) { const y = lerp(-w + 0.02, w - 0.02, q / 6), g = hash(q, 77); S2.ball(0.03, y, 0.01, 0.024, 0.024, 0.022, snow ? [70, 104, 74] : [92, 138, 70], 6, 4); if (snow) S2.ball(0.034, y, 0.026, 0.021, 0.021, 0.011, SNOW, 6, 4); else S2.ball(0.042, y, 0.024 + g * 0.012, 0.0125, 0.0125, 0.0125, [[232, 86, 92], [250, 206, 92], [246, 240, 236]][q % 3], 6, 4); } };
+function makeCabin(S2, snow, night) {
+  const x0 = -0.38, x1 = 0.42, y0 = -0.35, y1 = 0.35, wb = 0.06, wt = 0.647, T = [96, 60, 40], plas = [240, 230, 210], frame = [84, 52, 36], glass = night ? [255, 206, 128] : [92, 118, 140], ym = 0, X0 = -0.52, X1 = 0.56, zt = 1.088, Y = 0.47;
+  stoneBase(S2, x0 - 0.045, x1 + 0.045, y0 - 0.045, y1 + 0.045, -0.1, wb, [156, 148, 140], 6, 2, 9);
+  S2.box(x0, x1, y0, y1, wb, wt, plas);
+  // weatherboards along the foot of the walls, corner posts, a rail and a top beam
+  for (const [rz, w, d, o] of [[0, y1, x1, 0], [Math.PI, y1, -x0, 0], [Math.PI / 2, (x1 - x0) / 2, y1, -0.02], [-Math.PI / 2, (x1 - x0) / 2, y1, 0.02]]) S2.at(0, 0, 0, () => { const n = Math.round(w * 2 / 0.07); for (let q = 0; q < n; q++) S2.box(d, d + 0.012, o - w + q * 2 * w / n + 0.002, o - w + (q + 1) * 2 * w / n - 0.002, wb, 0.215, shadeC([142, 94, 60], 0.88 + 0.22 * hash(q, d * 9 + rz)), 0.003); S2.box(d, d + 0.02, o - w, o + w, 0.21, 0.236, T, 0.004); S2.box(d - 0.01, d + 0.022, o - w - 0.02, o + w + 0.02, wt - 0.055, wt, T, 0.005); }, { rz });
+  for (const x of [x0, x1]) for (const y of [y0, y1]) S2.box(x - 0.026, x + 0.026, y - 0.026, y + 0.026, wb, wt, T, 0.006);
+  // a window in its frame: glass, glazing bars, a sill; shut is how wide the shutters are
+  const win = (w, h, box, shut) => {
+    S2.box(0, 0.022, -w - 0.022, w + 0.022, -h - 0.022, h + 0.022, frame, 0.005); S2.lit(() => S2.poly([[0.023, -w, -h], [0.023, w, -h], [0.023, w, h], [0.023, -w, h]], glass), night ? 1 : 0.1);
+    if (!night) S2.poly([[0.0235, -w * 0.2, -h], [0.0235, w * 0.3, -h], [0.0235, w * 0.85, h], [0.0235, w * 0.35, h]], [148, 176, 194]);
+    S2.box(0.02, 0.032, -0.006, 0.006, -h, h, frame); S2.box(0.02, 0.031, -w, w, -0.006, 0.006, frame); S2.box(0, 0.05, -w - 0.04, w + 0.04, -h - 0.042, -h - 0.02, T, 0.005); if (snow) S2.box(0.012, 0.048, -w - 0.03, w + 0.03, -h - 0.021, -h - 0.008, SNOW, 0.005);
+    if (shut) for (const s of [-1, 1]) { const a = s * (w + 0.026), b = s * (w + 0.026 + shut); S2.box(0, 0.016, Math.min(a, b), Math.max(a, b), -h - 0.018, h + 0.018, [74, 104, 96], 0.004); for (let q = 0; q < 5; q++) S2.box(0.014, 0.02, Math.min(a, b) + 0.01, Math.max(a, b) - 0.01, -h + 0.012 + q * h * 0.4, -h + 0.024 + q * h * 0.4, [92, 124, 114]); }
+    if (box) S2.at(0.012, 0, -h - 0.045, () => flowerBox(S2, w + 0.02, snow));
+  };
+  S2.at(0.02, y1, 0.42, () => win(0.115, 0.1, true, 0.07), { rz: Math.PI / 2 }); S2.at(0.02, y0, 0.42, () => win(0.115, 0.1, false, 0.07), { rz: -Math.PI / 2 }); S2.at(x0, 0, 0.42, () => win(0.1, 0.1, false, 0), { rz: Math.PI });
+  // the front door in the gable end: planks, a small pane, a knob, a step, a porch lamp and a little round window above
+  S2.at(x1, 0, 0, () => {
+    S2.box(0, 0.026, -0.108, 0.108, wb, 0.49, frame, 0.005); for (let q = 0; q < 4; q++) S2.box(0.02, 0.034, -0.083 + q * 0.0415, -0.0435 + q * 0.0415, wb + 0.005, 0.465, shadeC([168, 74, 52], 0.92 + 0.14 * hash(q, 4)), 0.003);
+    S2.lit(() => S2.box(0.03, 0.037, -0.042, 0.042, 0.345, 0.425, glass), night ? 1 : 0.1); S2.box(0.034, 0.041, -0.004, 0.004, 0.345, 0.425, frame); S2.box(0.034, 0.041, -0.042, 0.042, 0.381, 0.389, frame); S2.ball(0.045, 0.062, 0.25, 0.011, 0.011, 0.011, GOLD, 8, 6);
+    S2.box(0.02, 0.19, -0.14, 0.14, -0.06, 0.03, [162, 154, 146], 0.012); if (snow) S2.box(0.1, 0.185, -0.13, 0.13, 0.028, 0.042, SNOW, 0.006);
+    S2.box(0.0, 0.05, 0.143, 0.157, 0.435, 0.449, frame); S2.box(0.032, 0.068, 0.132, 0.168, 0.418, 0.43, [50, 44, 44], 0.004); S2.lit(() => S2.box(0.037, 0.063, 0.137, 0.163, 0.366, 0.418, [255, 212, 140]), night ? 1 : 0.2); S2.box(0.034, 0.066, 0.134, 0.166, 0.355, 0.367, [50, 44, 44], 0.003);
+    if (snow) { const n = 20; for (let q = 0; q < n; q++) { const a = q / n * 6.283; S2.ball(0.046, Math.cos(a) * 0.046, 0.3 + Math.sin(a) * 0.046, 0.013, 0.015, 0.015, q % 5 === 0 ? [214, 48, 44] : [54, 104, 62], 6, 4); } for (const s of [-1, 1]) S2.cone([0.058, 0, 0.256], [0.06, s * 0.03, 0.225], 0.012, [214, 48, 44], 5); S2.ball(0.06, 0, 0.256, 0.011, 0.012, 0.011, [214, 48, 44], 6, 4); }
+  });
+  // gables: upright boards up to the roof
+  for (const [x, s] of [[x1, 1], [x0, -1]]) { const n = 10; for (let q = 0; q < n; q++) { const a = lerp(y0, y1, q / n), b = lerp(y0, y1, (q + 1) / n), h = y => lerp(zt, wt, Math.abs(y) / Y) - 0.03, pts = [[x + s * 0.012, a + 0.002, wt], [x + s * 0.012, b - 0.002, wt], [x + s * 0.012, b - 0.002, h(b)], [x + s * 0.012, a + 0.002, h(a)]]; S2.poly(s > 0 ? pts : pts.reverse(), shadeC([142, 94, 60], 0.86 + 0.24 * hash(q, x * 9))); } }
+  S2.at(x1 + 0.014, 0, 0.8, () => { const ring = (r, d, c, k) => S2.lit(() => S2.poly(Array.from({ length: 14 }, (_, q) => [d, Math.cos(q / 14 * 6.283) * r, Math.sin(q / 14 * 6.283) * r]), c), k); ring(0.062, 0.004, frame, 0); ring(0.046, 0.008, glass, night ? 1 : 0.1); S2.box(0.008, 0.013, -0.004, 0.004, -0.046, 0.046, frame); S2.box(0.008, 0.013, -0.046, 0.046, -0.004, 0.004, frame); });
+  // the roof: two hollowed slopes of tiles, a thick edge, barge boards and a ridge with an end tile
+  const zr = 0.6, nv = 5, zz = v => zr + (zt + 0.03 - zr) * v * (0.84 + 0.16 * v), n = 13;
+  for (const s of [-1, 1]) {
+    const at = (x, v, d = 0) => [x, s * Y * (1 - v) * 1.02, zz(v) + d], inn = () => [0, 0, -9];
+    S2.net(nv, 8, (i, j) => at(lerp(X0, X1, j / 8), i / nv, 0.03), (i, j) => shadeC([100, 74, 74], 0.94 + 0.12 * hash(i + 3, j * s)), inn, false, false); S2.net(nv, 1, (i, j) => at(j ? X1 : X0, i / nv, -0.018), [104, 68, 46], () => [0, 0, 9], true, false);
+    S2.net(1, 1, (i, j) => at(j ? X1 : X0, 0, i ? 0.03 : -0.018), [66, 48, 48], () => [0, 0, zr], true, false);
+    if (!snow) for (let q = 0; q < n; q++) for (let e = 0; e < 4; e++) { const x = lerp(X0, X1, (q + 0.5) / n), w = 0.017, A = [e, e + 1].map(g => { const a = at(x, g / 4 * 0.97, 0.029); return [[x - w, a[1], a[2]], [x, a[1], a[2] + 0.016], [x + w, a[1], a[2]]]; }); for (const m of [0, 1]) { const f = [A[0][m], A[0][m + 1], A[1][m + 1], A[1][m]]; S2.poly(s > 0 ? f.reverse() : f, shadeC([100, 74, 74], m ? 1.0 : 1.12)); } if (!e) { const f = [[x - w, A[0][0][1], A[0][0][2] - 0.01], [x + w, A[0][0][1], A[0][0][2] - 0.01], A[0][1]]; S2.poly(s > 0 ? f.reverse() : f, [140, 110, 106]); } }
+    else { const lo = j => 0.03 + 0.09 * hash(j * 3, s + 4); S2.net(nv + 1, 12, (i, j) => { const v = i < 2 ? lo(j) : lerp(lo(j), 1, (i - 1) / nv); return at(lerp(X0 + 0.015, X1 - 0.015, j / 12), v, i ? 0.066 + 0.012 * hash(i, j) : 0.028); }, SNOW, inn, false, false); }
+    for (const x of [X0, X1]) for (let e = 0; e < nv; e++) { const a = at(x, e / nv), b = at(x, (e + 1) / nv), t = 0.016, f = [[x - t, a[1], a[2] - 0.035], [x + t, a[1], a[2] - 0.035]], g = [[x - t, b[1], b[2] - 0.035], [x + t, b[1], b[2] - 0.035]], up = p => [p[0], p[1], p[2] + 0.078], q1 = [[f[1], g[1], up(g[1]), up(f[1])], [g[0], f[0], up(f[0]), up(g[0])], [up(f[0]), up(f[1]), up(g[1]), up(g[0])], ...(e ? [] : [[f[0], f[1], up(f[1]), up(f[0])]])]; for (const p of q1) { const nrm = v3.cross(v3.sub(p[1], p[0]), v3.sub(p[2], p[0])), c = p.reduce((o, r2) => o.map((v, k) => v + r2[k] / 4), [0, 0, 0]), o = v3.sub(c, [(f[0][0] + f[1][0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]); S2.poly(v3.dot(nrm, o) >= 0 ? p : [...p].reverse(), snow && p === q1[2] ? SNOW : [84, 54, 40]); } }
+  }
+  S2.tube([[X0 - 0.015, 0, zt + 0.065], [X1 + 0.015, 0, zt + 0.065]], [[0.032, 0.03]], snow ? SNOW : [84, 64, 68], 8); for (const x of [X0 - 0.01, X1 + 0.01]) S2.ball(x, 0, zt + 0.075, 0.024, 0.044, 0.046, [84, 64, 68], 10, 7);
+  // chimney of odd stones
+  const cx = 0.28, cy = -0.15; S2.box(cx - 0.066, cx + 0.066, cy - 0.066, cy + 0.066, 0.74, 1.23, [112, 92, 84]);
+  for (let r = 0; r < 7; r++) for (let k = 0; k < 4; k++) S2.at(cx, cy, 0, () => { const m = (hash(r, k) - 0.5) * 0.05; for (const [a, b, q] of [[-0.075, m - 0.003, 1], [m + 0.003, 0.075, 2]]) S2.box(0.05, 0.076, a, b, 0.8 + r * 0.06 + 0.002, 0.857 + r * 0.06, shadeC([158, 126, 108], 0.84 + 0.3 * hash(r * 5 + k, q)), 0.006); }, { rz: k * Math.PI / 2 });
+  S2.box(cx - 0.095, cx + 0.095, cy - 0.095, cy + 0.095, 1.22, 1.25, [120, 100, 92], 0.007); S2.lathe(cx, cy, [[0.05, 1.25], [0.044, 1.31], [0.05, 1.312], [0.05, 1.325], [0.032, 1.325], [0.03, 1.27]], [176, 104, 78], 10); if (snow) S2.box(cx - 0.09, cx + 0.09, cy - 0.09, cy + 0.09, 1.248, 1.27, SNOW, 0.012);
+  // firewood stacked by the wall
+  for (let r = 0; r < 3; r++) for (let q = 0; q < 4 - r; q++) { const x = x0 + 0.05 + q * 0.058 + r * 0.029, z = 0.0 + r * 0.05; S2.tube([[x, y1 + 0.05, z], [x, y1 + 0.17, z]], 0.028, [112, 78, 54], 8, { ends: false }); S2.poly(Array.from({ length: 8 }, (_, e) => [x - Math.cos(e / 8 * 6.283) * 0.028, y1 + 0.17, z + Math.sin(e / 8 * 6.283) * 0.028]), [216, 176, 126]); }
+}
+function makeTorii(S2, snow) {
+  const red = [212, 60, 38], redD = [170, 44, 30], ink = [48, 38, 42], legs = [-0.29, 0.29];
+  for (const x of legs) {
+    const in2 = -Math.sign(x) * 0.018, L = (r, z) => [r, z]; S2.box(x - 0.085, x + 0.085, -0.085, 0.085, -0.05, 0.022, [156, 150, 144], 0.014);
+    S2.at(x, 0, 0, () => { S2.lathe(0, 0, [L(0.058, 0.015), L(0.058, 0.11), L(0.05, 0.12)], ink, 14); S2.lathe(0, 0, [L(0.047, 0.115), L(0.044, 0.4), L(0.041, 0.78)], red, 14); S2.lathe(0, 0, [L(0.043, 0.755), L(0.055, 0.765), L(0.055, 0.785), L(0.043, 0.79)], ink, 14); }, { ry: in2 * 1.6 });
+  }
+  S2.box(-0.42, 0.42, -0.024, 0.024, 0.585, 0.64, red, 0.006); for (const x of legs) for (const s of [-1, 1]) S2.box(x * 0.965 + s * 0.052 - 0.015, x * 0.965 + s * 0.052 + 0.015, -0.034, 0.034, 0.594, 0.63, redD, 0.004);
+  // the name plate in its gold frame
+  S2.box(-0.045, 0.045, -0.03, 0.036, 0.638, 0.79, GOLD, 0.006); for (const s of [-1, 1]) S2.box(-0.031, 0.031, s > 0 ? 0.036 : -0.034, s > 0 ? 0.04 : -0.03, 0.655, 0.772, [40, 44, 66]);
+  for (const s of [0.0405, -0.0345]) for (const [z, w] of [[0.745, 0.016], [0.72, 0.02], [0.69, 0.012]]) S2.box(-w, w, Math.min(s, s * 1.02), Math.max(s, s * 1.02) + 0.001, z - 0.004, z + 0.004, GOLD);
+  // two top beams that sweep up toward their ends
+  const beam = (L, z0, h, w, w2, c, cap) => { const n = 14, z = u => z0 + 0.07 * Math.pow(Math.abs(u), 2.6); for (let q = 0; q < n; q++) { const u = [q, q + 1].map(v => v / n * 2 - 1), s = u.map(v => [[v * L, -w, z(v)], [v * L, w, z(v)], [v * L, w2, z(v) + h], [v * L, -w2, z(v) + h]]); for (let e = 0; e < 4; e++) S2.poly([s[0][(e + 1) % 4], s[0][e], s[1][e], s[1][(e + 1) % 4]], e === 2 ? cap : c); if (!q) S2.poly([...s[0]].reverse(), c); if (q === n - 1) S2.poly(s[1], c); } };
+  beam(0.52, 0.785, 0.05, 0.036, 0.042, red, red); beam(0.58, 0.834, 0.036, 0.056, 0.068, ink, shadeC(ink, 1.25)); if (snow) beam(0.56, 0.868, 0.03, 0.06, 0.03, SNOW, SNOW);
+  // the straw rope with its paper streamers
+  const rope = Array.from({ length: 17 }, (_, q) => { const u = q / 8 - 1; return [u * 0.27, 0.052, 0.548 - 0.045 * (1 - u * u)]; }); S2.tube(rope, rope.map((_, q) => 0.0135 + 0.007 * (1 - Math.abs(q / 8 - 1))), (u, v, j) => Math.sin(u * 60 + j * 6.283) > 0 ? [226, 198, 132] : [186, 154, 92], 8);
+  for (const x of [-0.17, 0, 0.17]) { let px = x, pz = 0.548 - 0.045 * (1 - (x / 0.27) ** 2) - 0.014; for (let q = 0; q < 4; q++) { const nx = x + (q % 2 ? -0.013 : 0.013), nz = pz - 0.029; S2.poly2([[px - 0.014, 0.058 + q * 0.002, pz], [px + 0.014, 0.058 + q * 0.002, pz], [nx + 0.014, 0.06 + q * 0.002, nz], [nx - 0.014, 0.06 + q * 0.002, nz]], [250, 250, 246]); px = nx; pz = nz; } }
+  for (const x of [-0.09, 0.09]) S2.tube([[x, 0.052, 0.5], [x, 0.054, 0.42]], [0.007, 0.014], [214, 184, 116], 7);
+}
+// a stone lantern: six-sided, with a curled roof and a jewel on top
+function makeToro(S2, snow, night) {
+  const st = [168, 164, 158], hex = { flat: true }, moss = (c, k) => mixC(c, [122, 138, 92], k), paper = [255, 226, 176];
+  S2.lathe(0, 0, [[0.235, -0.06], [0.235, 0.03], [0.21, 0.05], [0, 0.05]], shadeC(st, 0.86), 6, hex); S2.lathe(0, 0, [[0.17, 0.045], [0.17, 0.075], [0.13, 0.1], [0.085, 0.115], [0, 0.116]], (i, j) => moss(st, snow ? 0 : 0.35 * hash(j, i)), 6, hex);
+  S2.lathe(0, 0, [[0.068, 0.1], [0.06, 0.13], [0.057, 0.27], [0.073, 0.28], [0.073, 0.305], [0.057, 0.315], [0.06, 0.44], [0.075, 0.465]], st, 16);
+  S2.lathe(0, 0, [[0.075, 0.455], [0.12, 0.478], [0.175, 0.515], [0.175, 0.545], [0, 0.546]], shadeC(st, 1.04), 6, hex);
+  S2.lathe(0, 0, [[0.112, 0.54], [0.112, 0.735], [0, 0.736]], shadeC(st, 0.7), 6, hex);
+  for (let k = 0; k < 6; k++) S2.at(0, 0, 0, () => { const a = 0.112 * Math.cos(Math.PI / 6); S2.box(a - 0.004, a + 0.011, -0.056, 0.056, 0.54, 0.566, st); S2.box(a - 0.004, a + 0.011, -0.056, 0.056, 0.71, 0.737, st); for (const s of [-1, 1]) S2.box(a - 0.004, a + 0.011, s * 0.047 - 0.01, s * 0.047 + 0.01, 0.56, 0.715, st);
+    S2.lit(() => S2.poly([[a + 0.003, -0.037, 0.566], [a + 0.003, 0.037, 0.566], [a + 0.003, 0.037, 0.71], [a + 0.003, -0.037, 0.71]], paper), night ? 1 : 0.25); S2.box(a + 0.002, a + 0.008, -0.003, 0.003, 0.566, 0.71, [92, 74, 62]); S2.box(a + 0.002, a + 0.008, -0.037, 0.037, 0.634, 0.64, [92, 74, 62]); }, { rz: (k + 0.5) * Math.PI / 3 });
+  tiledRoof(S2, 6, 0.255, 0.04, 0.755, 0.13, 0.05, shadeC(st, 0.88), { snow, rot: Math.PI / 6, ridge: shadeC(st, 0.98), trim: shadeC(st, 0.8), hollow: 0.6, th: 0.03, ridgeW: 0.012 });
+  S2.lathe(0, 0, [[0.048, 0.87], [0.052, 0.89], [0.034, 0.905], [0.03, 0.915], [0.05, 0.94], [0.052, 0.96], [0.034, 0.99], [0.001, 1.03]], shadeC(st, 1.03), 14); if (snow) S2.ball(0, 0, 0.995, 0.034, 0.034, 0.03, SNOW, 10, 6);
+}
+// a round red pillar box, its slot and plates facing +x
+function makePostbox(S2, snow) {
+  const red = [208, 44, 34], redD = [158, 30, 26], ink = [46, 42, 46], white = [246, 242, 232];
+  S2.lathe(0, 0, [[0.142, -0.05], [0.142, 0.018], [0.128, 0.03], [0.128, 0.045]], [120, 114, 110], 22); S2.lathe(0, 0, [[0.126, 0.04], [0.126, 0.066], [0.114, 0.076]], ink, 22);
+  S2.lathe(0, 0, [[0.112, 0.07], [0.112, 0.36], [0.112, 0.4]], red, 24); S2.lathe(0, 0, [[0.112, 0.1], [0.119, 0.104], [0.119, 0.118], [0.112, 0.122]], redD, 24); S2.lathe(0, 0, [[0.112, 0.372], [0.121, 0.377], [0.121, 0.39], [0.112, 0.396]], redD, 24);
+  S2.lathe(0, 0, [[0.112, 0.395], [0.112, 0.468], [0.13, 0.476], [0.143, 0.482], [0.143, 0.498], [0.137, 0.51], [0.118, 0.535], [0.086, 0.56], [0.046, 0.576], [0.024, 0.581], [0.024, 0.592], [0.031, 0.6], [0.024, 0.614], [0.001, 0.62]], (i) => i >= 2 && i <= 3 ? redD : red, 24);
+  const arc = (r, a0, a1, z0, z1, c, n = 6) => S2.net(1, n, (i, j) => { const a = lerp(a0, a1, j / n); return [Math.cos(a) * r, Math.sin(a) * r, i ? z1 : z0]; }, c, () => [0, 0, (z0 + z1) / 2], false, false);
+  // slot under a little hood, the post mark, the times plate and the door with its keyhole
+  arc(0.1135, -0.52, 0.52, 0.422, 0.443, ink); S2.net(2, 8, (i, j) => { const a = lerp(-0.62, 0.62, j / 8); return [[0.111, 0.458], [0.141, 0.45], [0.141, 0.442]][i].reduce((r, z) => [Math.cos(a) * r, Math.sin(a) * r, z]); }, redD, () => [0, 0, 0.3], false, false); S2.net(1, 8, (i, j) => { const a = lerp(-0.62, 0.62, j / 8), r = i ? 0.141 : 0.111; return [Math.cos(a) * r, Math.sin(a) * r, i ? 0.442 : 0.447]; }, redD, () => [0, 0, 9], false, false);
+  arc(0.1138, -0.3, 0.3, 0.285, 0.36, white); for (const [z, w] of [[0.348, 0.17], [0.331, 0.17]]) arc(0.1146, -w, w, z - 0.0045, z + 0.0045, red, 4); arc(0.1146, -0.036, 0.036, 0.294, 0.331, red, 2);
+  arc(0.1136, -0.48, 0.48, 0.135, 0.268, redD); arc(0.1146, -0.44, 0.44, 0.143, 0.26, red); arc(0.1156, -0.27, 0.27, 0.192, 0.246, white, 4); for (let q = 0; q < 3; q++) arc(0.1162, -0.2, 0.2, 0.202 + q * 0.014, 0.206 + q * 0.014, [120, 116, 120], 3); S2.ball(0.1135, 0.036, 0.166, 0.006, 0.009, 0.009, GOLD, 8, 5);
+  if (snow) S2.lathe(0, 0, [[0.139, 0.5], [0.143, 0.516], [0.122, 0.556], [0.084, 0.586], [0.03, 0.605], [0.001, 0.632]], SNOW, 20);
+}
+// ---------- airfield ----------
+function makeTower(S2, snow, night) {
+  const conc = [232, 226, 214], dk = [178, 174, 168], trim = [58, 60, 72], glass = night ? [148, 204, 200] : [112, 168, 196], W = 0.118;
+  S2.box(-0.17, 0.17, -0.17, 0.17, -0.08, 0.02, dk, 0.012); S2.box(-W, W, -W, W, 0.01, 0.58, conc, 0.01);
+  for (const z of [0.155, 0.3, 0.445]) S2.box(-W - 0.004, W + 0.004, -W - 0.004, W + 0.004, z, z + 0.008, dk);
+  S2.box(-W - 0.007, W + 0.007, -W - 0.007, W + 0.007, 0.49, 0.535, [214, 74, 48], 0.003);
+  for (let k = 0; k < 4; k++) S2.at(0, 0, 0, () => { for (const z of [0.19, 0.335]) { S2.box(W, W + 0.007, -0.024, 0.024, z, z + 0.075, trim, 0.002); S2.lit(() => S2.poly([[W + 0.0075, -0.017, z + 0.008], [W + 0.0075, 0.017, z + 0.008], [W + 0.0075, 0.017, z + 0.067], [W + 0.0075, -0.017, z + 0.067]], night ? [250, 206, 138] : [112, 150, 172]), night && k % 2 === 0 ? 0.9 : 0.05); } }, { rz: k * Math.PI / 2 });
+  S2.at(0, 0, 0, () => { S2.box(W, W + 0.01, -0.04, 0.04, 0.018, 0.135, trim, 0.003); S2.box(W + 0.008, W + 0.014, -0.032, 0.032, 0.02, 0.126, [92, 118, 138], 0.002); S2.box(W, W + 0.05, -0.052, 0.052, 0.14, 0.149, trim, 0.003); });
+  // the walkway with its rail, then the glass cab: straight panes between posts
+  S2.box(-0.15, 0.15, -0.15, 0.15, 0.575, 0.6, dk, 0.006); S2.box(-0.215, 0.215, -0.215, 0.215, 0.598, 0.62, shadeC(conc, 0.96), 0.006);
+  for (let k = 0; k < 4; k++) S2.at(0, 0, 0, () => { for (const z of [0.655, 0.684]) S2.box(0.202, 0.208, -0.208, 0.208, z, z + 0.006, trim); for (let q = -3; q <= 3; q++) S2.box(0.202, 0.208, q * 0.067 - 0.003, q * 0.067 + 0.003, 0.618, 0.688, trim); }, { rz: k * Math.PI / 2 });
+  S2.lathe(0, 0, [[0.176, 0.618], [0.176, 0.655], [0.17, 0.656]], conc, 8, { flat: true, rot: Math.PI / 8 }); S2.box(-0.06, 0.06, -0.06, 0.06, 0.62, 0.7, [92, 96, 108], 0.006);
+  S2.lit(() => S2.lathe(0, 0, [[0.168, 0.655], [0.168, 0.785]], (i, j) => shadeC(glass, 0.93 + 0.14 * hash(j, 3)), 8, { flat: true, rot: Math.PI / 8 }), night ? 0.55 : 0.08);
+  for (let k = 0; k < 8; k++) S2.at(0, 0, 0, () => { S2.box(0.161, 0.177, -0.007, 0.007, 0.65, 0.79, trim); }, { rz: (k + 0.5) * Math.PI / 4 });
+  S2.lathe(0, 0, [[0.165, 0.782], [0.228, 0.788], [0.228, 0.812], [0.2, 0.822], [0, 0.826]], trim, 8, { flat: true, rot: Math.PI / 8 }); if (snow) S2.lathe(0, 0, [[0.218, 0.813], [0.212, 0.83], [0.17, 0.842], [0, 0.846]], SNOW, 16);
+  S2.lathe(0, 0, [[0.07, 0.82], [0.07, 0.862], [0, 0.864]], dk, 12); S2.tube([[0, 0, 0.86], [0, 0, 1.0]], [0.008, 0.005], [214, 214, 218], 6); S2.lit(() => S2.ball(0, 0, 1.005, 0.015, 0.015, 0.015, [232, 64, 52], 8, 6), night ? 1 : 0.2);
+  S2.tube([[-0.13, -0.05, 0.82], [-0.13, -0.05, 0.94]], 0.004, trim, 4); S2.tube([[-0.13, 0.05, 0.82], [-0.13, 0.05, 0.91]], 0.004, trim, 4); S2.box(0.03, 0.045, -0.055, 0.055, 0.905, 0.93, [236, 236, 238], 0.003); S2.tube([[0.037, 0, 0.86], [0.037, 0, 0.91]], 0.005, trim, 5);
+}
+function makePlane(S2) {
+  const w = [246, 246, 244], red = [214, 58, 44], glass = [58, 88, 118], st = (u, v) => v < -0.55 ? [206, 212, 220] : v < 0.02 && v > -0.3 ? red : w;
+  S2.tube([[0.47, 0, 0.092], [0.43, 0, 0.1], [0.34, 0, 0.108], [0.2, 0, 0.11], [-0.2, 0, 0.11], [-0.36, 0, 0.126], [-0.47, 0, 0.146]], [[0.012, 0.012], [0.036, 0.034], [0.055, 0.054], [0.06, 0.06], [0.06, 0.06], [0.038, 0.036], [0.012, 0.014]], st, 14);
+  S2.ball(0.365, 0, 0.142, 0.045, 0.034, 0.02, glass, 10, 6); for (const s of [-1, 1]) for (let q = 0; q < 8; q++) S2.ball(0.24 - q * 0.058, s * 0.0575, 0.123, 0.011, 0.005, 0.009, glass, 6, 4);
+  const wing = (x0, x1, y0, xt0, xt1, y1, z0, z1, th, tip) => { for (const s of [-1, 1]) { const A = [[x0, s * y0, z0], [x1, s * y0, z0]], B = [[xt0, s * y1, z1], [xt1, s * y1, z1]], up = (p, k) => [p[0], p[1], p[2] + k], q = [[A[0], A[1], B[1], B[0]].map(p => up(p, th)), [A[0], B[0], B[1], A[1]], [A[0], up(A[0], th), up(B[0], th * 0.4), B[0]], [A[1], B[1], up(B[1], th * 0.4), up(A[1], th)], [B[0], up(B[0], th * 0.4), up(B[1], th * 0.4), B[1]]], c = [(x0 + xt1) / 2, s * (y0 + y1) / 2, (z0 + z1) / 2 + th / 2]; for (const f of q) { const n = v3.cross(v3.sub(f[1], f[0]), v3.sub(f[2], f[0])), m = f.reduce((o, p) => o.map((v, k) => v + p[k] / 4), [0, 0, 0]); S2.poly(v3.dot(n, v3.sub(m, c)) >= 0 ? f : [...f].reverse(), w); } if (tip) S2.poly2([[xt0, s * y1, z1], [xt1, s * y1, z1], [xt1 - 0.02, s * (y1 + 0.012), z1 + 0.055], [xt0 - 0.045, s * (y1 + 0.012), z1 + 0.055]], red); } };
+  wing(0.13, -0.09, 0.045, -0.08, -0.15, 0.52, 0.078, 0.11, 0.018, true); wing(-0.34, -0.43, 0.02, -0.43, -0.475, 0.19, 0.135, 0.145, 0.01, false);
+  { const f = [[-0.32, 0, 0.15], [-0.46, 0, 0.155], [-0.5, 0, 0.32], [-0.435, 0, 0.32]], t = 0.007; S2.poly(f.map(p => [p[0], t, p[2]]), red); S2.poly(f.map(p => [p[0], -t, p[2]]).reverse(), red); for (let q = 0; q < 4; q++) { const a = f[q], b = f[(q + 1) % 4]; S2.poly2([[a[0], -t, a[2]], [a[0], t, a[2]], [b[0], t, b[2]], [b[0], -t, b[2]]], shadeC(red, 0.9)); } S2.ball(-0.45, 0, 0.255, 0.022, 0.0085, 0.022, w, 10, 6); }
+  for (const s of [-1, 1]) { S2.tube([[0.1, s * 0.19, 0.055], [-0.02, s * 0.19, 0.055]], [0.028, 0.021], [224, 228, 234], 12); S2.ball(0.116, s * 0.19, 0.055, 0.012, 0.022, 0.022, [66, 70, 82], 10, 6); S2.tube([[-0.03, s * 0.05, 0.075], [-0.03, s * 0.05, 0.02]], 0.007, [120, 124, 132], 5); S2.ball(-0.03, s * 0.05, 0.014, 0.017, 0.009, 0.017, [40, 40, 46], 10, 6); }
+  S2.tube([[0.33, 0, 0.07], [0.33, 0, 0.02]], 0.006, [120, 124, 132], 5); S2.ball(0.33, 0, 0.013, 0.014, 0.008, 0.014, [40, 40, 46], 10, 6);
+}
+
+// ---------- animals ----------
+// one leg: a tapering limb that bends at the knee, dark at the foot if sock is given
+function leg(S2, x, y, z, fx, lift, r, col, sock, bend = 0.02, foot = 1.35) {
+  const kx = (x + fx) / 2 + bend, kz = (z + lift) * 0.5; S2.tube([[x, y, z], [kx, y, kz], [fx, y, lift + r * 0.8]], [r * 1.75, r * 1.05, r * 0.85], u => sock ? mixC(col, sock, smooth(0.45, 0.75, u)) : col, 7); S2.ball(fx + r * 0.6, y, lift + r * 0.62, r * foot * 1.25, r * foot, r * 0.7, sock || shadeC(col, 0.8), 7, 5);
+}
+// where the feet are at this moment of a walk: [forward, lifted]
+const stride = (ph, off, len, up) => [Math.sin(ph + off) * len, Math.max(0, Math.cos(ph + off)) * up];
+const eyes = (S2, x, y, z, r, closed) => { for (const s of [-1, 1]) if (closed) S2.tube([[x - r, s * y * 1.03, z], [x, s * y * 1.08, z - r * 0.6], [x + r, s * y * 1.0, z]], r * 0.32, [40, 30, 28], 4); else { S2.ball(x, s * y, z, r, r * 0.8, r * 1.12, [30, 24, 26], 8, 6); S2.ball(x + r * 0.55, s * y * 1.06, z + r * 0.5, r * 0.32, r * 0.3, r * 0.32, [255, 255, 255], 5, 4); } };
+function makeFox(S2, pose, ph, snow) {
+  const fur = snow ? [240, 243, 248] : [226, 112, 42], dk = snow ? [206, 213, 224] : [178, 78, 30], white = snow ? [255, 255, 255] : [252, 244, 232], sock = snow ? [198, 206, 218] : [64, 42, 38], skin = (u, v) => v < -0.45 ? white : v > 0.75 ? shadeC(fur, 0.94) : fur;
+  const head = (x, z, tilt, shut) => S2.at(x, 0, z, () => {
+    S2.ball(0, 0, 0, 0.062, 0.06, 0.056, (a, b, c) => c < -0.25 && a > -0.3 ? white : fur, 14, 10); S2.tube([[0.035, 0, -0.012], [0.075, 0, -0.022], [0.112, 0, -0.027]], [[0.034, 0.03], [0.02, 0.018], [0.01, 0.009]], (u, v) => v < 0.1 ? white : fur, 10); S2.ball(0.12, 0, -0.024, 0.011, 0.011, 0.009, [38, 28, 30], 8, 6);
+    for (const s of [-1, 1]) { S2.ball(0.012, s * 0.043, -0.022, 0.034, 0.024, 0.027, white, 8, 6); S2.tube([[-0.012, s * 0.034, 0.036], [-0.016, s * 0.043, 0.08], [-0.02, s * 0.047, 0.115]], [[0.028, 0.013], [0.018, 0.009], [0.002, 0.002]], u => mixC(fur, sock, smooth(0.5, 0.9, u)), 8); S2.tube([[-0.002, s * 0.035, 0.045], [-0.008, s * 0.043, 0.09]], [[0.016, 0.006], [0.003, 0.002]], [252, 222, 206], 6); }
+    eyes(S2, 0.045, 0.034, 0.012, 0.0095, shut);
+  }, { ry: tilt });
+  const brush = (p, r) => S2.tube(p, r, u => u > 0.76 ? white : mixC(fur, dk, 0.3 * u), 11);
+  if (pose === "sleep") {
+    const arc = Array.from({ length: 8 }, (_, q) => { const a = 0.7 + q / 7 * 3.9; return [Math.cos(a) * 0.098, Math.sin(a) * 0.098, 0.062 + 0.006 * Math.sin(q)]; }); S2.tube(arc, [0.045, 0.062, 0.07, 0.072, 0.07, 0.066, 0.058, 0.044], skin, 12);
+    S2.at(0.09, -0.062, 0, () => head(0, 0.058, 0.25, true), { rz: 1.9 }); brush(Array.from({ length: 7 }, (_, q) => { const a = 1.0 - q / 6 * 2.2; return [Math.cos(a) * 0.135 + 0.01, Math.sin(a) * 0.135, 0.038]; }), [0.018, 0.034, 0.043, 0.046, 0.044, 0.034, 0.01]); return;
+  }
+  if (pose === "sit") {
+    S2.tube([[-0.07, 0, 0.066], [-0.045, 0, 0.12], [0.005, 0, 0.185], [0.035, 0, 0.235]], [[0.07, 0.062], [0.072, 0.068], [0.056, 0.056], [0.04, 0.042]], fur, 12); S2.ball(0.035, 0, 0.17, 0.034, 0.037, 0.066, white, 10, 8);
+    for (const s of [-1, 1]) { S2.ball(-0.035, s * 0.05, 0.06, 0.056, 0.031, 0.054, shadeC(fur, 0.97), 10, 7); S2.ball(0.025, s * 0.055, 0.014, 0.034, 0.017, 0.014, sock, 8, 5); S2.tube([[0.045, s * 0.027, 0.16], [0.058, s * 0.028, 0.08], [0.062, s * 0.028, 0.016]], [0.022, 0.0145, 0.0125], u => mixC(fur, sock, smooth(0.35, 0.65, u)), 7); S2.ball(0.072, s * 0.028, 0.011, 0.02, 0.0145, 0.011, sock, 7, 5); }
+    brush([[-0.1, 0, 0.045], [-0.15, 0.045, 0.036], [-0.13, 0.115, 0.038], [-0.05, 0.135, 0.036], [0.02, 0.118, 0.03]], [0.02, 0.036, 0.045, 0.042, 0.012]); head(0.052, 0.295, 0.05); return;
+  }
+  const bob = Math.sin(ph * 2) * 0.007, B = 0.175 + bob;
+  S2.tube([[-0.165, 0, B - 0.004], [-0.09, 0, B + 0.006], [0.02, 0, B], [0.11, 0, B + 0.008], [0.165, 0, B + 0.036]], [[0.036, 0.042], [0.052, 0.058], [0.05, 0.053], [0.054, 0.062], [0.04, 0.046]], skin, 12);
+  S2.tube([[0.12, 0, B + 0.02], [0.185, 0, B + 0.075]], [0.046, 0.036], (u, v) => v < -0.2 ? white : fur, 10); head(0.212, B + 0.115, 0.06);
+  for (const [x, s, o] of [[0.11, 1, 0], [0.11, -1, Math.PI], [-0.12, 1, Math.PI], [-0.12, -1, 0]]) { const [f, l] = stride(ph, o + (x < 0 ? 0.5 : 0), 0.075, 0.045); leg(S2, x, s * 0.034, B - 0.02, x + f + 0.005, l, 0.0125, fur, sock, x < 0 ? -0.02 : 0.012); }
+  const w = Math.sin(ph) * 0.03; brush([[-0.17, 0, B + 0.01], [-0.235, w * 0.4, B - 0.006], [-0.32, w, B + 0.004], [-0.395, w * 1.4, B + 0.04], [-0.44, w * 1.6, B + 0.075]], [0.018, 0.038, 0.047, 0.035, 0.008]);
+}
+// a deer: reindeer with antlers, doe, or spotted fawn; g lowers the head to graze
+function makeDeer(S2, pose, ph, g, o) {
+  const fur = o.fur || [140, 100, 70], dk = o.furD || [104, 74, 52], pale = [236, 226, 210], hoof = [52, 42, 40], skin = (u, v) => v < -0.5 ? pale : v > 0.7 ? shadeC(fur, 0.9) : fur, mane = o.antlers === false ? fur : [214, 200, 180];
+  const head = (x, y, z, tilt, rz, shut) => S2.at(x, y, z, () => {
+    S2.tube([[-0.03, 0, 0.012], [0.03, 0, 0.004], [0.095, 0, -0.018], [0.122, 0, -0.026]], [[0.04, 0.046], [0.04, 0.043], [0.025, 0.026], [0.021, 0.02]], (u, v) => u > 0.62 ? mixC(fur, pale, 0.7) : v < -0.4 ? pale : fur, 12); S2.ball(0.142, 0, -0.018, 0.012, 0.016, 0.012, o.nose || [44, 34, 34], 8, 6);
+    for (const s of [-1, 1]) { S2.tube([[-0.03, s * 0.032, 0.036], [-0.045, s * 0.078, 0.052], [-0.056, s * 0.115, 0.05]], [[0.012, 0.018], [0.01, 0.024], [0.002, 0.003]], (u, v) => v < 0 ? [232, 206, 190] : fur, 8);
+      if (o.antlers !== false) { const an = [216, 194, 160], b = [-0.012, s * 0.022, 0.05], A = [[-0.05, s * 0.055, 0.12], [-0.085, s * 0.105, 0.2], [-0.05, s * 0.14, 0.285], [0.0, s * 0.145, 0.33]]; S2.tube([b, ...A], [0.0125, 0.011, 0.0095, 0.007, 0.003], an, 7); for (const [q, e] of [[0, [0.05, s * 0.05, 0.155]], [1, [-0.14, s * 0.12, 0.255]], [2, [-0.09, s * 0.17, 0.345]], [2, [0.02, s * 0.1, 0.32]]]) S2.tube([A[q], e], [0.0085, 0.0025], an, 6); } }
+    eyes(S2, 0.036, 0.036, 0.016, 0.0095, shut);
+  }, { ry: tilt, rz });
+  if (pose === "sleep") {
+    S2.tube([[-0.19, 0, 0.09], [-0.1, 0, 0.105], [0.05, 0, 0.105], [0.16, 0, 0.1]], [[0.055, 0.06], [0.085, 0.092], [0.08, 0.088], [0.058, 0.066]], skin, 14); for (const s of [-1, 1]) { S2.tube([[0.13, s * 0.055, 0.05], [0.21, s * 0.066, 0.026], [0.13, s * 0.085, 0.016]], [0.022, 0.015, 0.011], fur, 7); S2.ball(-0.12, s * 0.065, 0.06, 0.075, 0.034, 0.05, fur, 10, 7); S2.tube([[-0.07, s * 0.085, 0.03], [0.02, s * 0.095, 0.016]], [0.016, 0.01], fur, 6); }
+    S2.tube([[0.14, 0, 0.12], [0.215, 0.03, 0.165], [0.225, 0.11, 0.135], [0.19, 0.165, 0.09]], [0.052, 0.042, 0.036, 0.034], mane, 10); head(0.16, 0.18, 0.076, 0.1, 2.75, true); S2.ball(-0.225, 0, 0.115, 0.022, 0.018, 0.018, pale, 7, 5); return;
+  }
+  const B = 0.3 + Math.sin(ph * 2) * 0.006;
+  S2.tube([[-0.19, 0, B + 0.004], [-0.13, 0, B + 0.012], [0.0, 0, B], [0.12, 0, B + 0.006], [0.185, 0, B + 0.026]], [[0.04, 0.052], [0.066, 0.078], [0.064, 0.075], [0.066, 0.082], [0.04, 0.054]], skin, 14); S2.tube([[-0.215, 0, B + 0.045], [-0.245, 0, B + 0.012]], [0.018, 0.011], pale, 7);
+  const n = [[0.15, 0, B + 0.03], [lerp(0.225, 0.26, g), 0, lerp(B + 0.11, B - 0.02, g)], [lerp(0.265, 0.325, g), 0, lerp(B + 0.2, B - 0.13, g)]]; S2.tube(n, [[0.05, 0.062], [0.036, 0.044], [0.031, 0.034]], (u, v) => v < -0.1 ? mane : fur, 11); head(n[2][0] + lerp(0.022, 0.012, g), 0, n[2][2] + lerp(0.024, -0.03, g), lerp(0.18, 0.95, g), 0);
+  for (const [x, s, q] of [[0.13, 1, 0], [0.13, -1, Math.PI], [-0.145, 1, Math.PI], [-0.145, -1, 0]]) { const [f, l] = pose === "walk" ? stride(ph, q + (x < 0 ? 0.4 : 0), 0.085, 0.04) : [0, 0]; S2.ball(x, s * 0.034, B - 0.035, 0.042, 0.027, 0.065, fur, 9, 7); leg(S2, x, s * 0.038, B - 0.05, x + f, l, 0.0135, mixC(fur, dk, 0.5), hoof, x < 0 ? -0.022 : 0.01, 1.1); }
+  if (o.spots) for (let q = 0; q < 14; q++) { const x = -0.15 + (q % 7) * 0.047, s = q < 7 ? 1 : -1, a = 0.75 + 0.35 * hash(q, 9); S2.ball(x, s * 0.06 * Math.sin(a), B + 0.006 + 0.075 * Math.cos(a), 0.011, 0.008, 0.008, pale, 6, 4); }
+}
+// a fat autumn bear; s is how far it has sat down
+function makeBear(S2, pose, ph, s) {
+  const fur = [134, 90, 58], dk = [100, 66, 44], muz = [212, 174, 130], belly = [168, 122, 82], L = (a, b) => lerp(a, b, s);
+  const head = (x, z, tilt, shut) => S2.at(x, 0, z, () => {
+    S2.ball(0, 0, 0, 0.092, 0.096, 0.086, fur, 16, 11); for (const e of [-1, 1]) { S2.ball(-0.018, e * 0.07, 0.068, 0.02, 0.034, 0.034, fur, 10, 7); S2.ball(-0.004, e * 0.071, 0.069, 0.012, 0.021, 0.021, muz, 8, 6); S2.ball(0.05, e * 0.052, -0.022, 0.03, 0.03, 0.026, shadeC(fur, 1.06), 8, 6); }
+    S2.ball(0.078, 0, -0.022, 0.05, 0.047, 0.037, muz, 12, 8); S2.ball(0.124, 0, -0.006, 0.014, 0.019, 0.013, [42, 30, 30], 8, 6); S2.tube([[0.124, 0, -0.018], [0.124, 0, -0.034]], 0.0035, [70, 48, 42], 4); for (const e of [-1, 1]) S2.tube([[0.124, 0, -0.034], [0.119, e * 0.012, -0.04], [0.112, e * 0.02, -0.036]], 0.0033, [70, 48, 42], 4); eyes(S2, 0.076, 0.037, 0.024, 0.0105, shut);
+  }, { ry: tilt });
+  if (pose === "sleep") {
+    S2.ball(-0.04, 0, 0.125, 0.2, 0.165, 0.125, (a, b, c) => c < -0.4 ? belly : fur, 18, 12); S2.at(0.155, 0.03, 0.08, () => head(0, 0, 0.18, true), { rz: 0.35 }); for (const e of [-1, 1]) { S2.tube([[0.07, e * 0.115, 0.06], [0.19, e * 0.12, 0.035]], [0.045, 0.036], dk, 9); S2.ball(-0.13, e * 0.12, 0.05, 0.075, 0.055, 0.05, dk, 9, 7); } S2.ball(-0.24, 0, 0.13, 0.026, 0.026, 0.026, dk, 8, 6); return;
+  }
+  // the back tips up from level to upright as it sits
+  const a = L(0.05, 1.05), c = Math.cos(a), d = Math.sin(a), hx = L(-0.14, -0.05), hz = L(0.19, 0.115), at = (u, v) => [hx + c * u - d * v, 0, hz + d * u + c * v];
+  S2.tube([at(-0.02, 0), at(0.08, 0.012), at(0.18, 0.006), at(0.26, 0)], [[0.1, 0.105], [L(0.145, 0.155), L(0.145, 0.15)], [0.135, 0.13], [0.085, 0.085]], (u, v) => v < -0.55 ? belly : fur, 16);
+  { const p = at(0.12, -0.075); S2.ball(p[0], 0, p[2], L(0.13, 0.085), 0.105, L(0.075, 0.12), belly, 12, 9); } const t = at(-0.13, 0.05); S2.ball(t[0], 0, t[2], 0.028, 0.028, 0.028, dk, 8, 6);
+  const h = at(L(0.33, 0.325), L(0.035, -0.02)); head(h[0], h[2] + Math.sin(ph) * 0.006 * (1 - s), L(0.12, 0.06));
+  for (const e of [-1, 1]) {
+    const [f1, l1] = stride(ph, e > 0 ? 0 : Math.PI, 0.05 * (1 - s), 0.03 * (1 - s)), [f2, l2] = stride(ph, e > 0 ? Math.PI + 0.4 : 0.4, 0.05 * (1 - s), 0.03 * (1 - s)), sh = at(0.21, -0.02);
+    S2.tube([[sh[0], e * L(0.075, 0.115), sh[2]], [L(0.1, 0.12) + f1 * 0.5, e * L(0.082, 0.128), L(0.09, 0.19)], [L(0.105, 0.135) + f1, e * L(0.082, 0.085), L(0.03, 0.135) + l1]], [0.052, 0.045, 0.041], u => mixC(fur, dk, u * 0.8), 10); S2.ball(L(0.12, 0.155) + f1, e * L(0.082, 0.078), L(0.022, 0.13) + l1, 0.043, 0.038, L(0.022, 0.034), dk, 9, 6);
+    S2.tube([[hx, e * 0.085, L(0.15, 0.09)], [L(-0.13, 0.05) + f2 * 0.5, e * L(0.09, 0.12), L(0.08, 0.06)], [L(-0.12, 0.13) + f2, e * L(0.09, 0.125), L(0.03, 0.045) + l2]], [0.062, 0.052, 0.043], u => mixC(fur, dk, u * 0.8), 10); S2.ball(L(-0.105, 0.155) + f2, e * L(0.09, 0.125), L(0.022, 0.056) + l2, L(0.045, 0.024), 0.04, L(0.022, 0.046), dk, 9, 6); if (s > 0.8) S2.ball(0.178, e * 0.125, 0.054, 0.006, 0.022, 0.024, muz, 8, 5);
+  }
+}
+function makeRabbit(S2, pose, hop) {
+  const fur = [184, 154, 126], dk = [150, 122, 98], pale = [250, 245, 236], pink = [240, 180, 176], z = 0;
+  const head = (x, y, h, shut, back) => S2.at(x, y, h, () => { S2.ball(0, 0, 0, 0.046, 0.041, 0.041, (a, b, c) => c < -0.35 ? pale : fur, 12, 9); S2.ball(0.034, 0, -0.012, 0.018, 0.022, 0.017, pale, 8, 6); S2.ball(0.05, 0, -0.006, 0.005, 0.0065, 0.005, pink, 6, 4); eyes(S2, 0.026, 0.03, 0.01, 0.0085, shut);
+    for (const s of [-1, 1]) { const p = [[-0.008, s * 0.017, 0.032], [lerp(-0.018, -0.05, back), s * 0.024, lerp(0.078, 0.06, back)], [lerp(-0.03, -0.105, back), s * 0.029, lerp(0.128, 0.066, back)]]; S2.tube(p, [[0.012, 0.008], [0.018, 0.009], [0.006, 0.004]], fur, 8); S2.tube(p.map(q => [q[0] + 0.0065, q[1], q[2] + back * 0.004]), [[0.006, 0.004], [0.0115, 0.005], [0.002, 0.002]], pink, 6); } });
+  if (pose === "sleep") { S2.ball(-0.01, 0, 0.052, 0.085, 0.06, 0.053, (a, b, c) => c < -0.5 ? pale : fur, 14, 10); head(0.065, 0, 0.048, true, 1); S2.ball(-0.092, 0, 0.045, 0.021, 0.021, 0.021, pale, 8, 6); return; }
+  const st = hop * 0.03; S2.tube([[-0.05, 0, 0.058 + z], [0, 0, 0.066 + st], [0.045, 0, 0.07 + st]], [[0.052, 0.054], [0.051, 0.054], [0.034, 0.038]], (u, v) => v < -0.6 ? pale : fur, 12); head(0.072 + st, 0, 0.112 + st, false, hop * 0.8); S2.ball(-0.108, 0, 0.066, 0.022, 0.022, 0.022, pale, 8, 6);
+  for (const s of [-1, 1]) { S2.ball(-0.04 - st, s * 0.036, 0.046, 0.04, 0.021, 0.037, dk, 9, 7); S2.tube([[-0.05 - st * 2, s * 0.042, 0.012], [0.004 - st * 2.6, s * 0.044, 0.01 - hop * 0.012]], [0.013, 0.011], fur, 7); S2.tube([[0.045, s * 0.02, 0.05 + st], [0.062 + st * 1.6, s * 0.021, 0.009 + st * 0.6]], [0.013, 0.0095], fur, 7); }
+}
+// open is how far the wings are lifted: 0 flat, 1 together overhead
+function makeButterfly(S2, col, open) {
+  const edge = [44, 34, 42], a = open * 1.35 - 0.15;
+  for (const s of [-1, 1]) for (const [ox, len, wid, sweep, k] of [[0.008, 0.075, 0.034, 0.55, 1], [-0.012, 0.052, 0.03, -0.75, 0.88]]) {
+    const n = 5, m = 6, pt = (i, j, d) => { const u = i / n, v = j / m * 2 - 1, w = wid * Math.pow(Math.sin(Math.PI * (0.1 + u * 0.82)), 0.75) * (0.55 + 0.6 * u), r = u * len, x = ox + Math.sin(sweep) * r + v * w * Math.cos(sweep) , y = Math.cos(sweep) * r - v * w * Math.sin(sweep) * 0.6; return [x, s * Math.max(0.002, y) * Math.cos(a), Math.max(0, y) * Math.sin(a) + 0.004 + d]; };
+    const cf = (i, j) => { const v = Math.abs(j / m * 2 - 1), u = i / n; return u > 0.92 || v > 0.92 ? edge : u > 0.55 && u < 0.7 && v < 0.4 ? [255, 250, 236] : shadeC(mixC(col, [255, 255, 255], 0.3 * (1 - u)), k); };
+    for (const up of [1, -1]) S2.net(n, m, (i, j) => pt(i, j, up * 0.0006), cf, (i, j) => { const p = pt(i, j, 0); return [p[0], p[1] + up * s * Math.sin(a), p[2] - up * Math.cos(a)]; }, false, false);
+  }
+  S2.tube([[-0.034, 0, 0.002], [-0.01, 0, 0.005], [0.014, 0, 0.007], [0.026, 0, 0.008]], [0.003, 0.0052, 0.0062, 0.0055], edge, 7); for (const s of [-1, 1]) S2.tube([[0.03, s * 0.002, 0.01], [0.046, s * 0.011, 0.022]], [0.0011, 0.0016], edge, 4);
+}
+
+// ---------- people ----------
+// A small rounded figure facing +x. Joints are given as points: arms and legs are [[elbow, hand], ...] for the left (+y)
+// and right (-y) side; look holds the colours and what they wear.
+function makePerson(S2, { hip = [0, 0, 0.17], chest = [0, 0, 0.3], head = [0.012, 0, 0.43], arms, legs, tilt = 0, look, only }) {
+  const { coat, pants, skin = [242, 204, 168], hair = [40, 32, 34], shoe = [240, 238, 234], hat, glasses, hood, scarf, mitts } = look;
+  const arm = (s, k) => { const [el, ha] = arms[k], sh = [chest[0], s * 0.055, chest[2] - 0.004], d = v3.unit(v3.sub(ha, el)); S2.tube([sh, el, ha], [0.03, 0.026, 0.022], u => u > 0.93 ? shadeC(coat, 0.84) : coat, 9); S2.ball(ha[0] + d[0] * 0.017, ha[1] + d[1] * 0.017, ha[2] + d[2] * 0.017, 0.019, 0.019, 0.019, mitts || skin, 9, 6); };
+  if (arms) [1, -1].forEach(arm); if (only === "arms") return;
+  S2.tube([hip, [lerp(hip[0], chest[0], 0.5) - 0.003, 0, lerp(hip[2], chest[2], 0.5)], chest], [[0.07, 0.057], [0.073, 0.061], [0.058, 0.05]], coat, 14); S2.lathe(hip[0], hip[1], [[0.071, hip[2] - 0.026], [0.075, hip[2] - 0.014], [0.071, hip[2] + 0.002]], shadeC(coat, 0.84), 14, { sx: 0.84 });
+  [1, -1].forEach((s, k) => {
+    const [kn, ft] = legs[k]; S2.tube([[hip[0], s * 0.034, hip[2] - 0.012], kn, [ft[0], ft[1], ft[2] + 0.018]], [0.037, 0.031, 0.025], pants, 9); S2.tube([[ft[0] - 0.008, ft[1], ft[2] + 0.012], [ft[0] + 0.034, ft[1], ft[2] + 0.01]], [[0.022, 0.017], [0.02, 0.013]], shoe, 9); S2.tube([[ft[0] - 0.01, ft[1], ft[2] + 0.002], [ft[0] + 0.036, ft[1], ft[2] + 0.002]], [[0.023, 0.005], [0.021, 0.005]], [70, 66, 70], 7);
+  });
+  if (hood) { S2.tube(Array.from({ length: 9 }, (_, q) => { const a = 0.75 + q / 8 * 4.78; return [chest[0] + Math.cos(a) * 0.045, Math.sin(a) * 0.056, chest[2] + 0.032 - Math.cos(a) * 0.008]; }), [0.014, 0.02, 0.025, 0.028, 0.03, 0.028, 0.025, 0.02, 0.014], shadeC(coat, 1.08), 8); for (const s of [-1, 1]) S2.tube([[chest[0] + 0.05, s * 0.018, chest[2] + 0.008], [chest[0] + 0.06, s * 0.021, chest[2] - 0.035]], 0.0032, [236, 228, 214], 4); S2.net(1, 4, (i, j) => { const y = (j / 4 * 2 - 1) * (i ? 0.03 : 0.042), z = lerp(hip[2] + 0.02, hip[2] + 0.062, i); return [lerp(hip[0], chest[0], 0.35) + 0.0635 - y * y * 5, y, z]; }, shadeC(coat, 0.88), () => [-1, 0, 0.2], false, false); }
+  if (scarf) { S2.lathe(chest[0], 0, [[0.03, chest[2] + 0.018], [0.05, chest[2] + 0.024], [0.052, chest[2] + 0.044], [0.032, chest[2] + 0.052]], scarf, 12); S2.tube([[chest[0] - 0.03, 0.03, chest[2] + 0.03], [chest[0] - 0.075, 0.045, chest[2] + 0.005], [chest[0] - 0.115, 0.05, chest[2] + 0.018]], [[0.016, 0.007], [0.017, 0.007], [0.018, 0.006]], shadeC(scarf, 0.92), 6); }
+  S2.at(...head, () => {
+    S2.tube([[-0.006, 0, -0.105], [0, 0, -0.06]], 0.025, shadeC(skin, 0.9), 8); S2.ball(0, 0, 0, 0.09, 0.094, 0.09, skin, 18, 13); for (const s of [-1, 1]) { S2.ball(-0.004, s * 0.093, -0.008, 0.016, 0.01, 0.02, shadeC(skin, 0.95), 8, 6); S2.ball(0.074, s * 0.048, -0.03, 0.01, 0.017, 0.01, [246, 176, 154], 8, 5); }
+    eyes(S2, 0.081, 0.034, 0.0, 0.0095, false); S2.ball(0.091, 0, -0.018, 0.009, 0.009, 0.008, shadeC(skin, 0.96), 7, 5); S2.tube([[0.081, -0.019, -0.04], [0.0845, 0, -0.047], [0.081, 0.019, -0.04]], 0.0032, [168, 84, 74], 5);
+    // hair: a cap that reaches down to the nape and stops above the brow, with a swept fringe
+    const lim = a => lerp(1.02, 1.98, smooth(0.62, 1.35, Math.abs(((a + 9.4248) % 6.2832) - 3.1416))), n = 18; if (hair) { S2.net(8, n, (i, j) => { const b = j / n * 6.2832, a = i / 8 * lim(b), r = i === 8 ? 0.093 : 0.104; return [Math.sin(a) * Math.cos(b) * r - 0.004, Math.sin(a) * Math.sin(b) * r * 1.03, Math.cos(a) * r + 0.004]; }, (i, j) => shadeC(hair, 1 + 0.35 * (hash(j, 2) - 0.4)), () => [0, 0, 0]);
+      if (!hat) { for (let q = 0; q < 5; q++) { const y = -0.05 + q * 0.026; S2.tube([[0.052, y - 0.016, 0.084], [0.086, y, 0.066], [0.093 - y * y * 5, y + 0.013, 0.042]], [[0.02, 0.012], [0.017, 0.01], [0.003, 0.003]], shadeC(hair, 1.2 + 0.15 * (q % 2)), 7); } S2.tube([[-0.03, 0.01, 0.1], [-0.045, 0.02, 0.122]], [0.012, 0.002], hair, 6); } }
+    if (glasses) { const fr = [36, 34, 40]; for (const s of [-1, 1]) { const c = [0.098, s * 0.036, 0.0], R = Array.from({ length: 13 }, (_, q) => { const a = q / 12 * 6.2832; return [c[0] - Math.abs(Math.sin(a) * 0.4 + s * 0) * 0.002 - Math.max(0, s * Math.cos(a) * s) * 0.0, c[1] + Math.cos(a) * 0.0265, c[2] + Math.sin(a) * 0.0235]; }); S2.tube(R, 0.0036, fr, 5, { ends: false }); S2.tube([[0.097, s * 0.0625, 0.006], [0.07, s * 0.092, 0.008], [0.0, s * 0.101, 0.006]], 0.0032, fr, 4); S2.poly2([[0.0985, c[1] - 0.01, 0.018], [0.0985, c[1] - 0.003, 0.018], [0.0985, c[1] - 0.015, -0.006], [0.0985, c[1] - 0.019, -0.003]], [232, 242, 250]); } S2.tube([[0.099, -0.0105, 0.004], [0.1, 0, 0.007], [0.099, 0.0105, 0.004]], 0.0034, fr, 5); }
+    if (hat === "beanie") { const c = look.hatC; S2.lathe(-0.004, 0, [[0.107, 0.03], [0.112, 0.036], [0.112, 0.056], [0.104, 0.062]], [246, 246, 246], 16); S2.lathe(-0.004, 0, [[0.105, 0.056], [0.1, 0.082], [0.076, 0.112], [0.035, 0.13], [0.001, 0.134]], (i, j) => j % 2 ? c : shadeC(c, 0.9), 16); S2.ball(-0.004, 0, 0.145, 0.026, 0.026, 0.026, [250, 250, 250], 9, 7); }
+    if (hat === "straw") { const c = [236, 208, 134]; S2.lathe(-0.004, 0, [[0.172, 0.034], [0.166, 0.044], [0.104, 0.054], [0.1, 0.066]], (i, j) => shadeC(c, 0.93 + 0.1 * (j % 2)), 20); S2.lathe(-0.004, 0, [[0.1, 0.05], [0.172, 0.034]], shadeC(c, 0.78), 20); S2.lathe(-0.004, 0, [[0.103, 0.053], [0.102, 0.076]], [200, 72, 60], 20); S2.lathe(-0.004, 0, [[0.1, 0.074], [0.092, 0.108], [0.066, 0.126], [0.001, 0.132]], c, 20); }
+  }, { ry: tilt });
+}
+const XAVIER = { coat: [140, 94, 60], pants: [40, 40, 48], hair: [38, 31, 34], glasses: true, hood: true };
+// me at my desk: everything but the hands, which type
+function makeDesk(S2, night) {
+  const wood = [184, 130, 82], dk = [126, 84, 54], metal = [70, 70, 80];
+  // rug with a border and fringe
+  S2.box(-0.58, 0.8, -0.53, 0.53, -0.03, 0.008, [150, 54, 44]); S2.box(-0.54, 0.76, -0.49, 0.49, 0, 0.011, [226, 196, 150]); S2.box(-0.52, 0.74, -0.47, 0.47, 0, 0.0135, [186, 76, 58]); for (let q = 0; q < 18; q++) for (const x of [-0.6, 0.8]) S2.box(x, x + 0.022, -0.51 + q * 0.0595, -0.49 + q * 0.0595, -0.02, 0.006, [236, 218, 184]); for (const x of [-0.36, 0.62]) for (let q = -2; q <= 2; q++) S2.poly([[x - 0.03, q * 0.16, 0.0145], [x, q * 0.16 - 0.045, 0.0145], [x + 0.03, q * 0.16, 0.0145], [x, q * 0.16 + 0.045, 0.0145]], [236, 204, 150]);
+  // chair with a rounded back and a cushion
+  S2.box(-0.37, -0.11, -0.14, 0.14, 0.17, 0.195, dk, 0.008); S2.ball(-0.23, 0, 0.198, 0.12, 0.125, 0.022, [88, 118, 134], 14, 7); for (const [x, y] of [[-0.35, -0.12], [-0.35, 0.12], [-0.13, -0.12], [-0.13, 0.12]]) S2.tube([[x, y, 0], [x * 0.97, y * 0.94, 0.175]], [0.012, 0.016], dk, 7); for (const y of [-0.12, 0.12]) S2.tube([[-0.355, y, 0.18], [-0.385, y, 0.43]], 0.013, dk, 7); for (const z of [0.29, 0.35, 0.415]) S2.tube([[-0.37 - z * 0.03, -0.12, z], [-0.392 - z * 0.03, 0, z + 0.004], [-0.37 - z * 0.03, 0.12, z]], [[0.008, 0.02]], shadeC(dk, 1.12), 7);
+  // desk with a drawer
+  S2.box(0.1, 0.62, -0.44, 0.44, 0.292, 0.32, wood, 0.007); for (const q of [-0.22, 0, 0.22]) S2.box(0.104, 0.616, q - 0.0015, q + 0.0015, 0.3195, 0.3207, shadeC(wood, 0.72)); for (const [x, y] of [[0.14, -0.4], [0.14, 0.4], [0.58, -0.4], [0.58, 0.4]]) S2.tube([[x, y * 1.02, 0], [x, y, 0.295]], [0.013, 0.021], dk, 8); S2.box(0.15, 0.59, 0.2, 0.4, 0.22, 0.293, shadeC(wood, 0.86), 0.006); S2.box(0.588, 0.596, 0.215, 0.385, 0.232, 0.283, shadeC(wood, 0.98), 0.003); S2.ball(0.602, 0.3, 0.257, 0.009, 0.009, 0.009, GOLD, 7, 5);
+  // the laptop: a thin body, keys, and a lid leaning back
+  S2.box(0.2, 0.42, -0.165, 0.165, 0.32, 0.332, [186, 188, 198], 0.004); for (let r = 0; r < 4; r++) for (let q = 0; q < 10; q++) S2.box(0.285 + r * 0.03, 0.309 + r * 0.03, -0.142 + q * 0.0286, -0.118 + q * 0.0286, 0.331, 0.3345, [58, 60, 70]); S2.box(0.215, 0.272, -0.045, 0.045, 0.3315, 0.333, [164, 166, 178]);
+  S2.at(0.42, 0, 0.333, () => { S2.box(-0.004, 0.007, -0.165, 0.165, 0, 0.215, [196, 198, 208], 0.004); S2.lit(() => S2.poly([[-0.0048, 0.153, 0.012], [-0.0048, -0.153, 0.012], [-0.0048, -0.153, 0.204], [-0.0048, 0.153, 0.204]], night ? [46, 64, 102] : [34, 44, 68]), night ? 0.9 : 0.35); S2.ball(0.007, 0, 0.11, 0.003, 0.016, 0.016, [248, 250, 252], 10, 6); }, { ry: 0.2 });
+  // a mug, a plant in its pot, books and a lamp
+  S2.lathe(0.46, 0.3, [[0.024, 0.32], [0.027, 0.325], [0.027, 0.376], [0.022, 0.376], [0.021, 0.366], [0, 0.365]], i => i >= 4 ? [92, 58, 40] : [232, 104, 60], 14); S2.tube([[0.483, 0.308, 0.364], [0.503, 0.315, 0.358], [0.503, 0.315, 0.338], [0.483, 0.308, 0.333]], 0.0045, [232, 104, 60], 6);
+  S2.lathe(0.5, -0.33, [[0.028, 0.32], [0.038, 0.372], [0.041, 0.374], [0.041, 0.386], [0.034, 0.386], [0, 0.38]], [202, 124, 84], 12); for (let q = 0; q < 11; q++) { const a = q * 2.4, r = 0.026 + 0.03 * hash(q, 61), z = 0.425 + 0.05 * hash(q, 62); S2.tube([[0.5, -0.33, 0.38], [0.5 + Math.cos(a) * r * 0.6, -0.33 + Math.sin(a) * r * 0.6, z], [0.5 + Math.cos(a) * r * 1.7, -0.33 + Math.sin(a) * r * 1.7, z + 0.008]], [[0.004, 0.003], [0.017, 0.004], [0.002, 0.001]], shadeC([92, 154, 86], 0.85 + 0.35 * hash(q, 63)), 6); }
+  for (const [z, w, c, r] of [[0.32, 0.075, [64, 92, 132], 0.1], [0.343, 0.068, [214, 172, 84], -0.12], [0.364, 0.062, [172, 66, 60], 0.05]]) S2.at(0.5, 0.17 + 0.0, z, () => { S2.box(-w * 0.72, w * 0.72, -w * 0.5, w * 0.5, 0.002, 0.018, [244, 238, 224]); S2.box(-w * 0.75, w * 0.75, -w * 0.53, w * 0.54, 0, 0.0035, c); S2.box(-w * 0.75, w * 0.75, -w * 0.53, w * 0.54, 0.0175, 0.021, c); }, { rz: r });
+  S2.lathe(0.28, -0.36, [[0.04, 0.32], [0.038, 0.33], [0.006, 0.333]], metal, 12); S2.tube([[0.28, -0.36, 0.33], [0.31, -0.375, 0.43], [0.27, -0.33, 0.51]], 0.0065, metal, 6); S2.at(0.265, -0.318, 0.512, () => { S2.lathe(0, 0, [[0.038, -0.045], [0.03, -0.012], [0.012, 0.006], [0, 0.007]], [214, 84, 56], 12); S2.lathe(0, 0, [[0.001, -0.022], [0.036, -0.044]], [250, 220, 160], 12); S2.lit(() => S2.ball(0, 0, -0.034, 0.014, 0.014, 0.014, [255, 232, 176], 8, 6), night ? 1 : 0.3); }, { ry: -0.35, rx: 0.3 });
+}
+function makeSkater(S2, k, ph) {
+  const look = [{ coat: [208, 58, 54], pants: [58, 58, 78], hat: "beanie", hatC: [208, 58, 54], scarf: [246, 240, 230], mitts: [250, 250, 250], shoe: [250, 250, 250], hair: [92, 58, 40] }, { coat: [66, 118, 204], pants: [66, 58, 62], hat: "beanie", hatC: [240, 188, 66], scarf: [240, 188, 66], mitts: [240, 188, 66], shoe: [250, 250, 250], hair: [44, 34, 34] }][k], g = Math.sin(ph), a = Math.max(0, g), b = Math.max(0, -g), F = (q, s) => [[0.045 - q * 0.05, s * 0.045, 0.105 + q * 0.012], [0.01 - q * 0.17, s * (0.04 + q * 0.055), 0.016 + q * 0.06]], legs = [F(a, 1), F(b, -1)];
+  S2.at(0, 0, 0, () => makePerson(S2, { hip: [-0.02, 0, 0.18], chest: [0.03, 0, 0.305], head: [0.068, 0, 0.432], tilt: 0.05, look, legs, arms: [[[0.03 - g * 0.04, 0.12, 0.27], [0.04 - g * 0.09, 0.175, 0.255 + b * 0.03]], [[0.03 + g * 0.04, -0.12, 0.27], [0.04 + g * 0.09, -0.175, 0.255 + a * 0.03]]] }), { rx: g * 0.1 });
+  for (const [, f] of legs) S2.box(f[0] - 0.025, f[0] + 0.055, f[1] - 0.003, f[1] + 0.003, f[2] - 0.016, f[2] - 0.004, [206, 216, 228]);
+}
+const makeKiteKid = S2 => { makePerson(S2, { look: { coat: [248, 202, 72], pants: [72, 104, 152], hair: [82, 50, 36], hat: "straw", shoe: [226, 86, 70] }, tilt: -0.28, arms: [[[0.06, 0.1, 0.33], [0.12, 0.05, 0.43]], [[0.07, -0.085, 0.27], [0.14, -0.02, 0.33]]], legs: [[[0.02, 0.045, 0.09], [0.035, 0.05, 0]], [[-0.02, -0.045, 0.09], [-0.045, -0.055, 0]]] }); S2.tube([[0.15, -0.045, 0.335], [0.15, 0.025, 0.335]], 0.016, [240, 236, 226], 10); for (const y of [-0.047, 0.027]) S2.ball(0.15, y, 0.335, 0.021, 0.004, 0.021, [196, 72, 60], 10, 5); };
+// the kite, flat to the wind, its nose up; a tail of bows is added where it flies
+function makeKite(S2) {
+  const N2 = [0, 0, 0.3], E2 = [0, 0.2, 0.06], W2 = [0, -0.2, 0.06], B = [0, 0, -0.3], O = [0.035, 0, 0.06], cols = [[232, 78, 66], [252, 206, 78], [250, 246, 236], [82, 152, 206]], q = [[N2, E2], [E2, B], [B, W2], [W2, N2]];
+  q.forEach(([a, b], k) => S2.poly2([O, a, b], cols[k], shadeC(cols[k], 0.85))); S2.tube([N2, [0.038, 0, 0.06], B], 0.0055, [150, 104, 66], 5); S2.tube([E2, [0.038, 0, 0.06], W2], 0.0055, [150, 104, 66], 5);
+}
+function makeScarecrow(S2) {
+  const straw = [236, 200, 110], cloth = [126, 154, 98], dk = [96, 122, 74], wood = [124, 88, 58];
+  S2.tube([[0, 0, -0.05], [0, 0, 0.6]], [0.022, 0.018], wood, 8); S2.tube([[0, -0.33, 0.45], [0, 0, 0.465], [0, 0.33, 0.45]], [0.014, 0.017, 0.014], wood, 7);
+  S2.tube([[0, 0, 0.25], [0, 0, 0.34], [0, 0, 0.43], [0, 0, 0.485]], [[0.1, 0.066], [0.088, 0.062], [0.092, 0.06], [0.05, 0.042]], (u, v, j) => (Math.round(u * 9) + Math.round(j * 14)) % 3 === 0 ? dk : cloth, 16);
+  for (const s of [-1, 1]) { S2.tube([[0, s * 0.06, 0.45], [0.004, s * 0.17, 0.446], [0.006, s * 0.27, 0.435]], [0.043, 0.041, 0.047], (u) => Math.round(u * 12) % 3 === 0 ? [176, 92, 48] : [210, 122, 62], 11); for (let q = 0; q < 9; q++) { const a = q * 0.7; S2.tube([[0.006, s * 0.265, 0.435], [0.006 + Math.cos(a) * 0.036, s * (0.33 + 0.03 * hash(q, s + 3)), 0.435 + Math.sin(a) * 0.036]], [0.007, 0.002], shadeC(straw, 0.85 + 0.25 * hash(q, 8)), 4); } }
+  for (let q = 0; q < 16; q++) { const a = q / 16 * 6.283; S2.tube([[Math.cos(a) * 0.045, Math.sin(a) * 0.075, 0.27], [Math.cos(a) * 0.062, Math.sin(a) * 0.105, 0.185 + 0.03 * hash(q, 5)]], [0.009, 0.002], shadeC(straw, 0.82 + 0.28 * hash(q, 6)), 4); }
+  S2.box(0.056, 0.068, 0.018, 0.062, 0.3, 0.345, [214, 92, 70], 0.003); S2.lathe(0, 0, [[0.068, 0.255], [0.108, 0.262], [0.108, 0.276], [0.068, 0.282]], [104, 72, 50], 14, { sx: 0.7, sy: 1 }); S2.lathe(0, 0, [[0.04, 0.475], [0.056, 0.485], [0.05, 0.5]], [206, 74, 62], 12);
+  S2.ball(0.004, 0, 0.565, 0.08, 0.084, 0.086, [234, 210, 162], 16, 11); for (const s of [-1, 1]) { S2.ball(0.077, s * 0.032, 0.578, 0.007, 0.012, 0.012, [54, 46, 46], 8, 5); S2.ball(0.07, s * 0.048, 0.55, 0.006, 0.014, 0.01, [236, 156, 122], 8, 5); } S2.cone([0.078, 0, 0.562], [0.122, 0, 0.556], 0.012, [236, 132, 52], 8); S2.tube([[0.07, -0.036, 0.537], [0.079, -0.014, 0.526], [0.079, 0.014, 0.526], [0.07, 0.036, 0.537]], 0.0032, [96, 64, 50], 5); for (let q = -2; q <= 2; q++) S2.tube([[0.081, q * 0.013, 0.533 + Math.abs(q) * 0.002], [0.081, q * 0.013, 0.52 + Math.abs(q) * 0.002]], 0.0024, [96, 64, 50], 4);
+  S2.at(0, 0, 0.617, () => { S2.lathe(0, 0, [[0.165, -0.014], [0.17, -0.006], [0.1, 0.01], [0.09, 0.02]], (i, j) => shadeC([204, 162, 92], 0.88 + 0.2 * hash(j, i)), 20); S2.lathe(0, 0, [[0.09, 0], [0.165, -0.014]], [146, 112, 64], 20); S2.lathe(0, 0, [[0.094, 0.008], [0.09, 0.034]], [104, 72, 50], 18); S2.lathe(0, 0, [[0.09, 0.03], [0.07, 0.08], [0.036, 0.125], [0.001, 0.142]], [204, 162, 92], 18); }, { rx: 0.08, ry: -0.3 });
+  // a crow that is not scared at all
+  S2.at(0.0, 0.225, 0.505, () => { const k = [46, 46, 58]; S2.tube([[-0.055, 0, 0.018], [0, 0, 0.026], [0.028, 0, 0.042]], [[0.02, 0.018], [0.03, 0.03], [0.02, 0.022]], k, 10); S2.ball(0.042, 0, 0.068, 0.023, 0.021, 0.021, k, 10, 7); S2.cone([0.058, 0, 0.066], [0.09, 0, 0.06], 0.009, [232, 164, 62], 6); S2.tube([[-0.045, 0, 0.02], [-0.105, 0, 0.004]], [[0.018, 0.007], [0.015, 0.003]], k, 6); for (const s of [-1, 1]) { S2.ball(0.054, s * 0.016, 0.074, 0.0042, 0.0042, 0.0042, [250, 250, 250], 6, 4); S2.ball(-0.012, s * 0.026, 0.028, 0.04, 0.009, 0.02, [62, 62, 78], 8, 5); S2.tube([[0.004, s * 0.011, 0.004], [0.006, s * 0.011, -0.022]], 0.003, [232, 164, 62], 4); } }, { rz: 0.5 });
+}
+// a Christmas tree: drooping tiers of branches heavy with snow, a garland, glass balls, a star and presents
+const XM = { H: 1.62, tiers: 6 };
+XM.r = z => 0.46 * Math.pow(1 - z / (XM.H * 1.02), 0.85);
+XM.bulbs = Array.from({ length: 46 }, (_, q) => { const u = (q + 0.5) / 46, z = 0.24 + u * 1.2, a = u * 6.2832 * 5.2, r = XM.r(z) * 0.93 + 0.02; return [Math.cos(a) * r, Math.sin(a) * r, z, q % 4]; });
+function makeXmas(S2, night) {
+  const g = [42, 100, 68], H = XM.H, T = XM.tiers, n = Math.round(22 * DETAIL());
+  S2.tube([[0, 0, -0.1], [0, 0, 0.24]], [0.062, 0.05], [104, 70, 48], 10);
+  for (let q = 0; q < T; q++) {
+    const z0 = 0.17 + q * (H - 0.42) / T, z1 = Math.min(H, z0 + 0.5 - q * 0.025), R = XM.r(z0 + 0.02) * 1.06, tip = j => (j % 2 ? 1 : 0.8) * (0.93 + 0.14 * hash(j, q * 3)), m = 5;
+    const at = (i, j, d) => { const u = i / m, a = (j + q * 0.5) / n * 6.2832, r = R * (0.02 + 0.98 * Math.pow(u, 0.92)) * lerp(1, tip(j), u * u); return [Math.cos(a) * r, Math.sin(a) * r, z1 - (z1 - z0) * (0.12 * u + 0.88 * u * u * 0.55 + 0.33 * u) - (j % 2 ? 0.05 * u * u : 0) + d]; };
+    S2.net(m, n, (i, j) => at(i, j, 0), (i, j) => shadeC(g, (0.86 + 0.24 * hash(j, q)) * (j % 2 ? 1.1 : 0.88) * (0.86 + 0.2 * i / m)), (i, j) => { const p = at(i, j, 0); return [0, 0, p[2] - 0.25]; }); S2.net(1, n, (i, j) => i ? at(m, j, 0) : [0, 0, z0 + 0.1], shadeC(g, 0.55), () => [0, 0, 9], true);
+    // snow lies on the upper side of the boughs and thins out toward the tips
+    S2.net(3, n, (i, j) => { const e = (j % 2 ? 0.92 : 0.62) * (0.86 + 0.2 * hash(j + 5, q)), p = at(m * lerp(q === T - 1 ? 0 : 0.3, e, i / 3), j, 0); return [p[0], p[1], p[2] + (i === 3 ? 0.002 : 0.017)]; }, SNOW, () => [0, 0, z0 - 2]);
+  }
+  const cols = [[226, 52, 48], [250, 198, 70], [72, 142, 236], [244, 244, 250]];
+  for (let q = 0; q < 26; q++) { const z = 0.24 + 1.12 * Math.pow(q / 26, 1.05), a = q * 2.4, r = XM.r(z) * 1.0 + 0.012, c = cols[q % 4], s = 0.031 * (1 - 0.3 * z / H); S2.ball(Math.cos(a) * r, Math.sin(a) * r, z - 0.022, s, s, s, (x, y, u) => mixC(c, [255, 255, 255], 0.75 * smooth(0.82, 1, (x + y) * 0.45 + u * 0.72)), 10, 8); S2.lathe(Math.cos(a) * r, Math.sin(a) * r, [[0.009, z - 0.022 + s * 0.9], [0.008, z - 0.014 + s]], GOLD, 6); }
+  const wire = Array.from({ length: 116 }, (_, q) => { const u = q / 115, z = 0.23 + u * 1.22, a = u * 6.2832 * 5.25, r = XM.r(z) * 0.94 + 0.014; return [Math.cos(a) * r, Math.sin(a) * r, z]; }); S2.tube(wire, 0.0075, [232, 192, 92], 4);
+  S2.lit(() => { for (const [x, y, z, k] of XM.bulbs) S2.ball(x, y, z, 0.0125, 0.0125, 0.015, [[255, 96, 80], [110, 232, 140], [255, 222, 110], [120, 180, 255]][k], 6, 5); }, night ? 1 : 0.5);
+  S2.lit(() => { const c = H + 0.055, f = 0.024; for (const s of [1, -1]) for (let q = 0; q < 10; q++) { const p = k => { const a = Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 0.042 : 0.1; return [0, Math.cos(a) * r, c + Math.sin(a) * r]; }, t = [[s * f, 0, c], p(q), p(q + 1)], T2 = t.map(([x, y, z]) => [(x - y) * Math.SQRT1_2, (x + y) * Math.SQRT1_2, z]); S2.poly(s > 0 ? T2 : [T2[0], T2[2], T2[1]], q % 2 ? [255, 214, 92] : [255, 232, 140]); } }, night ? 1 : 0.35);
+  const gift = (x, y, w, h, c, r, rz) => S2.at(x, y, 0, () => { S2.box(-w, w, -w * 0.85, w * 0.85, -0.04, h, c, 0.006); S2.box(-w - 0.003, w + 0.003, -0.013, 0.013, -0.04, h + 0.003, r); S2.box(-0.013, 0.013, -w * 0.85 - 0.003, w * 0.85 + 0.003, -0.04, h + 0.003, r); for (const s of [-1, 1]) S2.ball(s * 0.02, 0, h + 0.014, 0.021, 0.011, 0.013, r, 8, 6); }, { rz });
+  gift(0.34, 0.16, 0.066, 0.1, [206, 58, 54], [250, 220, 130], 0.3); gift(0.17, 0.36, 0.055, 0.085, [72, 128, 190], [246, 246, 250], -0.4); gift(0.36, 0.33, 0.042, 0.06, [92, 152, 96], [226, 66, 58], 0.8); gift(0.4, -0.05, 0.045, 0.075, [240, 200, 96], [190, 54, 60], 1.1);
+}
+// ---------- by the water ----------
+const ROCKS = 6, rock = k => model("rock" + k, S2 => { const n = 9, m = 6; S2.net(m, n, (i, j) => { const a = i / m * Math.PI, b = j / n * 6.2832, w = 1 + (hash(j + k * 5, i % m) - 0.5) * 0.36 * Math.sin(a); return [Math.sin(a) * Math.cos(b) * w, Math.sin(a) * Math.sin(b) * w * (0.74 + 0.1 * (k % 3)), Math.cos(a) * (0.62 + 0.12 * (k % 2)) * (i < 2 ? 0.92 : 1)]; }, (i, j) => shadeC(mixC([146, 142, 136], [172, 160, 142], hash(k, 3)), 0.86 + 0.24 * hash(i * 3 + k, j)), () => [0, 0, 0], true); });
+const rockSnow = k => model("rocksnow" + k, S2 => S2.ball(0, 0, 0.34 + 0.06 * (k % 2), 0.82, 0.66 + 0.08 * (k % 3), 0.38, SNOW, 12, 8));
+const mossy = k => model("rockmoss" + k, S2 => { const n = 9; S2.net(3, n, (i, j) => { const a = i / 3 * (0.75 + 0.35 * hash(j, k)), b = j / n * 6.2832; return [Math.sin(a) * Math.cos(b) * 1.0, Math.sin(a) * Math.sin(b) * (0.76 + 0.1 * (k % 3)), Math.cos(a) * (0.62 + 0.12 * (k % 2)) * 1.02 + 0.02]; }, (i, j) => shadeC([116, 140, 82], 0.88 + 0.24 * hash(i, j + k)), () => [0, 0, 0], true); });
+const reeds = (k, season) => model("reeds" + k + season, S2 => {
+  const c = { spring: [128, 172, 86], summer: [104, 156, 76], autumn: [198, 164, 88], winter: [196, 180, 146] }[season];
+  for (let q = 0; q < 13; q++) { const a = hash(q, k) * 6.283, r = hash(k, q) * 0.09, x = Math.cos(a) * r, y = Math.sin(a) * r, h = 0.2 + 0.2 * hash(q + 3, k + 1), b = 0.05 + 0.07 * hash(q, k + 9); S2.tube([[x, y, -0.05], [x + Math.cos(a) * b * 0.35, y + Math.sin(a) * b * 0.35, h * 0.6], [x + Math.cos(a) * b, y + Math.sin(a) * b, h]], [[0.0065, 0.003], [0.0055, 0.0025], [0.001, 0.001]], shadeC(c, 0.84 + 0.3 * hash(q, 2)), 4, { ends: false }); }
+  if (season !== "spring") for (let q = 0; q < 3; q++) { const x = (hash(q, k + 20) - 0.5) * 0.12, y = (hash(k + 20, q) - 0.5) * 0.12, h = 0.34 + 0.07 * hash(q, k + 4); S2.tube([[x, y, -0.05], [x, y, h + 0.07]], 0.0035, shadeC(c, 0.85), 4); S2.tube([[x, y, h - 0.035], [x, y, h + 0.03]], 0.0125, [122, 78, 50], 8); if (season === "winter") S2.ball(x, y, h + 0.035, 0.013, 0.013, 0.01, SNOW, 6, 4); }
+});
+const lily = (k, season) => model("lily" + k + season, S2 => {
+  const c = season === "autumn" ? [158, 146, 76] : [92, 152, 82], pad = (x, y, r, a0, t) => { const n = 13, at = (d, e) => { const a = a0 + 0.24 + d / n * 5.8; return [x + Math.cos(a) * r * e, y + Math.sin(a) * r * e, 0.004 + t + 0.006 * e * e]; }; for (let d = 0; d < n; d++) { const w = shadeC(c, (d % 2 ? 1.06 : 0.96) * (0.92 + 0.16 * hash(k, t * 100))); S2.poly([[x, y, 0.004 + t], at(d, 1), at(d + 1, 1)], w); } };
+  pad(0, 0, 0.11, 1, 0); pad(0.17, 0.08, 0.085, 3.4, 0.002); pad(-0.06, 0.19, 0.075, 5, 0.001); if (k % 2) pad(0.12, -0.14, 0.06, 0.4, 0.001);
+  if (season === "summer" || (season === "spring" && k % 2)) for (let r = 0; r < 3; r++) for (let q = 0; q < 8 - r; q++) { const a = q / (8 - r) * 6.283 + r * 0.4, t = 0.35 + r * 0.42, L = 0.05 - r * 0.006; S2.tube([[0.02, 0.02, 0.012], [0.02 + Math.cos(a) * L * Math.cos(t) * 0.7, 0.02 + Math.sin(a) * L * Math.cos(t) * 0.7, 0.012 + L * Math.sin(t) * 0.8], [0.02 + Math.cos(a) * L * Math.cos(t), 0.02 + Math.sin(a) * L * Math.cos(t), 0.014 + L * Math.sin(t) * 1.2]], [[0.004, 0.003], [0.011, 0.004], [0.001, 0.001]], mixC([250, 176, 200], [255, 244, 246], r * 0.35), 5); }
+});
+// ---------- the models in their places ----------
+const DESK_BODY = { hip: [-0.21, 0, 0.245], chest: [-0.2, 0, 0.385], head: [-0.178, 0, 0.525], tilt: 0.1, look: XAVIER, legs: [[[0.015, 0.052, 0.235], [0.03, 0.052, 0.014]], [[0.015, -0.052, 0.235], [0.05, -0.052, 0.014]]] };
+const deskArms = (l, r) => [[[-0.085, 0.13, 0.312], [0.215, 0.066, 0.352 - l * 0.012]], [[-0.085, -0.13, 0.312], [0.215, -0.066, 0.352 - r * 0.012]]];
+const wn = () => (SEASON === "winter" ? "w" : "") + (isNight() ? "n" : "");
+const CAVE_DIR = Math.atan2(CAVE.out[1], CAVE.out[0]), CAVE_Z = CAVE.h + 0.05;
+function drawDeskSpot() { const n = isNight(); place3(model("desk" + n, S2 => { makeDesk(S2, n); makePerson(S2, DESK_BODY); }), CAVE.x, CAVE.y, CAVE_Z, CAVE_DIR, CK); }
+// the parts of me that move: two hands, and the lines of code they type
+function drawMe(t) {
+  const l = Math.sin(t * 0.016) > 0 ? 1 : 0, r = Math.sin(t * 0.016 + 1.9) > 0 ? 1 : 0;
+  place3(model("hands" + l + r, S2 => makePerson(S2, { ...DESK_BODY, arms: deskArms(l, r), only: "arms" })), CAVE.x, CAVE.y, CAVE_Z, CAVE_DIR, CK);
+  const typed = (t * 0.0009) % 8;
+  for (let q = 0; q < 6; q++) {
+    const step = Math.floor(clamp(typed - q, 0, 1) * 6); if (!step) continue;
+    place3(model("code" + q + step, S2 => S2.lit(() => S2.at(0.42, 0, 0.333, () => { const v = 0.13 - [0, 0.03, 0.06, 0.06, 0.03, 0][q], w = (0.08 + hash(q, 5) * 0.16) * step / 6, z = 0.18 - q * 0.027; S2.poly([[-0.0062, v, z], [-0.0062, v - w, z], [-0.0062, v - w, z + 0.011], [-0.0062, v, z + 0.011]], CODE_COLS[q % 4]); }, { ry: 0.2 }))), CAVE.x, CAVE.y, CAVE_Z, CAVE_DIR, CK);
+  }
+  const c = P(...CW([0, 0, 0.5])); CAVE.sx = c[0]; CAVE.sy = c[1];
+}
+// The swing's branch: out of the trunk with a slight kink, thinning toward the tip, with a couple of leafy twigs.
+function drawSwingBranch(sw) {
+  const { t, dir, L } = sw, a = Math.atan2(dir[1], dir[0]), snow = SEASON === "winter";
+  place3(model("branch" + SEASON, S2 => {
+    const pts = [[-0.02, 0, -0.075], [0.1, 0.008, -0.035], [L * 0.45, -0.012, 0.008], [L * 0.75, 0.01, 0.022], [L + 0.05, 0, 0.034], [L + 0.17, -0.03, 0.06]], r = [0.062, 0.05, 0.041, 0.035, 0.03, 0.012];
+    S2.tube(pts, r, (u, v) => shadeC(C.bark, v > 0.4 ? 1.2 : 0.95), 9); S2.ball(L * 0.6, 0.02, 0.018, 0.034, 0.036, 0.03, shadeC(C.bark, 1.05), 7, 5);
+    if (snow) S2.tube(pts.map((p, q) => [p[0], p[1], p[2] + r[q] * 0.8]), r.map(v => [v * 0.8, v * 0.45]), SNOW, 7);
+    const tw = [[[L * 0.3, 0, 0.0], [L * 0.36, 0.1, 0.09], [L * 0.44, 0.15, 0.13]], [[L * 0.9, 0, 0.03], [L + 0.03, -0.09, 0.09], [L + 0.1, -0.13, 0.11]], [[L + 0.12, -0.02, 0.05], [L + 0.22, 0.03, 0.1], [L + 0.27, 0.05, 0.12]]]; for (const p of tw) S2.tube(p, [0.014, 0.01, 0.004], C.bark, 5);
+  }), t.i, t.j, sw.zb, a);
+}
+function drawSwing() {
+  const sw = SWING, { dir, rope, x, y, z } = sw, q = Math.round(sw.ang * 220), a = q / 220, D2 = rope * ZU, snow = SEASON === "winter";
+  place3(model("swing" + q + snow, S2 => S2.at(0, 0, 0, () => {
+    const straw = [222, 196, 142], seat = [176, 122, 76];
+    for (const s of [-1, 1]) {
+      const u = s * 0.15; S2.tube([[u, 0, 0.0], [u, 0, -D2 * 0.5], [u, 0, -D2 + 0.012]], 0.0095, (e, v, j) => (Math.round(e * 40) + Math.round(j * 6)) % 2 ? straw : shadeC(straw, 0.8), 6);
+      // looped twice round the branch, knotted under the seat
+      for (const o of [-0.012, 0.012]) S2.tube(Array.from({ length: 9 }, (_, e) => [u + o, Math.cos(e / 8 * 6.283) * 0.041, 0.004 + Math.sin(e / 8 * 6.283) * 0.041]), 0.0095, straw, 5, { ends: false }); S2.ball(u, 0, -0.05, 0.015, 0.015, 0.018, shadeC(straw, 0.92), 7, 5); S2.ball(u, 0, -D2 - 0.024, 0.017, 0.017, 0.017, shadeC(straw, 0.92), 7, 5); S2.tube([[u, 0, -D2 - 0.03], [u + 0.004, 0, -D2 - 0.062]], [0.007, 0.011], straw, 5);
+    }
+    S2.box(-0.205, 0.205, -0.075, 0.075, -D2 - 0.012, -D2 + 0.014, seat, 0.008); for (const v of [-0.026, 0.024]) S2.box(-0.2, 0.2, v - 0.0012, v + 0.0012, -D2 + 0.0135, -D2 + 0.0148, shadeC(seat, 0.68)); if (snow) S2.box(-0.18, 0.18, -0.062, 0.062, -D2 + 0.012, -D2 + 0.032, SNOW, 0.012);
+  }, { rx: a })), x, y, z, Math.atan2(dir[1], dir[0]));
+  const s = Math.sin(a), p = P(x - dir[1] * s * D2, y + dir[0] * s * D2, z - Math.cos(a) * rope); sw.sx = p[0]; sw.sy = p[1];
+}
+// ---------- runway ----------
+const RWY_DIR = Math.atan2(RUNWAY.tan[1], RUNWAY.tan[0]);
+function drawRunway() {
+  const night = isNight(), snow = SEASON === "winter";
+  place3(model("runway" + wn(), S2 => {
+    const L = 1.78, w = RW + 0.012, tar = [78, 80, 90], ink = [244, 243, 238], m = (x0, x1, y0, y1) => S2.box(x0, x1, y0, y1, 0.02, 0.0225, ink);
+    S2.box(-L - 0.06, L + 0.06, -w - 0.05, w + 0.05, -0.06, 0.008, snow ? [222, 228, 236] : [168, 156, 122], 0.006); S2.box(-L, L, -w, w, -0.05, 0.021, tar, 0.005);
+    for (let q = 0; q < 7; q++) if (hash(q, 12) > 0.35) S2.box(-1.2 + q * 0.38, -1.05 + q * 0.38, -w + 0.02, w - 0.02, 0.0205, 0.0212, shadeC(tar, 0.93));
+    for (const s of [-1, 1]) m(-L + 0.03, L - 0.03, s * (w - 0.016) - 0.004, s * (w - 0.016) + 0.004); for (let q = -6; q <= 6; q++) if (Math.abs(q) < 6) m(q * 0.2 - 0.055, q * 0.2 + 0.055, -0.007, 0.007);
+    // both ends: threshold bars, the runway number, touchdown blocks. Seen from each end the number reads upright.
+    for (const [rz, txt] of [[0, "03"], [Math.PI, "21"]]) S2.at(0, 0, 0, () => {
+      for (let q = -4; q <= 4; q++) if (q) m(-L + 0.05, -L + 0.17, q * 0.036 - 0.011, q * 0.036 + 0.011);
+      const seg = { 0: "abcdef", 3: "abgcd", 2: "abged", 1: "bc" }, B = { a: [0.09, 0.1, 0, 0.05], d: [0, 0.01, 0, 0.05], g: [0.045, 0.055, 0, 0.05], b: [0.045, 0.1, 0.04, 0.05], c: [0, 0.055, 0.04, 0.05], e: [0, 0.055, 0, 0.01], f: [0.045, 0.1, 0, 0.01] };
+      [...txt].forEach((ch, k) => { for (const g of seg[ch]) { const [a, b, c, d] = B[g], y = -0.066 + k * 0.08; m(-L + 0.21 + a, -L + 0.21 + b, y + c, y + d); } }); for (const s of [-1, 1]) m(-L + 0.42, -L + 0.56, s * 0.085 - 0.022, s * 0.085 + 0.022);
+    }, { rz });
+    for (let q = 0; q <= 8; q++) for (const s of [-1, 1]) { const x = lerp(-1.7, 1.7, q / 8), y = s * (w + 0.026); S2.lathe(x, y, [[0.012, 0], [0.01, 0.02], [0, 0.021]], [70, 72, 80], 7); S2.lit(() => S2.ball(x, y, 0.026, 0.0095, 0.0095, 0.0095, q === 0 ? [140, 236, 170] : q === 8 ? [255, 120, 104] : [255, 232, 180], 6, 4), night ? 1 : 0.15); }
+  }), RUNWAY.c[0], RUNWAY.c[1], RUNWAY.h + 0.045, RWY_DIR);
+}
+const TOWER = (() => { const { c, rad, tan } = RUNWAY; return [c[0] + rad[0] * 0.75 + tan[0] * 0.9, c[1] + rad[1] * 0.75 + tan[1] * 0.9]; })();
+// the tower's door looks across at the runway
+function drawTower() { const k = wn(); place3(model("tower" + k, S2 => makeTower(S2, SEASON === "winter", isNight())), TOWER[0], TOWER[1], hf(...TOWER), Math.atan2(-RUNWAY.rad[1], -RUNWAY.rad[0])); }
+function drawWindsock() {
+  // a striped sock on its pole, filling and dropping a little with the breeze
+  const wx = RUNWAY.b[0] + RUNWAY.rad[0] * 0.45, wy = RUNWAY.b[1] + RUNWAY.rad[1] * 0.45, q = Math.round(Math.sin(performance.now() * 0.002) * 14), w = q / 14;
+  place3(model("sock" + q, S2 => {
+    S2.tube([[0, 0, -0.03], [0, 0, 0.5]], [0.0125, 0.008], [226, 228, 232], 8); S2.box(-0.04, 0.04, -0.04, 0.04, -0.03, 0.012, [150, 150, 154], 0.006); S2.ball(0, 0, 0.505, 0.012, 0.012, 0.012, [214, 74, 48], 7, 5);
+    const at = u => [0.012 + u * 0.34, w * 0.05 * u * u, 0.455 - u * u * (0.1 + w * 0.045)], N2 = 10, r = u => lerp(0.05, 0.026, u);
+    S2.net(N2, 12, (i, j) => { const u = i / N2, p = at(u), a = j / 12 * 6.2832; return [p[0], p[1] + Math.cos(a) * r(u), p[2] + Math.sin(a) * r(u)]; }, (i) => Math.min(9, i) % 4 < 2 ? [238, 112, 44] : [250, 246, 238], i => at(i / N2)); S2.net(N2, 12, (i, j) => { const u = i / N2, p = at(u), a = j / 12 * 6.2832; return [p[0], p[1] + Math.cos(a) * r(u) * 0.97, p[2] + Math.sin(a) * r(u) * 0.97]; }, [176, 84, 40], (i, j) => { const u = i / N2, p = at(u), a = j / 12 * 6.2832; return [p[0], p[1] + Math.cos(a) * 9, p[2] + Math.sin(a) * 9]; });
+  }), wx, wy, hf(wx, wy), RWY_DIR);
+}
+function drawPlane() {
+  const o = planePose(), g = groundAt(o.x, o.y), dir = Math.atan2(o.hy, o.hx), sp = Math.sin(o.pitch);
+  if (!CAP && g !== null && o.h - g < 6) footShadow(o.x, o.y, g + 0.02, dir, 0.4, 0.3);
+  place3(model("plane", makePlane), o.x, o.y, o.h, dir, 1, sp);
+  const c = P(o.x, o.y, o.h); plane.sx = c[0]; plane.sy = c[1];
+}
+// ---------- the pier ----------
+// It starts on the bank, where the ground reaches the height of the deck, and runs out over the water.
+const PIER = { z: 0.095, out: 1.32, land: (() => { let u = 0; while (u > -1.1 && hf(DOCK.x + DOCK.ax * u, DOCK.y + DOCK.ay * u) < WATER_H + 0.115 / ZU) u -= 0.02; return u; })() };
+function drawDockParts() {
+  const snow = SEASON === "winter";
+  place3(model("pier" + snow, S2 => {
+    const wood = [172, 126, 84], dk = [112, 78, 54], { z, out, land } = PIER, u0 = land + 0.02, n = Math.round((out - u0) / 0.135), w = 0.25;
+    for (const s of [-1, 1]) S2.box(u0 + 0.06, out - 0.02, s * 0.18 - 0.018, s * 0.18 + 0.018, z - 0.055, z - 0.012, dk, 0.004);
+    for (let q = 0; q < n; q++) { const a = lerp(u0, out, q / n), b = lerp(u0, out, (q + 1) / n), j = (hash(q, 8) - 0.5) * 0.03, c = shadeC(wood, 0.86 + 0.24 * hash(q, 18)); S2.box(a + 0.004, b - 0.004, -w + j, w + j, z - 0.014, z + 0.014, c, 0.006); for (const s of [-1, 1]) S2.box((a + b) / 2 - 0.005, (a + b) / 2 + 0.005, s * 0.18 - 0.005, s * 0.18 + 0.005, z + 0.013, z + 0.0155, [80, 70, 66]); if (snow) S2.box(a + 0.012, b - 0.012, -w + j + 0.03, w + j - 0.05 - 0.08 * hash(q, 3), z + 0.012, z + 0.026, SNOW, 0.006); }
+    for (const u of [0.24, 0.76, 1.25]) for (const s of [-1, 1]) { const h = u > 1 ? z + 0.14 : z + 0.035; S2.lathe(u, s * 0.262, [[0.03, -0.45], [0.028, h - 0.008], [0.02, h], [0, h + 0.002]], shadeC(dk, 0.95 + 0.15 * hash(u * 9, s)), 10); for (const o of [0, 0.014]) S2.lathe(u, s * 0.262, [[0.029, z - 0.034 + o], [0.035, z - 0.028 + o], [0.029, z - 0.022 + o]], [216, 190, 136], 10); if (snow) S2.ball(u, s * 0.262, h, 0.028, 0.028, 0.018, SNOW, 8, 5); }
+    // a flat stone to step on, a pail, and a rod laid over the edge
+    S2.lathe(u0 - 0.1, 0, [[0.15, z - 0.1], [0.155, z - 0.012], [0.14, z + 0.002], [0, z + 0.004]], [160, 154, 146], 9, { flat: true, sx: 0.72, sy: 1.25 });
+    S2.lathe(1.1, 0.14, [[0.034, z + 0.014], [0.046, z + 0.09], [0.042, z + 0.09], [0.038, z + 0.06], [0, z + 0.06]], (i) => i >= 3 ? [92, 144, 166] : [98, 138, 158], 12); S2.lathe(1.1, 0.14, [[0.044, z + 0.07], [0.0475, z + 0.074], [0.0455, z + 0.08]], [206, 212, 216], 12); S2.tube(Array.from({ length: 7 }, (_, q) => [1.1, 0.14 + Math.cos(q / 6 * Math.PI) * 0.044, z + 0.088 + Math.sin(q / 6 * Math.PI) * 0.035]), 0.003, [206, 212, 216], 4);
+    S2.tube([[0.72, -0.12, z + 0.022], [1.2, -0.08, z + 0.05], [1.62, -0.05, z + 0.13]], [0.008, 0.0055, 0.0025], [150, 96, 58], 6); S2.ball(0.86, -0.108, z + 0.03, 0.014, 0.009, 0.014, [70, 74, 84], 8, 5);
+  }), DOCK.x, DOCK.y, WATER_H, Math.atan2(DOCK.ay, DOCK.ax));
+}
+// ---------- wooden steps up to the gate ----------
+// Each step is level, sits in the cut made for the path, and has a log for its front edge; low posts with a rope
+// follow both sides.
+function drawSteps() {
+  const snow = SEASON === "winter", [ox, oy] = [12.5, 8], oz = MARKS[2].h;
+  place3(model("steps" + snow, S2 => {
+    const L = (x, y, h) => [x - ox, y - oy, (h - oz) * ZU], n = STEPS.length, wood = [168, 122, 80], dk = [112, 78, 52], hw = 0.215;
+    STEPS.forEach((s, k) => S2.at(...L(s.x, s.y, s.h), () => {
+      const c = shadeC(wood, 0.88 + 0.22 * hash(k, 21)), d = s.run;
+      S2.box(-d * 0.42, d * 0.72, -hw, hw, -0.02, 0, c, 0.005); S2.box(-d * 0.42, d * 0.72, -0.002 - 0.07, 0.002 - 0.07, -0.001, 0.0012, shadeC(c, 0.7)); S2.box(-d * 0.42, d * 0.72, 0.068, 0.072, -0.001, 0.0012, shadeC(c, 0.7));
+      S2.tube([[-d * 0.42, -hw - 0.022, -0.02], [-d * 0.42, hw + 0.022, -0.02]], 0.024, dk, 9); S2.box(-d * 0.42, d * 0.5, -hw + 0.01, hw - 0.01, -0.17, -0.018, [92, 66, 46]);
+      for (const e of [-1, 1]) S2.lathe(-d * 0.42 - 0.008, e * (hw - 0.03), [[0.0105, -0.2], [0.0105, 0.008], [0, 0.01]], shadeC(dk, 0.85), 6);
+      if (snow) S2.box(-d * 0.36, d * 0.66, -hw + 0.02, hw - 0.02 - 0.06 * hash(k, 4), -0.004, 0.016, SNOW, 0.008);
+    }, { rz: s.dir }));
+    // posts every few steps, always one at each end
+    const ps = []; for (let k = 0; k < n; k += 4) ps.push(k); if (n - 1 - ps[ps.length - 1] < 2) ps[ps.length - 1] = n - 1; else ps.push(n - 1);
+    for (const e of [-1, 1]) { const top = ps.map(k => { const s = STEPS[k], p = L(s.x - Math.sin(s.dir) * e * (hw + 0.05), s.y + Math.cos(s.dir) * e * (hw + 0.05), s.h); S2.lathe(p[0], p[1], [[0.02, p[2] - 0.22], [0.019, p[2] + 0.17], [0.024, p[2] + 0.174], [0.022, p[2] + 0.19], [0.001, p[2] + 0.2]], [132, 90, 60], 9); if (snow) S2.ball(p[0], p[1], p[2] + 0.196, 0.022, 0.022, 0.014, SNOW, 7, 5); return [p[0], p[1], p[2] + 0.145]; });
+      for (let k = 1; k < top.length; k++) { const a = top[k - 1], b = top[k], q = Array.from({ length: 7 }, (_, m) => { const u = m / 6; return [lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u) - 0.045 * 4 * u * (1 - u)]; }); S2.tube(q, 0.0075, [216, 188, 132], 5); } }
+    // a flat stone at the foot of the climb
+    const f = STEPS[0], q = L(f.x - Math.cos(f.dir) * 0.24, f.y - Math.sin(f.dir) * 0.24, f.h); S2.lathe(q[0], q[1], [[0.17, q[2] - 0.16], [0.175, q[2] - 0.05], [0.16, q[2] - 0.034], [0, q[2] - 0.032]], [162, 156, 148], 9, { flat: true });
+  }), ox, oy, oz);
+}
+// ---------- stones, reeds and lilies around the pond ----------
+const POND_EDGE = (() => {
+  const rocks = [], tufts = [], pads = [], e = RIBBON[RIBBON.length - 1];
+  const clear = (x, y, r) => Math.hypot(x - DOCK.x, y - DOCK.y) > 0.42 + r && Math.hypot(x - DOCK.x + DOCK.ax * 0.4, y - DOCK.y + DOCK.ay * 0.4) > 0.42 + r && !MARKS.some(m => Math.abs(m.i + 0.5 - x) < 0.53 + r && Math.abs(m.j + 0.5 - y) < 0.53 + r) && Math.hypot(x - SWING.x, y - SWING.y) > 0.36 + r && !trees.some(t => !t.gone && Math.hypot(t.i - x, t.j - y) < 0.12 + r) && Math.hypot(x - 12.5, y - 10.1) > 0.26 + r;
+  for (let k = 0; k < SHORE.length; k++) {
+    const [x, y] = SHORE[k], dx = x - LAKE.cx, dy = y - LAKE.cy, l = Math.hypot(dx, dy), g = Math.sin(k * 0.31 + 0.8) + 0.6 * Math.sin(k * 0.83 + 2), big = hash(k, 71);
+    if (Math.hypot(x - e.x, y - e.y) < 0.42 || g < -0.25) continue;
+    const r = g > 0.5 && big > 0.45 ? 0.1 + 0.09 * hash(k, 72) : 0.045 + 0.05 * hash(k, 73), o = 0.03 + (hash(k, 74) - 0.35) * 0.1, px = x + dx / l * o, py = y + dy / l * o;
+    if (!clear(px, py, r) || rocks.some(q => Math.hypot(q.x - px, q.y - py) < (q.r + r) * 0.72)) continue;
+    rocks.push({ x: px, y: py, h: WATER_H + r * 0.1, r, a: hash(k, 75) * 6.28, k: (hash(k, 76) * ROCKS) | 0, moss: hash(k, 77) > 0.55 });
+  }
+  // boulders either side of the falls, for the water to break against
+  { const n = RIBBON[RIBBON.length - 4], tx = e.x - n.x, ty = e.y - n.y, tl = Math.hypot(tx, ty) || 1, f = [tx / tl, ty / tl]; for (const [u, v, r] of [[-0.06, 0.34, 0.17], [0.13, 0.44, 0.1], [-0.08, -0.33, 0.15], [0.12, -0.38, 0.11], [0.26, -0.24, 0.06], [0.27, 0.27, 0.07]]) rocks.push({ x: e.x + f[0] * u - f[1] * v, y: e.y + f[1] * u + f[0] * v, h: WATER_H + r * 0.15, r, a: u * 20 + v, k: Math.abs(Math.round(v * 50)) % ROCKS, moss: r > 0.12 }); }
+  for (const k of [2, 4, 21, 23, 33, 35, 49, 111, 113]) { const [x, y] = SHORE[k], dx = x - LAKE.cx, dy = y - LAKE.cy, l = Math.hypot(dx, dy), o = 0.05 + 0.08 * hash(k, 81), px = x + dx / l * o, py = y + dy / l * o; if (clear(px, py, 0.05)) tufts.push({ x: px, y: py, h: hf(px, py), k: k % 5, a: k, s: 0.85 + 0.4 * hash(k, 82) }); }
+  for (const [a, r, k] of [[0.02, 0.76, 0], [1.5, 0.74, 1], [2.25, 0.8, 2], [5.35, 0.72, 3]]) pads.push({ x: LAKE.cx + Math.cos(a) * LAKE.rx * r, y: LAKE.cy + Math.sin(a) * LAKE.ry * r, a: a * 3, k });
+  return { rocks, tufts, pads };
+})();
+function drawRock(q) { place3(rock(q.k), q.x, q.y, q.h, q.a, q.r); if (SEASON === "winter") place3(rockSnow(q.k), q.x, q.y, q.h, q.a, q.r); else if (q.moss) place3(mossy(q.k), q.x, q.y, q.h, q.a, q.r); }
+const drawReeds = q => place3(reeds(q.k, SEASON), q.x, q.y, q.h, q.a, q.s);
+const drawLily = q => place3(lily(q.k, SEASON), q.x, q.y, WATER_H + 0.012, q.a, 1.15);
+// Where the falls hit the pond: drops thrown up and out in small arcs, over a patch of drifting spray.
+function drawSplash(t) {
+  if (SEASON === "winter") return;
+  const e = RIBBON[RIBBON.length - 1], u = BASE_S * cam.zoom, n = W < 640 ? 30 : 56, c = lit([246, 251, 253]), T = reduceMotion ? 4000 : t;
+  if (!GL.on) for (let k = 0; k < 7; k++) { const q = (T * 0.00022 + k / 7) % 1, a = k * 2.4, [x, y] = P(e.x + Math.cos(a) * q * 0.35, e.y + Math.sin(a) * q * 0.35, WATER_H + 0.1 + q * 0.7), r = u * (0.16 + q * 0.26), g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, rgba(c, 0.4 * Math.sin(q * Math.PI))); g.addColorStop(1, rgba(c, 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
+  for (let k = 0; k < n; k++) {
+    const per = 620 + hash(k, 91) * 520, s = T / per + hash(k, 92) * 9, q = s % 1, m = Math.floor(s) % 97, a = hash(k, m + 1) * 6.2832, far = 0.12 + 0.42 * hash(m, k + 2), up = 0.6 + 0.95 * hash(k + 3, m), [x, y] = P(e.x + Math.cos(a) * (0.08 + far * q), e.y + Math.sin(a) * (0.08 + far * q), WATER_H + 0.03 + (q - q * q) * up * 1.7);
+    ctx.fillStyle = rgba(c, 0.85 * Math.min(1, q * 8) * (1 - q * q)); ctx.beginPath(); ctx.arc(x, y, Math.max(0.55, u * (0.005 + 0.008 * hash(k, 93)) * (1 - 0.4 * q)), 0, Math.PI * 2); ctx.fill();
+  }
+}
+// ---------- animals and people on the move ----------
+const frameOf = (ph, n = 12) => ((Math.round(ph / 6.2832 * n) % n) + n) % n;
+function stand(a, m, s, lift = 0, tilt = 1) { const h = hf(a.x, a.y), [gx, gy] = tilt ? slopeAt(a.x, a.y, a.dir) : [0, 0]; place3(m, a.x, a.y, h + lift / ZU, a.dir, s, gx * tilt, gy * tilt); const [x, y, f] = P(a.x, a.y, h); a.sx = x; a.sy = y - BASE_S * cam.zoom * f * (0.17 * s + lift) * cosP; }
+const asleep = a => (a.sleep || 0) > 0.5;
+function drawFox(f) {
+  const w = SEASON === "winter", sl = asleep(f) && f.hop <= 0, run = f.state !== "sit", k = run && !sl ? frameOf(f.phase) : 0, pose = sl ? "sleep" : run ? "run" : "sit";
+  stand(f, model("fox" + pose + k + w, S2 => makeFox(S2, pose, k / 12 * 6.2832, w)), sl ? 1.22 : 1.18, sl ? 0 : Math.sin(Math.min(1, f.hop) * Math.PI) * 0.42 + (run ? Math.abs(Math.sin(f.phase)) * 0.03 : 0), 0.8);
+}
+const REINDEER = { key: "r", scale: 1.02 }, DOE = { key: "d", scale: 1.03, antlers: false, fur: [180, 122, 78], furD: [134, 88, 56] }, FAWN = { key: "f", scale: 0.68, antlers: false, spots: true, fur: [196, 134, 86], furD: [150, 100, 64] };
+function drawDeer(r, o) {
+  const pose = asleep(r) ? "sleep" : r.state === "walk" ? "walk" : "stand", k = pose === "walk" ? frameOf(r.phase * 1.4) : 0, g = pose === "sleep" ? 0 : Math.round(r.sitting * 8);
+  stand(r, model("deer" + o.key + pose + k + "," + g, S2 => makeDeer(S2, pose, k / 12 * 6.2832, smooth(0, 1, g / 8), o)), o.scale, 0, 0.7);
+}
+function drawBear(b) { const pose = asleep(b) ? "sleep" : "up", s = Math.round(b.sitting * 8), k = b.state === "walk" && pose === "up" ? frameOf(b.phase) : 0; stand(b, model("bear" + pose + k + "," + s, S2 => makeBear(S2, pose, k / 12 * 6.2832, smooth(0, 1, s / 8))), 1.38, 0, 0.7 - 0.45 * b.sitting); }
+function drawRabbit(r) { const pose = asleep(r) ? "sleep" : "up", hop = r.state === "walk" && pose === "up" ? Math.abs(Math.sin(r.phase * 1.6)) : 0, k = Math.round(hop * 6); stand(r, model("rabbit" + pose + k, S2 => makeRabbit(S2, pose, k / 6)), 1.3, hop * 0.11, 0.8); }
+// everyone out on the grass this season: [who, how to draw them, length and width of the shade under them]
+function creatures() {
+  const out = foxes.map(f => [f, () => drawFox(f), 0.2, 0.09]);
+  if (SEASON === "autumn") for (const b of bears) out.push([b, () => drawBear(b), 0.36, 0.22]);
+  if (SEASON === "spring") for (const r of rabbits) out.push([r, () => drawRabbit(r), 0.12, 0.08]);
+  if (SEASON === "summer") out.push([doe, () => drawDeer(doe, DOE), 0.26, 0.09], [fawn, () => drawDeer(fawn, FAWN), 0.17, 0.06]);
+  if (SEASON === "winter") for (const r of reindeer) out.push([r, () => drawDeer(r, REINDEER), 0.26, 0.09]);
+  return out;
+}
+const shadeUnder = ([a, , l, w]) => { const [gx, gy] = slopeAt(a.x, a.y, a.dir); footShadow(a.x, a.y, hf(a.x, a.y) + 0.02, a.dir, l, w, gx, gy); };
+// a couple of z's drifting up from someone asleep
+function drawZs(a) {
+  const [x, y] = P(a.x, a.y, hf(a.x, a.y)), u = TW * cam.zoom * 0.2, t = performance.now() / 1000; ctx.save(); ctx.font = `600 ${Math.max(8, u * 0.42)}px system-ui, sans-serif`; ctx.textAlign = "center";
+  for (let k = 0; k < 2; k++) { const q = (t * 0.35 + (a.phase || 0) * 0.37 + k * 0.5) % 1; ctx.fillStyle = `rgba(232,238,255,${(0.75 * Math.sin(q * Math.PI)).toFixed(3)})`; ctx.fillText("z", x + u * (0.45 + q * 0.35), y - u * (0.95 + q * 1.1)); }
+  ctx.restore();
+}
+function drawButterfly(b) { const q = Math.round((0.5 + 0.5 * Math.sin(b.ph)) * 7), k = b.k; place3(model("fly" + k + q, S2 => makeButterfly(S2, b.col, q / 7)), b.x, b.y, b.z, b.dir || 0, 1.75, 0.25); }
+function drawSkater(sk, t) {
+  const [x, y] = skaterPos(sk, t), [nx, ny] = skaterPos(sk, t + 60), k = SKATERS.indexOf(sk), q = frameOf(t * 0.004 + sk.off, 16), dir = Math.atan2(ny - y, nx - x);
+  if (!CAP) footShadow(x, y, WATER_H + 0.01, dir, 0.12, 0.1); place3(model("skater" + k + "," + q, S2 => makeSkater(S2, k, q / 16 * 6.2832)), x, y, WATER_H + 0.015, dir, 0.98);
+}
+// summer: a child flying a kite, looking up at it
+const kiteAt = t => [KITE.x - 2.7 + Math.sin(t * 0.0006) * 0.5, KITE.y + 1.9 + Math.cos(t * 0.0005) * 0.4, KITE.h + 6.4 + Math.sin(t * 0.0011) * 0.5], KITE_DIR = Math.atan2(1.9, -2.7);
+const drawKiteKid = () => place3(model("kitekid", makeKiteKid), KITE.x, KITE.y, KITE.h, KITE_DIR, 1.25);
+function drawKite3(t) { const [x, y, z] = kiteAt(t), q = Math.round(Math.sin(t * 0.0013) * 10); place3(model("kite" + q, S2 => S2.at(0, 0, 0, () => makeKite(S2), { ry: 0.55, rx: q * 0.025 })), x, y, z, 0.35, 1.5); }
+// its string, and a tail of little bows
+function drawKiteString(t) {
+  const [kx, ky, kz] = kiteAt(t), c = Math.cos(KITE_DIR), d = Math.sin(KITE_DIR), hand = [KITE.x + c * 0.188, KITE.y + d * 0.188, KITE.h + 0.419 / ZU], pt = q => { const s = 4 * q * (1 - q); return P(lerp(hand[0], kx, q), lerp(hand[1], ky, q), lerp(hand[2], kz, q) - s * 0.7); };
+  ctx.strokeStyle = rgba(lit([252, 252, 250]), 0.75); ctx.lineWidth = Math.max(0.8, BASE_S * cam.zoom * 0.007); ctx.lineCap = "round"; ctx.beginPath(); for (let q = 0; q <= 14; q++) { const p = pt(q / 14); q ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); } ctx.stroke();
+  const tail = q => P(kx + c * (0.18 + q * 0.09) - d * Math.sin(t * 0.004 - q * 0.9) * 0.05 * q, ky + d * (0.18 + q * 0.09) + c * Math.sin(t * 0.004 - q * 0.9) * 0.05 * q, kz - 0.55 - q * 0.24), u = BASE_S * cam.zoom, cols = [[232, 78, 66], [252, 206, 78], [82, 152, 206]];
+  ctx.strokeStyle = rgb(lit([240, 236, 226])); ctx.beginPath(); for (let q = 0; q <= 6; q += 0.5) { const p = tail(q); q ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); } ctx.stroke();
+  for (let q = 1; q <= 6; q++) { const [x, y] = tail(q), r = u * 0.045; ctx.fillStyle = rgb(lit(cols[q % 3])); for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + s * r, y - r * 0.6); ctx.lineTo(x + s * r, y + r * 0.6); ctx.closePath(); ctx.fill(); } }
+}
+const drawScarecrow = sc => place3(model("scarecrow", makeScarecrow), sc.x, sc.y, sc.h, 0.85, 1.12);
+const drawXmasTree = t => place3(model("xmas" + isNight(), S2 => makeXmas(S2, isNight())), t.i, t.j, t.h);
+// after dark the tree's lights take turns to glow a little
+function drawTwinkle(t) {
+  if (!isNight()) return; const now = performance.now(), u = BASE_S * cam.zoom; ctx.save(); ctx.globalCompositeOperation = "lighter";
+  for (let q = 0; q < XM.bulbs.length; q += 2) { const [bx, by, bz, k] = XM.bulbs[q]; if (bx * V[0] + by * V[1] < 0.02) continue; const [x, y] = P(t.i + bx, t.j + by, t.h + bz / ZU); glow(x, y, u * 0.06, [[255, 96, 80], [110, 232, 140], [255, 222, 110], [120, 180, 255]][k], 0.34 * (0.5 + 0.5 * Math.sin(now * 0.002 + q * 1.7))); }
+  const s = P(t.i, t.j, t.h + (XM.H + 0.055) / ZU); glow(s[0], s[1], u * 0.17, [255, 220, 120], 0.3); ctx.restore();
+}
+function drawMark(m) {
+  const { i, j, h } = m, x = i + 0.5, y = j + 0.5, snow = SEASON === "winter", night = isNight(), k = wn();
+  if (m.kind === "cabin") { place3(model("cabin" + k, S2 => makeCabin(S2, snow, night)), x, y, h); m.glowW = [[x + 0.02, y + 0.4, h + 0.68], [x + 0.02, y - 0.4, h + 0.68], [x + 0.5, y + 0.1, h + 0.64]]; m.topW = [x, y, h + 2.2]; }
+  else if (m.kind === "pavilion") { place3(model("pagoda" + k, S2 => makePagoda(S2, snow, night)), x, y, h); m.glowW = [[x, y, h + 0.82]]; m.topW = [x, y, h + 2.85]; }
+  else if (m.kind === "torii") {
+    place3(model("torii" + snow, S2 => makeTorii(S2, snow)), x, y, h); place3(model("toro" + k, S2 => makeToro(S2, snow, night)), x, y - 0.42, h, 0, 0.5); m.glowW = [[x, y - 0.42, h + 0.54]]; m.topW = [x, y, h + 1.85];
+  } else { place3(model("toro" + k, S2 => makeToro(S2, snow, night)), x, y, h, 0, 0.98); place3(model("postbox" + snow, S2 => makePostbox(S2, snow)), x + 0.47, y - 0.2, h, 0.62, 1.02); m.glowW = [[x, y, h + 1.08]]; m.topW = [x, y, h + 2.05]; }
+}
 // ---------- set-up ----------
 (function initGL() {
   let want = null;
@@ -2898,7 +3116,7 @@ function glInit() {
   { const v = [], few = GL_PHONE(), e = RIBBON[RIBBON.length - 1];
     for (let k = 0; k < (few ? 9 : 16); k++) { const a = k / (few ? 9 : 16) * 6.283 + hash(k, 3), r = 5.5 + hash(k, 5) * 4.5; v.push(ICX + Math.cos(a) * r, ICY + Math.sin(a) * r, -4.6 - hash(k, 7) * 5, hash(k, 1), 3.4 + hash(k, 9) * 2.2, 2.2 + hash(k, 2), 0, 0.05); }
     for (let k = 0; k < (few ? 9 : 18); k++) { const a = hash(k, 13) * 6.283, r = k % 3 ? 5 + hash(k, 15) * 3.4 : hash(k, 15) * 2.4, x = (k % 3 ? ICX : LAKE.cx) + Math.cos(a) * r, y = (k % 3 ? ICY : LAKE.cy) + Math.sin(a) * r; v.push(x, y, Math.max(WATER_H, Math.min(4, insideIsland(x, y) ? hf(x, y) : 1)) + 0.35, hash(k, 11), 1.5 + hash(k, 19) * 1.3, 0.8 + hash(k, 12) * 0.5, 1, 0.07); }
-    for (let k = 0; k < 7; k++) v.push(e.x + (hash(k, 23) - 0.5) * 0.4, e.y + (hash(k, 25) - 0.5) * 0.4, WATER_H + 0.12 + hash(k, 22) * 0.35, hash(k, 21), 0.22 + hash(k, 27) * 0.16, 0.3 + hash(k, 28) * 0.2, 2, 0.35);
+    for (let k = 0; k < (few ? 12 : 20); k++) v.push(e.x + (hash(k, 23) - 0.5) * 0.42, e.y + (hash(k, 25) - 0.5) * 0.42, WATER_H + 0.1 + hash(k, 22) * 0.15, k / (few ? 12 : 20), 0.3 + hash(k, 27) * 0.2, 0.3 + hash(k, 28) * 0.22, 2, 0.16 + hash(k, 29) * 0.08);
     const b = glBuf(new Float32Array(v)); GL.mist = glVao([[0, GL.boxT, 2, F], [1, b, 4, F, 0, 32, 0, 1], [2, b, 4, F, 0, 32, 16, 1]]); GL.mistN = v.length / 8; }
   GL.dynB = glBuf(); GL.dyn = meshVao(GL.dynB); GL.dynM = new MeshBuilder(1500);
   GL.inkB = glBuf(); GL.ink = glVao([[0, GL.inkB, 3, F, 0, 32, 0], [1, GL.inkB, 4, U, 1, 32, 12], [2, GL.inkB, 4, F, 0, 32, 16]]);
@@ -2915,7 +3133,7 @@ function glBuildSeason() {
   // wood of the trees
   const leaves = [];
   for (const t of trees) {
-    if (t.gone) continue;
+    if (hidden(t)) continue;
     const k = t.s * 2.78, R0 = t.s * Math.SQRT2, lx = t.lean * t.s * 1.4, ly = t.lean * t.s * 0.6, foot = Math.min(t.h, meshH(t.i, t.j)) - 0.06;
     const trunk = (z, col, w) => { const top = [t.i + lx, t.j + ly, t.h + z * k], r = w * R0 * 0.72; bar3([t.i, t.j, foot], top, r, col, false, r * 0.6); return top; };
     const blobs = top => {
@@ -2937,11 +3155,13 @@ function glBuildSeason() {
   // buildings and props; a small bias keeps their feet clear of the ground mesh
   const put = (bias, fn) => { M.bias = bias; fn(); M.bias = 0; };
   for (const m of MARKS) put(0.1, () => drawMark(m));
-  put(0.25, () => { for (let q = 0; q < 10; q++) drawRunwaySeg(q, 10); }); put(0.1, drawTower);
-  put(0.18, () => drawDeskSpot()); put(0.18, drawMiniPond); put(0.1, drawDockParts);
+  put(0.1, drawSteps); put(0.2, drawRunway); put(0.1, drawTower);
+  put(0.14, drawDeskSpot); put(0.18, drawMiniPond); put(0.06, drawDockParts);
+  put(0.03, () => { POND_EDGE.rocks.forEach(drawRock); POND_EDGE.tufts.forEach(drawReeds); if (SEASON !== "winter") POND_EDGE.pads.forEach(drawLily); });
   for (const s2 of STONES) put(0.12, () => drawStone(s2));
   put(0.12, () => { drawZen(); ZEN_ROCKS.forEach((_, k) => drawZenRock(k)); drawZenFront(); });
-  if (SEASON === "winter") { if (XMAS) put(0.05, () => { M.kind = 4; bar3([XMAS.i, XMAS.j, XMAS.h - 0.1], [XMAS.i, XMAS.j, XMAS.h + 0.5], 0.09, C.bark); drawPine(XMAS); M.kind = 0; }); put(0.1, drawChimneyBox); if (SNOWMAN) put(0.05, () => snowman3(SNOWMAN)); }
+  if (SEASON === "winter") { if (XMAS) put(0.08, () => drawXmasTree(XMAS)); if (SNOWMAN) put(0.05, () => snowman3(SNOWMAN)); }
+  if (SEASON === "summer" && KITE && !isNight()) put(0.08, drawKiteKid); if (SEASON === "autumn" && SCARECROW) put(0.08, () => drawScarecrow(SCARECROW));
   if (SEASON === "autumn") for (const p of PUMPKINS) put(0.08, () => pumpkin3(p));
   ctx = pc; INKON = false; CAP = null;
   const up = (k, data) => { if (!GL[k]) GL[k] = glBuf(); g.bindBuffer(g.ARRAY_BUFFER, GL[k]); g.bufferData(g.ARRAY_BUFFER, data, g.STATIC_DRAW); return GL[k]; };
@@ -2972,7 +3192,7 @@ function glGrass() {
     for (let k = 0; k < n; k++) {
       const x = ICX + (hash(k * 1.37, 2.1) * 2 - 1) * 9.8, y = ICY + (hash(k * 0.73, 7.9) * 2 - 1) * 9.8;
       if (!insideIsland(x, y, 0.975) || lakeD(x, y) < 1.18 || runwayD(x, y) < 0.3 || zenD(x, y) < 0.12 || riverInfo(x, y)[0] < 0.32) continue;
-      if (MARKS.some(m => Math.abs(m.i + 0.5 - x) < 0.6 && Math.abs(m.j + 0.55 - y) < 0.66) || Math.hypot(x - CAVE.x, y - CAVE.y) < 0.85 || Math.hypot(x - MINI.x, y - MINI.y) < 0.5 || Math.hypot(x - TOWER[0], y - TOWER[1]) < 0.26 || STONES.some(s => Math.hypot(s.x - x, s.y - y) < s.r + 0.05)) continue;
+      if (MARKS.some(m => Math.abs(m.i + 0.5 - x) < 0.6 && Math.abs(m.j + 0.55 - y) < 0.66) || Math.hypot(x - CAVE.x, y - CAVE.y) < 0.85 || Math.hypot(x - MINI.x, y - MINI.y) < 0.5 || Math.hypot(x - TOWER[0], y - TOWER[1]) < 0.26 || climbAt(x, y)[0] < 0.36 || (Math.hypot(x - DOCK.x + DOCK.ax * 0.45, y - DOCK.y + DOCK.ay * 0.45) < 0.36) || STONES.some(s => Math.hypot(s.x - x, s.y - y) < s.r + 0.05)) continue;
       const m = GRID(x, y); if (!m || m.t.n[2] < 0.72 || m.h > 4.9) continue;
       const patch = Math.sin(x * 1.9 + 0.7) * Math.cos(y * 2.3) + 0.6 * Math.sin(x * 4.1 - y * 3.3); if (hash(k, 3.3) > 0.42 + patch * 0.4 - smooth(3.4, 4.9, m.h) * 0.4) continue;
       GRASS_SPOTS.push([x, y, m.h - 0.01, 0.6 + hash(k, 5.5) * 0.65, m.t, hash(k, 8.1)]);
@@ -3065,12 +3285,22 @@ function glLamps() {
   GL.lamps = out;
 }
 const LEAF_ON = () => { const g = GL.g; g.bindVertexArray(GL.leaf); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 10, GL.leafN); };
+// a model's own mesh, sent to the graphics chip the first time it is seen
+function modelVao(m) {
+  const M = new MeshBuilder(m.n / 3); M.n = m.n;
+  for (let k = 0; k < m.n; k++) { M.f.set(m.P.subarray(k * 3, k * 3 + 3), k * 7); for (let e = 0; e < 3; e++) M.i8[k * 28 + 12 + e] = m.N[k * 3 + e] * 127; M.u.set(m.C.subarray(k * 4, k * 4 + 4), k * 28 + 16); }
+  return m.vao = meshVao(glBuf(M.bytes()));
+}
 // ground, buildings and leaves, for the picture, the mirror image and the glow picture alike
 function glSolids(pass, mirror) {
   const g = GL.g, p = GL.p; g.enable(g.CULL_FACE); g.cullFace(g.BACK); g.frontFace(mirror ? g.CCW : g.CW);
   g.useProgram(p.mesh.prog); g.uniform1f(p.mesh.u.uPass, pass); g.uniform1f(p.mesh.u.uMirror, mirror ? 1 : 0); g.bindVertexArray(GL.mesh);
   if (mirror) { g.drawArrays(g.TRIANGLES, 0, GL.topN); g.drawArrays(g.TRIANGLES, GL.landN, GL.meshN - GL.landN); } else g.drawArrays(g.TRIANGLES, 0, GL.meshN);
   if (GL.dynN) { g.bindVertexArray(GL.dyn); g.drawArrays(g.TRIANGLES, 0, GL.dynN); }
+  if (!mirror && GL.moving.length) {
+    for (const [m, x, y, h, bias, c, d, gx, gy, size] of GL.moving) { g.uniform4f(p.mesh.u.uAt, x, y, h, bias); g.uniform4f(p.mesh.u.uTurn, c, d, gx, gy); g.uniform1f(p.mesh.u.uSize, size); g.bindVertexArray(m.vao || modelVao(m)); g.drawArrays(g.TRIANGLES, 0, m.n); }
+    g.uniform1f(p.mesh.u.uSize, 0);
+  }
   g.disable(g.CULL_FACE); g.useProgram(p.leaf.prog); g.uniform1f(p.leaf.u.uPass, pass); g.uniform1f(p.leaf.u.uMirror, mirror ? 1 : 0); LEAF_ON();
 }
 function glSmallTargets() {
@@ -3092,8 +3322,13 @@ function glRender(t) {
   if (GL.lightV !== LIGHT_V) { g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, null); glShadow(); GL.lightV = LIGHT_V; GL.reflKey = ""; }
   g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, GL.shadow);
   // moving things: me at my desk, the plane, the swing and the windsock as meshes, all other drawings as ink
-  const D = GL.dynM; D.n = 0; D.bias = 0.1; D.kind = 0; INK.reset(); INKON = true; const pc = ctx; ctx = INK.ctx;
-  CAP = D; if (GL.deskSeen = !occluded(...CW([0, 0, 0.6]))) drawMe(t); D.bias = 0.3; drawPlane(); D.bias = 0.12; drawSwing(); drawWindsock(); CAP = null;
+  const D = GL.dynM; GL.moving = []; D.n = 0; D.bias = 0.1; D.kind = 0; INK.reset(); INKON = true; const pc = ctx; ctx = INK.ctx;
+  CAP = D; if (GL.deskSeen = !occluded(...CW([0, 0, 0.6]))) { D.bias = 0.14; drawMe(t); } D.bias = 0.3; drawPlane(); D.bias = 0.12; drawSwing(); drawWindsock();
+  D.bias = 0.1; for (const c of creatures()) c[1]();
+  if (SEASON === "spring" && S.light > 0.6) butterflies.forEach(drawButterfly);
+  if (SEASON === "summer" && KITE && !isNight()) drawKite3(t);
+  if (SEASON === "winter" && S.light > 0.55) for (const sk of SKATERS) drawSkater(sk, t);
+  CAP = null;
   const cuts = glInk(t); ctx = pc; INKON = false; GL.dynN = D.n;
   g.bindBuffer(g.ARRAY_BUFFER, GL.dynB); g.bufferData(g.ARRAY_BUFFER, D.bytes(), g.STREAM_DRAW); g.bindBuffer(g.ARRAY_BUFFER, GL.inkB); g.bufferData(g.ARRAY_BUFFER, INK.data, g.STREAM_DRAW);
   // can the pond be seen at all? its mirror image is only redrawn when the view or light changes
@@ -3134,7 +3369,7 @@ function glRender(t) {
     g.useProgram(p.water.prog); g.uniform1f(p.water.u.uLayer, 1); g.bindVertexArray(GL.pond); g.drawArrays(g.TRIANGLE_FAN, 0, GL.pondN); }
   g.useProgram(p.river.prog); g.bindVertexArray(GL.river); g.drawArrays(g.TRIANGLES, 0, GL.riverN);
   ink(cuts[1], cuts[2]);
-  { const h = hourNow, dawn = Math.max(Math.exp(-(((h - 6.4) / 1.3) ** 2)), 0.7 * Math.exp(-(((h - 18.9) / 1.2) ** 2))); g.useProgram(p.mist.prog); g.uniform3f(p.mist.u.uAmt, 0.42 + 0.3 * dawn, 0.05 + 0.24 * dawn + 0.14 * GLOW.bloom + (rainOn ? 0.15 : 0), SEASON === "winter" ? 0 : 0.34); g.bindVertexArray(GL.mist); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, GL.mistN); }
+  { const h = hourNow, dawn = Math.max(Math.exp(-(((h - 6.4) / 1.3) ** 2)), 0.7 * Math.exp(-(((h - 18.9) / 1.2) ** 2))); g.useProgram(p.mist.prog); g.uniform3f(p.mist.u.uAmt, 0.42 + 0.3 * dawn, 0.05 + 0.24 * dawn + 0.14 * GLOW.bloom + (rainOn ? 0.15 : 0), SEASON === "winter" ? 0 : 0.6 + 0.55 * clamp(S.light, 0, 1)); g.bindVertexArray(GL.mist); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, GL.mistN); }
   if (glowOn) { g.disable(g.DEPTH_TEST); g.activeTexture(g.TEXTURE7); g.bindTexture(g.TEXTURE_2D, GL.a); g.useProgram(p.add.prog); g.uniform1f(p.add.u.uK, 0.75); glFull(); }
   g.disable(g.DEPTH_TEST); ink(cuts[2], INK.n);
   g.bindVertexArray(null);
@@ -3153,18 +3388,16 @@ function glInk(t) {
   const walk = (a, fn) => add(a.x, a.y, hf(a.x, a.y), fn, "up", 0.2);
   add(MINI.x, MINI.y, MINI.h, () => drawMiniFish(t), "flat", 0.25);
   if (GL.deskSeen) add(...CW([0.1, 0, 0]), () => drawDeskCode(t), "up", 0.4);
-  for (const f of foxes) walk(f, () => drawFox(f));
-  if (SEASON === "autumn") { for (const b of bears) walk(b, () => drawBear(b)); if (SCARECROW) add(SCARECROW.x, SCARECROW.y, SCARECROW.h, () => drawScarecrow(SCARECROW, t)); }
-  if (SEASON === "spring") { for (const r of rabbits) walk(r, () => drawRabbit(r)); if (S.light > 0.6) for (const b of butterflies) add(b.x, b.y, b.z, () => drawButterfly(b)); for (const pt of POND_PETALS) add(LAKE.cx, LAKE.cy, WATER_H, () => drawPondPetal(pt, t), "flat", 0.04); }
+  for (const c of creatures()) { const a = c[0]; add(a.x, a.y, hf(a.x, a.y), () => shadeUnder(c), "flat", 0.07); if (asleep(a)) walk(a, () => drawZs(a)); }
+  { const e = RIBBON[RIBBON.length - 1]; add(e.x, e.y, WATER_H, () => drawSplash(t), "up", 0.55); }
+  if (SEASON === "spring") for (const pt of POND_PETALS) add(LAKE.cx, LAKE.cy, WATER_H, () => drawPondPetal(pt, t), "flat", 0.04);
   if (SEASON === "summer") {
-    for (const [d, o] of [[doe, { antlers: false, ears: true, fur: [168, 112, 70], furD: [130, 84, 52] }], [fawn, { antlers: false, ears: true, spots: true, scale: 0.65, fur: [184, 124, 78], furD: [146, 96, 60] }]]) walk(d, () => drawReindeer(d, o));
     if (S.light < 0.6) for (const l of LANTERNS) add(LAKE.cx, LAKE.cy, WATER_H, () => drawPondLantern(l, t), "flat", 0.3);
-    if (S.light > 0.55 && KITE) add(KITE.x, KITE.y, KITE.h, () => drawKiteFlyer(t));
+    if (KITE && !isNight()) add(KITE.x, KITE.y, KITE.h, () => drawKiteString(t));
   }
   if (winter) {
-    for (const r of reindeer) walk(r, () => drawReindeer(r));
-    if (S.light > 0.55) for (const sk of SKATERS) { const [x, y] = skaterPos(sk, t); add(x, y, WATER_H, () => drawSkater(sk, t)); }
-    if (XMAS) add(XMAS.i, XMAS.j, XMAS.h, () => drawBaubles(XMAS), "up", 0.5);
+    if (S.light > 0.55) for (const sk of SKATERS) { const [x, y] = skaterPos(sk, t); add(x, y, WATER_H, () => footShadow(x, y, WATER_H, 0, 0.12, 0.1), "flat", 0.05); }
+    if (XMAS) add(XMAS.i, XMAS.j, XMAS.h, () => drawTwinkle(XMAS), "up", 0.6);
     const m = MARKS[0]; add(m.i + 0.5, V[1] > 0 ? m.j + 0.98 : m.j + 0.02, m.h + 1.08, drawEaveLights, "up", 0.35);
     for (const q of smoke) add(q.x, q.y, q.z, () => drawPuff(q), "face", 0.2);
   }
@@ -3181,7 +3414,7 @@ function glInk(t) {
 function glNightInk(t, night, add) {
   const spot = (x, y, h, r, c, a, b = 0.15) => add(x, y, h, () => { const [sx, sy] = P(x, y, h); ctx.globalCompositeOperation = "lighter"; glow(sx, sy, r, c, a); ctx.globalCompositeOperation = "source-over"; }, "face", b);
   if (SEASON !== "winter") for (const f of flies) spot(f.i + Math.sin(t * 0.0004 * f.sp + f.ph) * 0.6, f.j + Math.cos(t * 0.0003 * f.sp + f.ph * 1.3) * 0.6, f.h + Math.sin(t * 0.001 + f.ph) * 0.3, 8 * GLOW_K, [220, 255, 150], night * (0.4 + 0.6 * Math.max(0, Math.sin(t * 0.003 * f.sp + f.ph))), 0.8);
-  const u = TW * cam.zoom; if (Math.sin(t * 0.004) > 0.2) spot(TOWER[0], TOWER[1], hf(...TOWER) + 1.6, u * 0.3, [255, 70, 50], 0.8 * night);
+  const u = TW * cam.zoom; if (Math.sin(t * 0.004) > 0.2) spot(TOWER[0], TOWER[1], hf(...TOWER) + 1.005 / ZU, u * 0.22, [255, 70, 50], 0.8 * night);
   for (let q = 0; q <= 8; q++) for (const sd of [-1, 1]) spot(lerp(RUNWAY.a[0], RUNWAY.b[0], q / 8) + RUNWAY.rad[0] * RW * 1.15 * sd, lerp(RUNWAY.a[1], RUNWAY.b[1], q / 8) + RUNWAY.rad[1] * RW * 1.15 * sd, RUNWAY.h + 0.08, 5.5 * GLOW_K * Math.sqrt(cam.zoom), [255, 200, 120], 0.85 * night);
 }
 
@@ -3428,6 +3661,9 @@ toast.addEventListener("click", e => {
 // ---------- seasonal extras ----------
 let sd2 = 20251; const r2 = () => (sd2 = (sd2 * 16807) % 2147483647, (sd2 - 1) / 2147483646);
 function okGround(x, y) {
+  NEWLAND = false; const ok = okSpot(x, y); NEWLAND = true; return ok;
+}
+function okSpot(x, y) {
   if (!insideIsland(x, y, 0.9) || lakeD(x, y) < 1.45 || riverInfo(x, y)[0] < 0.45 || runwayD(x, y) < 0.5 || zenD(x, y) < 0.25 || Math.hypot(x - CAVE.x, y - CAVE.y) < 1.4) return false;
   if (MARKS.some(m => Math.hypot(m.i + 0.5 - x, m.j + 0.5 - y) < 0.8)) return false;
   CRAGS = false; const h = hf(x, y); CRAGS = true; return h > WATER_H + 0.2 && h < 4.6;
@@ -3439,7 +3675,7 @@ function scatter(n, minGap) {
 }
 // spring flowers
 const FLOWER_COLS = [[248, 150, 190], [255, 214, 90], [250, 250, 246], [186, 140, 230], [255, 140, 110]];
-const FLOWERS = scatter(90, 0.3).map(f => ({ ...f, col: FLOWER_COLS[(f.s * FLOWER_COLS.length) | 0] }));
+const FLOWERS = scatter(90, 0.3).filter(f => climbAt(f.x, f.y)[0] > 0.36).map(f => ({ ...f, col: FLOWER_COLS[(f.s * FLOWER_COLS.length) | 0] }));
 function drawFlower(f) {
   const u = TW * cam.zoom * 0.05;
   for (let q = 0; q < 3; q++) {
@@ -3452,33 +3688,28 @@ function drawFlower(f) {
 // butterflies drift between flowers by day
 let RWY_KEY = 0; // set each frame in renderScene so things flying over the runway draw above it
 const BUTTERFLY_COLS = [[255, 170, 60], [140, 190, 255], [250, 214, 60], [240, 120, 180]];
-const butterflies = Array.from({ length: 10 }, (_, k) => { const f = FLOWERS[(k * 7) % Math.max(1, FLOWERS.length)] || { x: 9, y: 12, h: 2 }; return { x: f.x, y: f.y, z: f.h + 0.5, t: null, ph: k, col: BUTTERFLY_COLS[k % 4] }; });
+const butterflies = Array.from({ length: 10 }, (_, k) => { const f = FLOWERS[(k * 7) % Math.max(1, FLOWERS.length)] || { x: 9, y: 12, h: 2 }; return { x: f.x, y: f.y, z: f.h + 0.5, t: null, ph: k, k: k % 4, col: BUTTERFLY_COLS[k % 4] }; });
 function stepButterflies(dt) {
   for (const b of butterflies) {
     if (!b.t || Math.hypot(b.t.x - b.x, b.t.y - b.y) < 0.15) b.t = FLOWERS[(Math.random() * FLOWERS.length) | 0] || b.t;
     if (!b.t) continue;
     const dx = b.t.x - b.x, dy = b.t.y - b.y, d = Math.hypot(dx, dy) || 1;
     b.ph += dt * 14; b.x += (dx / d * 0.45 + Math.sin(b.ph * 0.17) * 0.3) * dt; b.y += (dy / d * 0.45 + Math.cos(b.ph * 0.13) * 0.3) * dt;
-    b.z = lerp(b.z, (groundAt(b.x, b.y) ?? b.t.h) + 0.45 + Math.sin(b.ph * 0.2) * 0.2, dt * 2);
+    b.dir = Math.atan2(dy / d * 0.45 + Math.cos(b.ph * 0.13) * 0.3, dx / d * 0.45 + Math.sin(b.ph * 0.17) * 0.3); b.z = lerp(b.z, (groundAt(b.x, b.y) ?? b.t.h) + 0.45 + Math.sin(b.ph * 0.2) * 0.2, dt * 2);
   }
-}
-function drawButterfly(b) {
-  const [x, y] = P(b.x, b.y, b.z), u = TW * cam.zoom * 0.1, w = Math.abs(Math.sin(b.ph)) * 0.9 + 0.1;
-  ctx.fillStyle = rgb(lit(b.col));
-  for (const sd of [-1, 1]) { ctx.beginPath(); ctx.ellipse(x + sd * u * 0.55 * w, y - u * 0.2, u * 0.6 * w, u * 0.5, sd * 0.4, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.ellipse(x + sd * u * 0.4 * w, y + u * 0.35, u * 0.4 * w, u * 0.32, -sd * 0.3, 0, Math.PI * 2); ctx.fill(); }
-  ctx.fillStyle = rgb(lit([50, 40, 40])); ctx.fillRect(x - 0.7, y - u * 0.5, 1.4, u);
 }
 // autumn: fallen leaves under the trees and across the meadow, pumpkins by the buildings
 const FALLEN = [];
 for (const t of trees) if (t.blobs.length && t.kind !== "bush") for (let q = 0; q < 7; q++) { const a = r2() * 6.28, r = 0.15 + r2() * 0.6, x = t.i + Math.cos(a) * r, y = t.j + Math.sin(a) * r; if (insideIsland(x, y, 0.95) && lakeD(x, y) > 1.3) FALLEN.push({ x, y, h: hf(x, y), a: r2() * 6.28, b: t.blobs[q % t.blobs.length] }); }
 for (const f of scatter(60, 0.2)) FALLEN.push({ ...f, b: [0, 0, 0, null] });
+for (let k = FALLEN.length - 1; k >= 0; k--) if (climbAt(FALLEN[k].x, FALLEN[k].y)[0] < 0.3) FALLEN.splice(k, 1);
 const LEAF_FALL_COLS = [[214, 84, 32], [232, 140, 44], [186, 54, 30], [240, 182, 58]];
 function drawFallen(f) {
   const [x, y] = P(f.x, f.y, f.h + 0.015), u = TW * cam.zoom * 0.06;
   ctx.fillStyle = rgb(lit(f.b[5] || LEAF_FALL_COLS[((f.a * 10) | 0) % 4], 0.92));
   ctx.beginPath(); ctx.ellipse(x, y, u, u * 0.3, Math.sin(f.a) * 0.5, 0, Math.PI * 2); ctx.fill();
 }
-const PUMPKIN_SPOTS = [[16.2, 11.3, 1.1], [16.25, 11.75, 0.8], [16.0, 12.05, 0.9], [13.2, 9.35, 0.9], [13.25, 9.75, 0.7], [6.25, 14.75, 1], [6.05, 14.35, 0.8], [14.2, 6.95, 0.9]];
+const PUMPKIN_SPOTS = [[16.14, 11.12, 1.1], [16.2, 11.9, 0.8], [16.02, 12.1, 0.9], [13.24, 9.2, 0.9], [13.2, 9.9, 0.7], [6.25, 14.75, 1], [6.05, 14.35, 0.8], [14.2, 6.95, 0.9]];
 const PUMPKINS = PUMPKIN_SPOTS.filter(([x, y]) => insideIsland(x, y, 0.95) && hf(x, y) > WATER_H + 0.15 && lakeD(x, y) > 1.1).map(([x, y, sc], k) => ({ x, y, h: hf(x, y), sc, carved: k === 0 || isHalloween() }));
 function drawPumpkin(p) {
   const [x, y, f] = P(p.x, p.y, p.h), r = TW * f * cam.zoom * 0.1 * p.sc;
@@ -3498,33 +3729,14 @@ const XMAS = (() => {
   const m = MARKS[0], cx = m.i + 0.5, cy = m.j + 0.5;
   for (let r = 1.3; r < 3; r += 0.2) for (let k = 0; k < 16; k++) {
     const a = Math.PI / 4 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.35, x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
-    if (insideIsland(x, y, 0.9) && lakeD(x, y) > 1.35 && hf(x, y) > WATER_H + 0.2 && !trees.some(t => Math.hypot(t.i - x, t.j - y) < 0.5) && runwayD(x, y) > 0.6) return { i: x, j: y, h: hf(x, y), kind: "pine", s: 1.15, lean: 0, layers: 4, pcol: [40, 96, 64], pcol0: [40, 96, 64], blobs: [], crown: 1.6 };
+    NEWLAND = false; const inside = insideIsland(x, y, 0.9); NEWLAND = true;
+    if (inside && lakeD(x, y) > 1.35 && hf(x, y) > WATER_H + 0.2 && !trees.some(t => Math.hypot(t.i - x, t.j - y) < 0.5) && runwayD(x, y) > 0.6) {
+      for (const t of trees) if (Math.hypot(t.i - x - 0.35, t.j - y - 0.35) < 0.62 || Math.hypot(t.i - x, t.j - y) < 0.6 || Math.hypot(t.i - x + 0.72, t.j - y + 0.83) < 0.2) t.yule = true; // in winter these make room for it
+      return { i: x, j: y, h: hf(x, y) };
+    }
   }
   return null;
 })();
-const BAUBLE_COLS = [[230, 50, 50], [250, 200, 60], [70, 140, 240], [240, 240, 250]];
-function drawXmasTree(t) {
-  drawTree(t); drawBaubles(t);
-}
-function drawBaubles(t) {
-  const [x, y, f] = P(t.i, t.j, t.h), s = t.s * TW * f * cam.zoom, k = t.s * 2.78, L = t.layers, up = z => P(t.i, t.j, t.h + z * k);
-  if (cosP < 0.35) return;
-  const now = performance.now(), night = S.light < 0.7;
-  for (let q = 0; q < L; q++) {
-    const sp = 0.6 / L, b = up(0.12 + q * sp), w = s * (0.27 - q * (0.18 / L));
-    for (let n = 0; n < 3; n++) {
-      const bx = b[0] + (n - 1) * w * 0.55, by = b[1] - s * 0.03 - (n === 1 ? s * 0.04 : 0), col = BAUBLE_COLS[(q * 3 + n) % 4];
-      const tw = night ? 0.6 + 0.4 * Math.sin(now * 0.004 + q * 2 + n) : 1;
-      ctx.fillStyle = rgba(night ? col : lit(col), tw); ctx.beginPath(); ctx.arc(bx, by, Math.max(1.5, s * 0.028), 0, Math.PI * 2); ctx.fill();
-      if (night) { ctx.save(); ctx.globalCompositeOperation = "lighter"; glow(bx, by, s * 0.1, col, 0.35 * tw); ctx.restore(); }
-    }
-  }
-  const top = up(0.12 + 0.6 + 0.36 * 3 / L + 0.04 - 0.6 / L), r = Math.max(3, s * 0.07);
-  ctx.fillStyle = "#ffd75e"; ctx.beginPath();
-  for (let q = 0; q < 10; q++) { const a = -Math.PI / 2 + q * Math.PI / 5, rr = q % 2 ? r * 0.45 : r; ctx.lineTo(top[0] + Math.cos(a) * rr, top[1] - r * 0.4 + Math.sin(a) * rr); }
-  ctx.fill();
-  if (night) { ctx.save(); ctx.globalCompositeOperation = "lighter"; glow(top[0], top[1] - r * 0.4, s * 0.3, [255, 220, 120], 0.5); ctx.restore(); }
-}
 const LIGHT_COLS = [[255, 70, 60], [80, 220, 120], [255, 210, 80], [90, 160, 255]];
 function drawEaveLights() {
   const m = MARKS[0], { i, j, h } = m, zr = h + 1.08, X0 = i + 0.02, X1 = i + 1.02, Y = V[1] > 0 ? j + 0.95 : j + 0.05;
@@ -3538,21 +3750,6 @@ function drawEaveLights() {
 }
 const SKATERS = [{ off: 0, coat: [200, 50, 50], hat: [240, 240, 240] }, { off: Math.PI * 0.9, coat: [60, 110, 200], hat: [230, 180, 60] }];
 function skaterPos(sk, t) { const a = t * 0.00032 + sk.off; return [LAKE.cx + Math.cos(a) * LAKE.rx * 0.42, LAKE.cy + Math.sin(2 * a) * LAKE.ry * 0.28]; }
-function drawSkater(sk, t) {
-  const [wx, wy] = skaterPos(sk, t), [nx, ny] = skaterPos(sk, t + 60), [x, y, f] = P(wx, wy, WATER_H), [x2] = P(nx, ny, WATER_H);
-  const u = TW * f * cam.zoom * 0.2, face = x2 >= x ? 1 : -1, glide = Math.sin(t * 0.004 + sk.off);
-  ctx.fillStyle = rgba([0, 0, 0], 0.15); ctx.beginPath(); ctx.ellipse(x, y, u * 0.5, u * 0.15, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.save(); ctx.translate(x, y); ctx.scale(face, 1); ctx.rotate(0.12);
-  ctx.lineCap = "round"; ctx.strokeStyle = rgb(lit([40, 40, 52])); ctx.lineWidth = Math.max(1.4, u * 0.16);
-  ctx.beginPath(); ctx.moveTo(0, -u * 0.9); ctx.lineTo(-u * 0.15 + glide * u * 0.25, -u * 0.05); ctx.moveTo(0, -u * 0.9); ctx.lineTo(u * 0.2 - glide * u * 0.35, -u * 0.12 - Math.max(0, -glide) * u * 0.25); ctx.stroke();
-  ctx.strokeStyle = "#c9d2dc"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-u * 0.32 + glide * u * 0.25, 0); ctx.lineTo(u * 0.05 + glide * u * 0.25, 0); ctx.stroke();
-  ctx.fillStyle = rgb(lit(sk.coat)); ctx.beginPath(); ctx.ellipse(0, -u * 1.25, u * 0.28, u * 0.45, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = rgb(lit(sk.coat)); ctx.lineWidth = Math.max(1.3, u * 0.13); ctx.beginPath(); ctx.moveTo(-u * 0.15, -u * 1.45); ctx.lineTo(-u * 0.7, -u * 1.25 + glide * u * 0.1); ctx.moveTo(u * 0.15, -u * 1.45); ctx.lineTo(u * 0.7, -u * 1.6 - glide * u * 0.1); ctx.stroke();
-  ctx.fillStyle = rgb(lit([238, 198, 162])); ctx.beginPath(); ctx.arc(0, -u * 1.95, u * 0.24, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = rgb(lit(sk.hat)); ctx.beginPath(); ctx.arc(0, -u * 2.05, u * 0.24, Math.PI, 0); ctx.fill(); ctx.beginPath(); ctx.arc(0, -u * 2.33, u * 0.09, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = rgb(lit([250, 250, 250])); ctx.fillRect(-u * 0.24, -u * 1.75, u * 0.48, u * 0.09);
-  ctx.restore();
-}
 // summer: birds by day, fireworks by night
 const BIRDS = Array.from({ length: 7 }, (_, k) => ({ k, ox: [0, -0.5, -0.5, -1, -1, -1.5, -1.5][k], oy: [0, -0.45, 0.45, -0.9, 0.9, -1.35, 1.35][k] }));
 function drawBirds(t) {
@@ -3595,7 +3792,7 @@ function seasonalItems(items, t, bias) {
   if (SEASON === "spring") { for (const f of FLOWERS) items.push([depthKey(f.x, f.y, f.h) + 0.03, () => drawFlower(f), f]); if (S.light > 0.6) for (const b of butterflies) items.push([Math.max(depthKey(b.x, b.y, b.z) + 0.4, runwayD(b.x, b.y) < 1 ? RWY_KEY + 0.02 : -1e9), () => drawButterfly(b)]); }
   if (SEASON === "autumn") { for (const f of FALLEN) items.push([depthKey(f.x, f.y, f.h) + 0.01, () => drawFallen(f), f]); for (const p of PUMPKINS) items.push([depthKey(p.x, p.y, p.h) + bias, () => drawPumpkin(p)]); }
   if (SEASON === "winter") {
-    if (XMAS) items.push([depthKey(XMAS.i, XMAS.j, XMAS.h) + bias, () => drawXmasTree(XMAS)]);
+    if (XMAS) items.push([depthKey(XMAS.i, XMAS.j, XMAS.h) + bias, () => { drawXmasTree(XMAS); drawTwinkle(XMAS); }]);
     const m = MARKS[0]; items.push([depthKey(m.i + 0.5, m.j + 0.5, m.h) + bias + 0.12, drawEaveLights]);
     if (S.light > 0.55) for (const sk of SKATERS) { const [x, y] = skaterPos(sk, t); items.push([depthKey(x, y, WATER_H) + 0.08, () => drawSkater(sk, t)]); }
   }
@@ -3717,22 +3914,17 @@ function drawSnowman(sm) {
   ctx.beginPath(); ctx.moveTo(x - u * 0.7, y - u * 2.6); ctx.lineTo(x - u * 1.7, y - u * 3.2); ctx.lineTo(x - u * 1.9, y - u * 3.5); ctx.moveTo(x + u * 0.7, y - u * 2.6); ctx.lineTo(x + u * 1.6, y - u * 3.1); ctx.stroke();
   ctx.strokeStyle = rgb(lit([200, 50, 50])); ctx.lineWidth = Math.max(1.5, u * 0.25); ctx.beginPath(); ctx.moveTo(x - u * 0.55, y - u * 3.2); ctx.lineTo(x + u * 0.55, y - u * 3.2); ctx.lineTo(x + u * 0.45, y - u * 2.6); ctx.stroke();
 }
-const CHIMNEY = (() => { const m = MARKS[0]; return { x: m.i + 0.78, y: m.j + 0.35, z0: m.h + 1.35, z1: m.h + 2.05 }; })();
+const CHIMNEY = (() => { const m = MARKS[0]; return { x: m.i + 0.78, y: m.j + 0.35, z0: m.h + 1.35, z1: m.h + 2.28 }; })();
 const smoke = [];
 function stepSmoke(dt) {
   if (Math.random() < dt * 2.2 && smoke.length < 20) smoke.push({ x: CHIMNEY.x, y: CHIMNEY.y, z: CHIMNEY.z1, t: 0, dx: (Math.random() - 0.5) * 0.1 });
   for (let k = smoke.length - 1; k >= 0; k--) { const p = smoke[k]; p.t += dt; p.z += dt * 0.45; p.x += dt * (0.12 + p.dx); p.y -= dt * 0.05; if (p.t > 4.5) smoke.splice(k, 1); }
 }
-function drawChimney() { drawChimneyBox(); for (const p of smoke) { const [x, y] = P(p.x, p.y, p.z), r = TW * cam.zoom * (0.06 + p.t * 0.05); ctx.fillStyle = rgba(lit([230, 232, 236]), 0.45 * (1 - p.t / 4.5)); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); } }
+function drawChimney() { for (const p of smoke) { const [x, y] = P(p.x, p.y, p.z), r = TW * cam.zoom * (0.06 + p.t * 0.05); ctx.fillStyle = rgba(lit([230, 232, 236]), 0.45 * (1 - p.t / 4.5)); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); } }
 // one puff of smoke with a soft edge
 function drawPuff(p) {
   const [x, y] = P(p.x, p.y, p.z), r = TW * cam.zoom * (0.09 + p.t * 0.075), c = lit([236, 238, 242]), g = ctx.createRadialGradient(x, y, 0, x, y, r);
   g.addColorStop(0, rgba(c, 0.6 * Math.min(1, p.t * 3) * (1 - p.t / 4.5))); g.addColorStop(1, rgba(c, 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-}
-function drawChimneyBox() {
-  const c = CHIMNEY;
-  box(c.x - 0.08, c.y - 0.08, c.x + 0.08, c.y + 0.08, c.z0, c.z1, [150, 90, 70]);
-  box(c.x - 0.1, c.y - 0.1, c.x + 0.1, c.y + 0.1, c.z1 - 0.02, c.z1 + 0.05, [244, 246, 250]);
 }
 // spring: petals on the pond and a duck family
 const POND_PETALS = Array.from({ length: 26 }, (_, k) => ({ a: r2() * 6.28, r: Math.sqrt(r2()) * 0.85, rot: r2() * 6.28, sp: 0.02 + r2() * 0.03, col: [[248, 196, 210], [252, 220, 230], [242, 174, 196]][k % 3] }));
@@ -3766,49 +3958,11 @@ function drawPondLantern(l, t) {
   ctx.fillStyle = "rgba(255,196,110,0.95)"; ctx.fillRect(sx - u * 0.45, sy - u * 1.15, u * 0.9, u * 0.95);
   ctx.save(); ctx.globalCompositeOperation = "lighter"; glow(sx, sy - u * 0.6, u * 4, [255, 170, 80], 0.35); glow(sx, sy + u * 0.6, u * 3, [255, 170, 80], 0.15); ctx.restore();
 }
-function drawFisher(t) {
-  const { x, y, ax, ay } = DOCK, ex = x + ax * 1.1, ey = y + ay * 1.1, [sx, sy, f] = P(ex, ey, WATER_H + 0.14), u = TW * f * cam.zoom * 0.2;
-  const tip = P(ex + ax * 0.9, ey + ay * 0.9, WATER_H + 0.9), bob = P(ex + ax * 1.3, ey + ay * 1.3, WATER_H);
-  const by = bob[1] + Math.sin(t * 0.003) * 1.5;
-  ctx.lineCap = "round";
-  ctx.strokeStyle = rgb(lit([60, 70, 100])); ctx.lineWidth = Math.max(1.5, u * 0.16); ctx.beginPath(); ctx.moveTo(sx, sy - u * 0.15); ctx.lineTo(sx + (tip[0] - sx) * 0.12, sy + u * 0.45); ctx.stroke();
-  ctx.fillStyle = rgb(lit([90, 150, 200])); ctx.beginPath(); ctx.ellipse(sx, sy - u * 0.55, u * 0.28, u * 0.42, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = rgb(lit([238, 198, 162])); ctx.beginPath(); ctx.arc(sx, sy - u * 1.15, u * 0.22, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = rgb(lit([230, 200, 120])); ctx.beginPath(); ctx.ellipse(sx, sy - u * 1.28, u * 0.42, u * 0.1, 0, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(sx, sy - u * 1.3, u * 0.2, Math.PI, 0); ctx.fill();
-  ctx.strokeStyle = rgb(lit([110, 80, 50])); ctx.lineWidth = Math.max(1, u * 0.07); ctx.beginPath(); ctx.moveTo(sx, sy - u * 0.6); ctx.lineTo(tip[0], tip[1]); ctx.stroke();
-  ctx.strokeStyle = "rgba(240,240,240,0.7)"; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(tip[0], tip[1]); ctx.quadraticCurveTo((tip[0] + bob[0]) / 2, (tip[1] + by) / 2 + 6, bob[0], by); ctx.stroke();
-  ctx.fillStyle = "#e33"; ctx.beginPath(); ctx.arc(bob[0], by, Math.max(1.3, u * 0.08), 0, Math.PI * 2); ctx.fill();
-}
-const KITE = (() => { const c = scatter(1, 0)[0] || { x: 6, y: 13, h: 2 }; for (let r = 0; r < 3; r += 0.3) for (let k = 0; k < 12; k++) { const a = k / 12 * 6.28, x = 6.4 + Math.cos(a) * r, y = 13.2 + Math.sin(a) * r; if (okGround(x, y) && !trees.some(t => Math.hypot(t.i - x, t.j - y) < 0.4)) return { x, y, h: hf(x, y) }; } return c; })();
-function drawKiteFlyer(t) {
-  const k = KITE, [sx, sy, f] = P(k.x, k.y, k.h), u = TW * f * cam.zoom * 0.17;
-  ctx.fillStyle = rgb(lit([60, 60, 80])); ctx.fillRect(sx - u * 0.18, sy - u * 0.7, u * 0.12, u * 0.7); ctx.fillRect(sx + u * 0.06, sy - u * 0.7, u * 0.12, u * 0.7);
-  ctx.fillStyle = rgb(lit([240, 200, 60])); ctx.beginPath(); ctx.ellipse(sx, sy - u * 1.1, u * 0.3, u * 0.45, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = rgb(lit([238, 198, 162])); ctx.beginPath(); ctx.arc(sx, sy - u * 1.75, u * 0.24, 0, Math.PI * 2); ctx.fill();
-  const hand = [sx + u * 0.35, sy - u * 1.4];
-  const kx = k.x - 1.6 + Math.sin(t * 0.0006) * 0.5, ky = k.y - 1.8 + Math.cos(t * 0.0005) * 0.4, [kxs, kys] = P(kx, ky, k.h + 6 + Math.sin(t * 0.0011) * 0.5), ks = TW * cam.zoom * 0.3, rot = Math.sin(t * 0.0013) * 0.25;
-  ctx.strokeStyle = "rgba(250,250,250,0.6)"; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(hand[0], hand[1]); ctx.quadraticCurveTo((hand[0] + kxs) / 2 + 20, (hand[1] + kys) / 2 + 10, kxs, kys + ks * 0.6); ctx.stroke();
-  ctx.save(); ctx.translate(kxs, kys); ctx.rotate(rot);
-  ctx.fillStyle = rgb(lit([220, 60, 60])); ctx.beginPath(); ctx.moveTo(0, -ks * 0.7); ctx.lineTo(ks * 0.45, 0); ctx.lineTo(0, ks * 0.6); ctx.lineTo(-ks * 0.45, 0); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = rgb(lit([250, 210, 70])); ctx.beginPath(); ctx.moveTo(0, -ks * 0.7); ctx.lineTo(ks * 0.45, 0); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill(); ctx.beginPath(); ctx.moveTo(0, ks * 0.6); ctx.lineTo(-ks * 0.45, 0); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = rgb(lit([60, 120, 220])); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(0, ks * 0.6); for (let q = 1; q <= 6; q++) ctx.lineTo(Math.sin(t * 0.006 + q) * ks * 0.15, ks * (0.6 + q * 0.18)); ctx.stroke();
-  ctx.restore();
-}
+const KITE = SNOWMAN ? { ...SNOWMAN } : null; // summer: the same open patch, so nothing hides the child
 // autumn: a scarecrow and mushrooms
 const SCARECROW = SNOWMAN ? { ...SNOWMAN } : null; // same open patch the snowman uses in winter
-function drawScarecrow(sc, t) {
-  const [x, y, f] = P(sc.x, sc.y, sc.h), u = TW * f * cam.zoom * 0.15, sway = Math.sin(t * 0.0015) * u * 0.15;
-  ctx.strokeStyle = rgb(lit([110, 80, 50])); ctx.lineWidth = Math.max(1.5, u * 0.22); ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - u * 4.2); ctx.moveTo(x - u * 1.8, y - u * 3.0 + sway); ctx.lineTo(x + u * 1.8, y - u * 3.0 - sway); ctx.stroke();
-  ctx.fillStyle = rgb(lit([120, 150, 90])); ctx.fillRect(x - u * 0.7, y - u * 3.3, u * 1.4, u * 1.7);
-  ctx.fillStyle = rgb(lit([200, 120, 60])); ctx.fillRect(x - u * 1.7, y - u * 3.25 + sway, u * 1.0, u * 0.5); ctx.fillRect(x + u * 0.7, y - u * 3.25 - sway, u * 1.0, u * 0.5);
-  ctx.fillStyle = rgb(lit([236, 200, 110])); for (const sd of [-1, 1]) { ctx.beginPath(); ctx.moveTo(x + sd * u * 1.75, y - u * 3.1); ctx.lineTo(x + sd * u * 2.1, y - u * 3.3); ctx.lineTo(x + sd * u * 2.1, y - u * 2.9); ctx.fill(); }
-  ctx.fillStyle = rgb(lit([236, 214, 170])); ctx.beginPath(); ctx.arc(x, y - u * 3.85, u * 0.55, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = rgb(lit([140, 100, 60])); ctx.beginPath(); ctx.ellipse(x, y - u * 4.3, u * 1.1, u * 0.22, 0, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.moveTo(x - u * 0.5, y - u * 4.3); ctx.lineTo(x, y - u * 5.1); ctx.lineTo(x + u * 0.5, y - u * 4.3); ctx.fill();
-  ctx.fillStyle = "#333"; for (const dx of [-0.2, 0.2]) { ctx.beginPath(); ctx.arc(x + dx * u, y - u * 3.95, u * 0.08, 0, Math.PI * 2); ctx.fill(); }
-}
 const MUSHROOMS = [];
-for (const t of trees) if (t.h < 4.5 && r2() < 0.25) for (let q = 0; q < 3; q++) { const a = r2() * 6.28, r = 0.2 + r2() * 0.25, x = t.i + Math.cos(a) * r, y = t.j + Math.sin(a) * r; if (insideIsland(x, y, 0.95) && lakeD(x, y) > 1.3) MUSHROOMS.push({ x, y, h: hf(x, y), s: 0.7 + r2() * 0.6, red: r2() < 0.6 }); }
+for (const t of trees) if (t.h < 4.5 && r2() < 0.25) for (let q = 0; q < 3; q++) { const a = r2() * 6.28, r = 0.2 + r2() * 0.25, x = t.i + Math.cos(a) * r, y = t.j + Math.sin(a) * r; if (!t.gone && insideIsland(x, y, 0.95) && lakeD(x, y) > 1.3 && climbAt(x, y)[0] > 0.35) MUSHROOMS.push({ x, y, h: hf(x, y), s: 0.7 + r2() * 0.6, red: r2() < 0.6 }); }
 function drawMushroom(m) {
   const [x, y] = P(m.x, m.y, m.h), u = TW * cam.zoom * 0.05 * m.s;
   ctx.fillStyle = rgb(lit([240, 230, 210])); ctx.fillRect(x - u * 0.25, y - u * 1.0, u * 0.5, u);
@@ -3825,10 +3979,10 @@ function moreSeasonalItems(items, t, bias) {
   }
   if (SEASON === "summer") {
     if (S.light < 0.6) for (const l of LANTERNS) items.push([depthKey(LAKE.cx, LAKE.cy, WATER_H) + 0.06, () => drawPondLantern(l, t)]);
-    if (S.light > 0.55 && KITE) items.push([depthKey(KITE.x, KITE.y, KITE.h) + bias, () => drawKiteFlyer(t)]);
+    if (S.light > 0.55 && KITE) items.push([depthKey(KITE.x, KITE.y, KITE.h) + bias, () => { drawKiteKid(); drawKite3(t); drawKiteString(t); }]);
   }
   if (SEASON === "autumn") {
-    if (SCARECROW) items.push([depthKey(SCARECROW.x, SCARECROW.y, SCARECROW.h) + bias, () => drawScarecrow(SCARECROW, t)]);
+    if (SCARECROW) items.push([depthKey(SCARECROW.x, SCARECROW.y, SCARECROW.h) + bias, () => drawScarecrow(SCARECROW), SCARECROW]);
     for (const mu of MUSHROOMS) items.push([depthKey(mu.x, mu.y, mu.h) + 0.05, () => drawMushroom(mu), mu]);
   }
 }
