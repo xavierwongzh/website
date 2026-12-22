@@ -481,29 +481,34 @@ CAVE.h = hRaw(CAVE.x, CAVE.y);
 const ZEN = { x0: 14.3, x1: 16.2, y0: 5.4, y1: 6.9 };
 ZEN.cx = (ZEN.x0 + ZEN.x1) / 2; ZEN.cy = (ZEN.y0 + ZEN.y1) / 2; ZEN.h = hRaw(ZEN.cx, ZEN.cy);
 const zenD = (x, y) => Math.hypot(Math.max(ZEN.x0 - x, 0, x - ZEN.x1), Math.max(ZEN.y0 - y, 0, y - ZEN.y1));
-// paths: stepping stones from the cabin to the pavilion, then a log trail that winds up to the gate
+// a log trail sweeps in from the grass by the cabin and climbs past the pavilion to the gate
 const bez = (a, c, b, t) => [(1 - t) * (1 - t) * a[0] + 2 * (1 - t) * t * c[0] + t * t * b[0], (1 - t) * (1 - t) * a[1] + 2 * (1 - t) * t * c[1] + t * t * b[1]];
+// (stepping stones once ran along this line; trees still keep off it, so the wood stays as it was planted)
 const STONE_A = [15.0, 11.0], STONE_C = [15.0, 9.4], STONE_B = [13.05, 9.75];
 const sampleBez = (a, c, b, n) => Array.from({ length: n + 1 }, (_, k) => bez(a, c, b, k / n));
 const STONE_LINE = sampleBez(STONE_A, STONE_C, STONE_B, 40);
 const lineD = (L, x, y) => { let d = 1e9; for (const q of L) d = Math.min(d, Math.hypot(q[0] - x, q[1] - y)); return d; };
 const CLIMB = (() => {
-  const K = [[13.8, 9.3], [13.6, 8.72], [13.14, 8.26], [12.56, 7.92], [12.02, 7.6], [11.63, 7.26], [11.5, 6.72]], pts = [];
+  const K = [[15.05, 9.72], [14.5, 9.5], [13.98, 9.25], [13.66, 8.95], [13.36, 8.62], [13.02, 8.28], [12.68, 8.04], [12.38, 7.86], [12.06, 7.66], [11.8, 7.42], [11.55, 7.12], [11.5, 6.72]], pts = [];
   const at = (q, t, c) => { const [a, b, d, e] = [-1, 0, 1, 2].map(o => K[clamp(q + o, 0, K.length - 1)][c]); return 0.5 * (2 * b + (d - a) * t + (2 * a - 5 * b + 4 * d - e) * t * t + (3 * b - a - 3 * d + e) * t * t * t); };
   for (let q = 0; q < K.length - 1; q++) for (let k = 0; k < 14; k++) pts.push([at(q, k / 14, 0), at(q, k / 14, 1), 0]);
   pts.push([...K[K.length - 1], 0]); let len = 0; for (let k = 1; k < pts.length; k++) pts[k][2] = len += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
-  return { pts, len, h0: hRaw(...K[0]), h1: MARKS[2].flat, top: 0.34 };
+  return { pts, len, knee: pts[28][2], h0: hRaw(...K[0]), hk: hRaw(...K[2]), h1: MARKS[2].flat, top: 0.8 };
 })();
-// how high the path is, s along it; the last stretch, under the gate, is level
-const climbH = s => lerp(CLIMB.h0, CLIMB.h1, clamp(s / (CLIMB.len - CLIMB.top), 0, 1));
-function climbAt(x, y) { let d = 1e9, s = 0; if (x < 10.6 || x > 14.6 || y < 5.8 || y > 10.2) return [9, 0]; for (const p of CLIMB.pts) { const q = Math.hypot(p[0] - x, p[1] - y); if (q < d) { d = q; s = p[2]; } } return [d, s]; }
+// how high the path is, s along it: nearly level over the grass, then from the knee a steady climb; the last stretch,
+// under the gate, is level again
+const climbH = s => s < CLIMB.knee ? lerp(CLIMB.h0, CLIMB.hk, clamp(s / CLIMB.knee, 0, 1)) : lerp(CLIMB.hk, CLIMB.h1, clamp((s - CLIMB.knee) / (CLIMB.len - CLIMB.top - CLIMB.knee), 0, 1));
+function climbAt(x, y) { let d = 1e9, s = 0; if (x < 10.6 || x > 15.8 || y < 5.8 || y > 10.8) return [9, 0]; for (const p of CLIMB.pts) { const q = Math.hypot(p[0] - x, p[1] - y); if (q < d) { d = q; s = p[2]; } } return [d, s]; }
 function hf(x, y) {
   let h = hRaw(x, y);
   { const d = Math.hypot(x - CAVE.x, y - CAVE.y); if (d < 2.0) h = lerp(h, CAVE.h, smooth(2.0, 1.45, d)); }
   { const d = zenD(x, y); if (d < 1.1) { h = lerp(h, ZEN.h, smooth(1.1, 0.5, d)); } }
   const rw = runwayD(x, y); if (rw < 1.5) h = lerp(h, RUNWAY.h, smooth(1.5, 0.8, rw));
   for (const m of MARKS) { const d = Math.hypot(x - m.i - 0.5, y - m.j - 0.5); if (d < 1.05) h = lerp(h, m.flat, smooth(1.05, 0.6, d)); }
-  if (NEWLAND) { const [d, s] = climbAt(x, y); if (d < 0.78) h = lerp(h, climbH(s) - 0.1, smooth(0.78, 0.34, d)); }
+  if (NEWLAND) {
+    const [d, s] = climbAt(x, y), g = MARKS[2], e = Math.hypot(g.i + 0.5 - x, g.j + 0.5 - y); if (d < 0.78) h = lerp(h, climbH(s) - 0.1, smooth(0.78, 0.34, d));
+    if (e < 1.1) h = lerp(h, g.flat, smooth(1.1, 0.7, e)); // room for the paving
+  }
   return h;
 }
 function insideIsland(x, y, s = 1) { const a = Math.atan2(y - ICY, x - ICX); return Math.hypot(x - ICX, y - ICY) < rimR(a) * s; }
@@ -1246,27 +1251,6 @@ function trailAt(s) {
   return [lerp(a[0], b[0], u), lerp(a[1], b[1], u), Math.atan2(o[1] - i[1], o[0] - i[0])];
 }
 
-// stepping stones
-const STONES = (() => {
-  const out = []; let acc = 0.2;
-  for (let k = 1; k < STONE_LINE.length; k++) {
-    const a = STONE_LINE[k - 1], b = STONE_LINE[k], l = Math.hypot(b[0] - a[0], b[1] - a[1]); acc += l;
-    if (acc >= 0.36) { acc = 0; const j = (hash(k, 9) - 0.5) * 0.12, nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l; out.push({ x: b[0] + nx * j, y: b[1] + ny * j, r: 0.16 + hash(k, 4) * 0.05, rot: hash(k, 1) * 3, col: [168, 164, 156].map(c => c * (0.9 + hash(k, 6) * 0.16)) }); }
-  }
-  for (const s2 of out) s2.h = hf(s2.x, s2.y);
-  return out.filter(s2 => lakeD(s2.x, s2.y) > 1.35 && insideIsland(s2.x, s2.y, 0.9) && Math.abs(hf(s2.x + 0.2, s2.y) - hf(s2.x - 0.2, s2.y)) + Math.abs(hf(s2.x, s2.y + 0.2) - hf(s2.x, s2.y - 0.2)) < 0.5 && !MARKS.some(m => Math.hypot(m.i + 0.5 - s2.x, m.j + 0.5 - s2.y) < 0.75));
-})();
-function drawStone(s2) {
-  const pts = Array.from({ length: 9 }, (_, q) => { const a = s2.rot + q / 9 * Math.PI * 2, r = s2.r * (0.85 + hash(q, s2.rot * 10) * 0.25); return [s2.x + Math.cos(a) * r, s2.y + Math.sin(a) * r * 0.85]; });
-  if (CAP) {
-    const top = pts.map(([x, y]) => [s2.x + (x - s2.x) * 0.9, s2.y + (y - s2.y) * 0.9, meshH(x, y) + 0.085]);
-    flat3(top, SEASON === "winter" ? [226, 231, 238] : s2.col);
-    pts.forEach(([x, y], q) => { const n = (q + 1) % pts.length; CAP.face([[x, y, meshH(x, y) - 0.04], [...pts[n], meshH(...pts[n]) - 0.04], top[n], top[q]], s2.col.map(c => c * 0.86)); });
-    return;
-  }
-  poly(pts.map(([x, y]) => P(x, y, hf(x, y) + 0.02)), rgb(lit(s2.col.map(c => c * 0.75))));
-  poly(pts.map(([x, y]) => P(x, y, hf(x, y) + 0.07)), rgb(lit(s2.col, 1.04)));
-}
 // dock: off the shore between the cabin and the front of the pond, reaching toward the middle
 const DOCK = (() => {
   const ang = 0.62, k = Math.round(((ang + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2) * SHORE.length) % SHORE.length;
@@ -1657,7 +1641,7 @@ function renderScene(t) {
   const bias = 0.35;
   for (const tr of trees) if (!hidden(tr)) items.push([depthKey(tr.i, tr.j, tr.h) + bias, () => drawTreeCached(tr), tr]);
   for (const m of MARKS) items.push([depthKey(m.i + 0.5, m.j + 0.5, m.h) + bias + 0.1, () => drawMark(m), m]);
-  for (const q of TRAIL_PARTS) { const s = Math.max(0, q[0]) / TRAIL_LOGS * TRAIL_END, [x, y] = trailAt(s); items.push([depthKey(x, y, climbH(s)) + 0.5, () => drawSteps(q), q]); }
+  for (const q of TRAIL_PARTS) { const s = q[0] < TRAIL_LEAD ? Math.max(0, q[0]) / TRAIL_LEAD * CLIMB.knee : lerp(CLIMB.knee, TRAIL_END, (q[0] - TRAIL_LEAD) / (TRAIL_LOGS - TRAIL_LEAD)), [x, y] = trailAt(s); items.push([depthKey(x, y, climbH(s)) + 0.5, () => drawSteps(q), q]); }
   for (const q of POND_EDGE.rocks) items.push([depthKey(q.x, q.y, q.h) + bias * 0.6, () => drawRock(q), q]);
   for (const q of POND_EDGE.tufts) items.push([depthKey(q.x, q.y, q.h) + bias, () => drawReeds(q), q]);
   if (SEASON !== "winter") for (const q of POND_EDGE.pads) items.push([depthKey(q.x, q.y, WATER_H) + 0.06, () => drawLily(q), q]);
@@ -1673,7 +1657,6 @@ function renderScene(t) {
   items.push([frontKey([[-0.6, -0.55], [0.8, -0.55], [0.8, 0.55], [-0.6, 0.55]].map(([u, v]) => CW([u, v, 0])), CAVE.h) + 0.05, () => { drawDeskSpot(); drawMe(t); drawDeskCode(t); }]);
   items.push([frontKey(MINI_RIM, MINI.h) + 0.05, () => drawMiniPond(t)]);
   items.push([depthKey(SWING.x, SWING.y, SWING.z - SWING.rope) + 0.35, drawSwing]);
-  for (const s2 of STONES) items.push([depthKey(s2.x, s2.y, s2.h) + 0.25, () => drawStone(s2), s2]);
   items.push([depthKey(DOCK.x + DOCK.ax * 0.4, DOCK.y + DOCK.ay * 0.4, WATER_H) + 0.35, drawDockParts, DOCK]);
   const zk = frontKey([[ZEN.x0 - 0.1, ZEN.y0 - 0.1], [ZEN.x1 + 0.1, ZEN.y0 - 0.1], [ZEN.x1 + 0.1, ZEN.y1 + 0.1], [ZEN.x0 - 0.1, ZEN.y1 + 0.1]], ZEN.h) + 0.05;
   items.push([zk, () => { drawZen(t); ZEN_ROCKS.map((r, k) => [depthKey(r[0], r[1], ZEN.h), k]).sort((a, b) => a[0] - b[0]).forEach(([, k]) => drawZenRock(k)); drawZenFront(); }, ZEN]);
@@ -2567,6 +2550,25 @@ function makeTorii(S2, snow) {
   for (const x of [-0.09, 0.09]) S2.tube([[x, 0.052, 0.5], [x, 0.054, 0.42]], [0.007, 0.014], [214, 184, 116], 7);
 }
 // a stone lantern: six-sided, with a curled roof and a jewel on top
+// The paving under the gate: flat stones of all shapes fitted together inside a rounded edge. Each is the patch of
+// ground nearest its own middle, trimmed a little all round to leave the joints.
+function makePaving(S2, season) {
+  const snow = season === "winter", rx = 0.58, ry = 0.6, edge = Array.from({ length: 22 }, (_, k) => { const a = k / 22 * 6.2832, q = 0.95 + 0.05 * hash(k, 77); return [Math.cos(a) * rx * q, Math.sin(a) * ry * q]; }), all = [];
+  // keep the part of a shape on the near side of the line through m, facing d
+  const trim = (pts, m, d) => { const out = [], side = p => (p[0] - m[0]) * d[0] + (p[1] - m[1]) * d[1]; pts.forEach((p, k) => { const q = pts[(k + 1) % pts.length], a = side(p), b = side(q); if (a <= 0) out.push(p); if (a * b < 0) { const u = a / (a - b); out.push([lerp(p[0], q[0], u), lerp(p[1], q[1], u)]); } }); return out; };
+  for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) { const x = (i + (j & 1) * 0.5 + (hash(i + 9, j) - 0.5) * 0.62) * 0.205, y = (j + (hash(j, i + 9) - 0.5) * 0.62) * 0.185; if ((x / rx) ** 2 + (y / ry) ** 2 < 1.05) all.push([x, y]); }
+  const joint = snow ? [214, 220, 230] : { spring: [118, 124, 82], summer: [112, 120, 78], autumn: [138, 118, 84] }[season];
+  S2.poly(edge.map(([x, y]) => [x * 0.985, y * 0.985, 0.004]), joint);
+  const cell = (m, mids) => { let pts = edge; for (const o of mids) if (o !== m) { const d = v3.unit([o[0] - m[0], o[1] - m[1], 0]); pts = trim(pts, [(m[0] + o[0]) / 2 - d[0] * 0.008, (m[1] + o[1]) / 2 - d[1] * 0.008], d); } return pts; };
+  const size = pts => pts.reduce((a, p, q) => { const n = pts[(q + 1) % pts.length]; return a + p[0] * n[1] - n[0] * p[1]; }, 0) / 2, mids = all.filter(m => size(cell(m, all)) > 0.013); // slivers are left to their neighbours
+  mids.forEach((m, k) => {
+    const pts = cell(m, mids); if (pts.length < 3) return;
+    const c = [0, 1].map(e => pts.reduce((a, p) => a + p[e], 0) / pts.length), g = hash(m[0] * 31, m[1] * 27), top = 0.02 + 0.008 * hash(k, 6), col = shadeC(mixC([158, 154, 148], [150, 138, 124], hash(m[1] * 23, m[0] * 19)), 0.88 + 0.24 * g), face = snow ? (g > 0.22 ? SNOW : [188, 194, 204]) : col;
+    const rim = pts.map(p => [lerp(p[0], c[0], 0.09), lerp(p[1], c[1], 0.09), top]);
+    rim.forEach((p, q) => S2.poly([[c[0], c[1], top + 0.002], p, rim[(q + 1) % rim.length]], face));
+    pts.forEach((p, q) => { const n = (q + 1) % pts.length, a = [p[0], p[1], top - 0.01], b = [pts[n][0], pts[n][1], top - 0.01]; S2.poly([a, b, rim[n], rim[q]], shadeC(face, 1.05)); S2.poly([[p[0], p[1], -0.16], [pts[n][0], pts[n][1], -0.16], b, a], shadeC(col, 0.74)); });
+  });
+}
 function makeToro(S2, snow, night) {
   const st = [168, 164, 158], hex = { flat: true }, moss = (c, k) => mixC(c, [122, 138, 92], k), paper = [255, 226, 176];
   S2.lathe(0, 0, [[0.235, -0.06], [0.235, 0.03], [0.21, 0.05], [0, 0.05]], shadeC(st, 0.86), 6, hex); S2.lathe(0, 0, [[0.17, 0.045], [0.17, 0.075], [0.13, 0.1], [0.085, 0.115], [0, 0.116]], (i, j) => moss(st, snow ? 0 : 0.35 * hash(j, i)), 6, hex);
@@ -2910,24 +2912,24 @@ function drawDockParts() {
 // The trail up to the gate: rough logs bedded in trodden earth, only their upper halves showing, held by stakes and
 // stones, with grass along the edges. It is made in lengths, from one log to another, so that the 2D
 // painter can fit each length in behind whatever stands in front of it.
-const TRAIL_LOGS = 16, TRAIL_END = CLIMB.len - CLIMB.top * 0.9, TRAIL_PARTS = [[-1, 3], [3, 7], [7, 11], [11, TRAIL_LOGS]];
+const TRAIL_LEAD = 3, TRAIL_LOGS = 18, TRAIL_END = CLIMB.len - 0.68, TRAIL_PARTS = [[-1, 1], [1, 4], [4, 8], [8, 12], [12, TRAIL_LOGS]];
 function drawSteps([from, to]) {
   const season = SEASON, snow = season === "winter", [ox, oy] = [12.5, 8], oz = MARKS[2].h;
   place3(model("trail" + from + season, S2 => {
-    const end = TRAIL_END, n = TRAIL_LOGS, run = end / n;
+    const end = TRAIL_END, n = TRAIL_LOGS, run = (end - CLIMB.knee) / (n - TRAIL_LEAD), lead = CLIMB.knee / TRAIL_LEAD;
     const EARTH = snow ? [226, 228, 232] : { spring: [170, 132, 90], summer: [170, 134, 92], autumn: [172, 131, 88] }[season], PALE = snow ? [240, 243, 248] : shadeC(EARTH, 1.12);
-    const z = h => (h - oz) * ZU, half = s => 0.262 - 0.045 * s / end + 0.03 * Math.sin(s * 5.1) + 0.02 * Math.sin(s * 11.3 + 1);
+    const z = h => (h - oz) * ZU, half = s => (0.262 - 0.045 * s / end) * (0.8 + 0.2 * smooth(0, 0.9, s)) + 0.03 * Math.sin(s * 5.1) + 0.02 * Math.sin(s * 11.3 + 1);
     // a point beside the trail: s along it, d to its left
     const at = (s, d) => { const [x, y, a] = trailAt(clamp(s, 0, CLIMB.len)); return [x - Math.sin(a) * d - ox, y + Math.cos(a) * d - oy]; }, land = p => z(hf(p[0] + ox, p[1] + oy));
     // the logs, no two alike: where each lies, how thick it is and how high its top comes
     const logs = Array.from({ length: n + 1 }, (_, k) => {
-      const h = q => hash(k * 1.7 + 3, q), s = k === n ? end + 0.12 : (k + (k ? (h(12) - 0.5) * 0.36 : 0)) * run, kind = k === n ? 0 : [0, 1, 0, 2, 1, 3, 0, 1][(k * 5 + 1) % 8]; // round, split, a pair of poles, old and thin
+      const h = q => hash(k * 1.7 + 3, q), j = (h(12) - 0.5) * 0.36, s = k === n ? end + 0.12 : k < TRAIL_LEAD ? (k + 0.35 + j) * lead : CLIMB.knee + (k - TRAIL_LEAD + j) * run, kind = k === n ? 0 : [0, 1, 0, 2, 1, 3, 0, 1][(k * 5 + 1) % 8]; // round, split, a pair of poles, old and thin
       const r = [0.043, 0.052, 0.028, 0.034][kind] + 0.01 * h(1), up = r * [0.86, 0.6, 0.95, 0.9][kind]; return { h, s, kind, r, up, top: z(climbH(clamp(s, 0, CLIMB.len))) + (k === n ? -0.05 : 0.03) };
     });
     // trodden earth from one log up to the next: it lies level with the top of the lower one and banks up against the
     // upper one, dished in the middle and running out into the slope on both sides
     for (let k = from; k < to; k++) {
-      const A = k < 0 ? null : logs[k], B = logs[k + 1], s0 = A ? A.s : -run, foot = B.top - B.up * 1.25, W2 = [-1.62, -1.24, -0.95, -0.48, 0, 0.48, 0.95, 1.24, 1.62], U = [0, 0.14, 0.42, 0.72, 0.9, 1], V2 = [0, 0.02, 0.13, 0.4, 0.8, 1], P2 = [];
+      const A = k < 0 ? null : logs[k], B = logs[k + 1], s0 = A ? A.s : 0, foot = B.top - B.up * 1.25, W2 = [-1.62, -1.24, -0.95, -0.48, 0, 0.48, 0.95, 1.24, 1.62], U = [0, 0.14, 0.42, 0.72, 0.9, 1], V2 = [0, 0.02, 0.13, 0.4, 0.8, 1], P2 = [];
       for (let i = 0; i <= 5; i++) P2.push(W2.map((w, j) => {
         const s = lerp(s0, B.s, U[i]), p = at(s, w * half(s) * (1 + 0.12 * (hash(k * 3 + i, j) - 0.5))), g = land(p), a = Math.abs(w), rough = (hash(k + 40, i * 9 + j) - 0.5) * (i && i < 5 ? 0.012 : 0);
         const t = A ? lerp(A.top - 0.007, foot, V2[i]) : lerp(g + 0.004, Math.max(g + 0.01, foot), V2[i]);
@@ -2966,11 +2968,11 @@ function drawSteps([from, to]) {
       }
     }
     // a bare old branch lying on the lower side
-    if (from <= 4 && to > 4) { const A = end * 0.36, q = [[0, 0.44, 0.0], [0.1, 0.47, 0.075], [0.24, 0.46, 0.06], [0.38, 0.5, 0.1], [0.5, 0.47, 0.03]].map(([a, d, up]) => { const p = at(A + a, d); return [p[0], p[1], land(p) + up]; }), w = (u, v) => shadeC(snow && v > 0.6 ? SNOW : [140, 118, 98], 0.8 + 0.3 * hash(Math.round(u * 8), Math.round(v * 3)));
+    if (from === 4) { const A = CLIMB.knee + 0.95, q = [[0, 0.44, 0.0], [0.1, 0.47, 0.075], [0.24, 0.46, 0.06], [0.38, 0.5, 0.1], [0.5, 0.47, 0.03]].map(([a, d, up]) => { const p = at(A + a, d); return [p[0], p[1], land(p) + up]; }), w = (u, v) => shadeC(snow && v > 0.6 ? SNOW : [140, 118, 98], 0.8 + 0.3 * hash(Math.round(u * 8), Math.round(v * 3)));
       S2.tube(q, [0.026, 0.044, 0.05, 0.034, 0.012], w, 9); S2.tube([q[2], [q[2][0] + 0.03, q[2][1] - 0.02, q[2][2] + 0.1], [q[2][0] + 0.01, q[2][1] - 0.07, q[2][2] + 0.17]], [0.026, 0.018, 0.005], w, 7); S2.tube([q[3], [q[3][0] - 0.05, q[3][1] + 0.01, q[3][2] + 0.07], [q[3][0] - 0.12, q[3][1] + 0.03, q[3][2] + 0.09]], [0.02, 0.013, 0.004], w, 7); }
     // tufts of grass leaning over the edges, a few pebbles, and in autumn some fallen leaves
     const blade = { spring: [126, 172, 82], summer: [104, 154, 70], autumn: [196, 166, 74], winter: [190, 176, 144] }[season];
-    for (let k = 0; k < 46; k++) {
+    for (let k = 0; k < 58; k++) {
       const s = hash(k, 61) * end; if (s < (from < 0 ? 0 : logs[from].s) || s >= logs[to].s) continue; const sg = k % 2 ? 1 : -1, p = at(s, sg * half(s) * (1.28 + 0.5 * hash(k, 62))), g = land(p) - 0.015, big = 0.75 + 0.6 * hash(k, 63); if (snow && k % 3) continue;
       for (let q = 0; q < 6; q++) { const a = hash(q, k + 70) * 6.283, b = (0.03 + 0.05 * hash(k, q)) * big, l = (0.07 + 0.07 * hash(q + 4, k)) * big, x = p[0] + Math.cos(a) * 0.018, y = p[1] + Math.sin(a) * 0.018; S2.tube([[x, y, g], [x + Math.cos(a) * b * 0.4, y + Math.sin(a) * b * 0.4, g + l * 0.7], [x + Math.cos(a) * b, y + Math.sin(a) * b, g + l]], [[0.0085, 0.004], [0.007, 0.0035], [0.001, 0.001]], shadeC(blade, 0.84 + 0.32 * hash(q, k + 3)), 4, { ends: false }); }
     }
@@ -3072,7 +3074,7 @@ function drawMark(m) {
   if (m.kind === "cabin") { place3(model("cabin" + k, S2 => makeCabin(S2, snow, night)), x, y, h); m.glowW = [[x + 0.02, y + 0.4, h + 0.68], [x + 0.02, y - 0.4, h + 0.68], [x + 0.5, y + 0.1, h + 0.64]]; m.topW = [x, y, h + 2.2]; }
   else if (m.kind === "pavilion") { place3(model("pagoda" + k, S2 => makePagoda(S2, snow, night)), x, y, h); m.glowW = [[x, y, h + 0.82]]; m.topW = [x, y, h + 2.85]; }
   else if (m.kind === "torii") {
-    place3(model("torii" + snow, S2 => makeTorii(S2, snow)), x, y, h); place3(model("toro" + k, S2 => makeToro(S2, snow, night)), x, y - 0.42, h, 0, 0.5); m.glowW = [[x, y - 0.42, h + 0.54]]; m.topW = [x, y, h + 1.85];
+    const up = h + 0.022 / ZU; place3(model("paving" + SEASON, S2 => makePaving(S2, SEASON)), x, y, h); place3(model("torii" + snow, S2 => makeTorii(S2, snow)), x, y, up); place3(model("toro" + k, S2 => makeToro(S2, snow, night)), x, y - 0.42, up, 0, 0.5); m.glowW = [[x, y - 0.42, h + 0.54]]; m.topW = [x, y, h + 1.85];
   } else { place3(model("toro" + k, S2 => makeToro(S2, snow, night)), x, y, h, 0, 0.98); place3(model("postbox" + snow, S2 => makePostbox(S2, snow)), x + 0.47, y - 0.2, h, 0.62, 1.02); m.glowW = [[x, y, h + 1.08]]; m.topW = [x, y, h + 2.05]; }
 }
 // ---------- set-up ----------
@@ -3216,7 +3218,6 @@ function glBuildSeason() {
   put(0.07, () => TRAIL_PARTS.forEach(drawSteps)); put(0.2, drawRunway); put(0.1, drawTower);
   put(0.14, drawDeskSpot); put(0.18, drawMiniPond); put(0.06, drawDockParts);
   put(0.03, () => { POND_EDGE.rocks.forEach(drawRock); POND_EDGE.tufts.forEach(drawReeds); if (SEASON !== "winter") POND_EDGE.pads.forEach(drawLily); });
-  for (const s2 of STONES) put(0.12, () => drawStone(s2));
   put(0.12, () => { drawZen(); ZEN_ROCKS.forEach((_, k) => drawZenRock(k)); drawZenFront(); });
   if (SEASON === "winter") { if (XMAS) put(0.08, () => drawXmasTree(XMAS)); if (SNOWMAN) put(0.05, () => snowman3(SNOWMAN)); }
   if (SEASON === "summer" && KITE && !isNight()) put(0.08, drawKiteKid); if (SEASON === "autumn" && SCARECROW) put(0.08, () => drawScarecrow(SCARECROW));
@@ -3250,7 +3251,7 @@ function glGrass() {
     for (let k = 0; k < n; k++) {
       const x = ICX + (hash(k * 1.37, 2.1) * 2 - 1) * 9.8, y = ICY + (hash(k * 0.73, 7.9) * 2 - 1) * 9.8;
       if (!insideIsland(x, y, 0.975) || lakeD(x, y) < 1.18 || runwayD(x, y) < 0.3 || zenD(x, y) < 0.12 || riverInfo(x, y)[0] < 0.32) continue;
-      if (MARKS.some(m => Math.abs(m.i + 0.5 - x) < 0.6 && Math.abs(m.j + 0.55 - y) < 0.66) || Math.hypot(x - CAVE.x, y - CAVE.y) < 0.85 || Math.hypot(x - MINI.x, y - MINI.y) < 0.5 || Math.hypot(x - TOWER[0], y - TOWER[1]) < 0.26 || climbAt(x, y)[0] < 0.36 || (Math.hypot(x - DOCK.x + DOCK.ax * 0.45, y - DOCK.y + DOCK.ay * 0.45) < 0.36) || STONES.some(s => Math.hypot(s.x - x, s.y - y) < s.r + 0.05)) continue;
+      if (MARKS.some(m => Math.abs(m.i + 0.5 - x) < 0.6 && Math.abs(m.j + 0.55 - y) < 0.66) || Math.hypot(x - CAVE.x, y - CAVE.y) < 0.85 || Math.hypot(x - MINI.x, y - MINI.y) < 0.5 || Math.hypot(x - TOWER[0], y - TOWER[1]) < 0.26 || climbAt(x, y)[0] < 0.36 || (Math.hypot(x - DOCK.x + DOCK.ax * 0.45, y - DOCK.y + DOCK.ay * 0.45) < 0.36)) continue;
       const m = GRID(x, y); if (!m || m.t.n[2] < 0.72 || m.h > 4.9) continue;
       const patch = Math.sin(x * 1.9 + 0.7) * Math.cos(y * 2.3) + 0.6 * Math.sin(x * 4.1 - y * 3.3); if (hash(k, 3.3) > 0.42 + patch * 0.4 - smooth(3.4, 4.9, m.h) * 0.4) continue;
       GRASS_SPOTS.push([x, y, m.h - 0.01, 0.6 + hash(k, 5.5) * 0.65, m.t, hash(k, 8.1)]);
@@ -3950,7 +3951,7 @@ function drawSnowfall() {
 // winter: a snowman and chimney smoke
 const SNOWMAN = (() => {
   // the most open patch of ground on the front half of the island, away from trees and landmarks
-  const blockers = [...trees.map(t => [t.i, t.j]), ...MARKS.map(m => [m.i + 0.5, m.j + 0.5]), ...STONES.map(s => [s.x, s.y]), [XMAS.x, XMAS.y], [DOCK.x, DOCK.y]];
+  const blockers = [...trees.map(t => [t.i, t.j]), ...MARKS.map(m => [m.i + 0.5, m.j + 0.5]), [XMAS.x, XMAS.y], [DOCK.x, DOCK.y]];
   let best = null, bestD = 0;
   for (let x = 4; x <= 17; x += 0.25) for (let y = 4; y <= 17; y += 0.25) {
     if (x + y < 20 || !okGround(x, y)) continue;
