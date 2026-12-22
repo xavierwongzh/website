@@ -667,11 +667,13 @@
   // cut-out: how much of every dot it covers, and its colour in plain daylight. Every frame the cut-outs
   // are laid into two sheets of dots, leaning with the breeze, with the light of the hour on them:
   // `mid` goes behind the swing, `near` in front of everything.
+  // The vines keep the tree's own colours, so they belong to it: in flower in spring, with a few new leaves
+  // (`sprig`) among the blossom, green in summer, turned in autumn, and bare stems under snow in winter.
   const PLANT = {
-    spring: { fern: [[126, 186, 78], [106, 170, 74], [152, 202, 96]], ivy: [[96, 160, 72], [126, 184, 86], [82, 144, 68]], reed: [[120, 176, 84], [150, 196, 98]] },
-    summer: { fern: [[70, 144, 62], [92, 162, 66], [56, 124, 58]], ivy: [[54, 122, 56], [80, 146, 64], [44, 104, 52]], reed: [[92, 150, 70], [126, 172, 78]] },
-    autumn: { fern: [[178, 126, 52], [150, 92, 42], [128, 132, 60], [196, 148, 62]], ivy: [[122, 128, 56], [188, 134, 50], [178, 84, 40], [142, 112, 48]], reed: [[190, 156, 84], [164, 126, 66]] },
-    winter: { fern: [[150, 138, 112], [122, 128, 108]], ivy: [[84, 112, 90], [104, 126, 102]], reed: [[176, 156, 118], [150, 132, 102]] },
+    spring: { fern: [[126, 186, 78], [106, 170, 74], [152, 202, 96]], vine: [[236, 146, 186], [246, 178, 208], [214, 108, 158], [250, 200, 220]], sprig: [[146, 176, 92], [168, 192, 108]], reed: [[120, 176, 84], [150, 196, 98]] },
+    summer: { fern: [[70, 144, 62], [92, 162, 66], [56, 124, 58]], vine: [[54, 122, 56], [80, 146, 64], [44, 104, 52]], reed: [[92, 150, 70], [126, 172, 78]] },
+    autumn: { fern: [[178, 126, 52], [150, 92, 42], [128, 132, 60], [196, 148, 62]], vine: [[214, 100, 38], [234, 142, 50], [180, 62, 34], [222, 118, 42]], reed: [[190, 156, 84], [164, 126, 66]] },
+    winter: { fern: [[150, 138, 112], [122, 128, 108]], vine: [[140, 114, 90]], reed: [[176, 156, 118], [150, 132, 102]] },
   };
   const FROST = [236, 241, 250];
   let plants = [], plantKey = "", midP = new Float32Array(0), nearP = new Float32Array(0), hangA = new Float32Array(0), castFrom = 0;
@@ -713,22 +715,59 @@
     }
     if (r > cw * 5) { g.strokeStyle = rgba([c[0] * k * 1.2, c[1] * k * 1.2, c[2] * k * 1.1]); g.lineWidth = cw * 0.8; g.beginPath(); g.moveTo(x, y); g.lineTo(x + cx * r * 1.2, y + cy * r * 1.2); g.stroke(); }
   }
+  // a vine in flower: small blossoms crowded round the stem, thinning to a tip, dark at the back and lit
+  // on the left like the fronds beside it, with a new leaf here and there
+  function bloomStem(g, R, pts, r, P, kAt) {
+    const n = pts.length - 1, z = Math.max(cw * 1.25, r * 0.36), per = Math.max(1, Math.round(Math.abs(pts[n][1] - pts[0][1]) / n / z * 2.6));
+    for (const front of [0, 1]) for (let q = 0; q < n; q++) for (let m = 0; m < per; m++) {
+      const u = (q + m / per) / n, f = m / per, x = mix(pts[q][0], pts[q + 1][0], f), y = mix(pts[q][1], pts[q + 1][1], f);
+      const w = r * (1.3 - 0.95 * u) * (0.85 + 0.45 * noise1(u * n * 0.45, r * 7)), o = (R() * 2 - 1) * (front ? 0.8 : 1.1), bx = x + o * w, by = y + (R() - 0.5) * z;
+      const k = (front ? 1.02 : 0.68) * (1 - 0.2 * o) * (0.84 + R() * 0.3) * kAt(bx), c = P.vine[(R() * P.vine.length) | 0];
+      if (R() < 0.045) { ivyLeaf(g, bx, by, Math.PI / 2 + o * -1.2, z * 1.5, P.sprig[m % P.sprig.length], k); continue; }
+      if (z < cw * 2.2) { g.fillStyle = rgba([c[0] * k, c[1] * k, c[2] * k]); g.beginPath(); g.arc(bx, by, z * 0.8, 0, TAU); g.fill(); continue; }
+      const a = R() * TAU;
+      for (let e = 0; e < 5; e++) {
+        const b = a + e * TAU / 5, d = k * (0.96 - 0.14 * Math.sin(b)); // the petals turned to the sky are lit
+        g.fillStyle = rgba([c[0] * d, c[1] * d, c[2] * d]);
+        g.beginPath(); g.arc(bx + Math.cos(b) * z * 0.55, by + Math.sin(b) * z * 0.55, z * 0.46, 0, TAU); g.fill();
+      }
+      g.fillStyle = rgba([176 * k, 64 * k, 112 * k]); g.beginPath(); g.arc(bx, by, Math.max(cw * 0.5, z * 0.2), 0, TAU); g.fill();
+    }
+  }
+  // a vine in winter: the stem and a few long side shoots hanging from it, a little snow caught where they fork
+  // (`bark`: it clings to the trunk, so it is paler than the bark, with its shadow beside it and no snow)
+  function bareStem(g, R, pts, r, c, kAt, snow, bark) {
+    const n = pts.length - 1, w = Math.max(cw * 1.15, r * 0.26), up = pts[n][1] < pts[0][1] ? -1 : 1;
+    g.lineCap = g.lineJoin = "round";
+    const line = (path, w0, k) => {
+      if (bark) { g.strokeStyle = rgba([40, 28, 22], 0.6); g.lineWidth = w0; g.beginPath(); path.forEach((p, q) => (q ? g.lineTo(p[0] + w0 * 0.8, p[1]) : g.moveTo(p[0] + w0 * 0.8, p[1]))); g.stroke(); k *= 1.3; }
+      for (let q = 1; q < path.length; q++) { g.strokeStyle = rgba([c[0] * k, c[1] * k, c[2] * k]); g.lineWidth = Math.max(cw * 0.85, w0 * (1 - 0.6 * q / path.length)); g.beginPath(); g.moveTo(...path[q - 1]); g.lineTo(...path[q]); g.stroke(); } };
+    const forks = [];
+    for (let q = 1 + (R() * 2 | 0); q < n - 1; q += 2 + (R() * 3 | 0)) {
+      const s = R() < 0.5 ? 1 : -1, [x, y] = pts[q], l = r * (1.6 + R() * 2.2) * (1 - 0.5 * q / n), path = [[x, y]], w0 = R() * 9;
+      for (let e = 1; e <= 6; e++) { const f = e / 6; path.push([x + s * r * (0.35 + R() * 0.12) * Math.sqrt(f) * 2 + noise1(f * 2 + w0, 67) * r * 0.25, y + up * l * f]); }
+      line(path, w * 0.7, kAt(x) * 0.88); forks.push([x, y, s]);
+    }
+    line(pts, w, kAt(pts[n >> 1][0]));
+    if (!bark) for (const [x, y, s] of forks) if (R() < snow) { g.fillStyle = rgba(FROST); g.beginPath(); g.ellipse(x + s * w * 0.5, y - w * 0.5, Math.max(cw * 1.1, w * 0.85), Math.max(cw * 0.6, w * 0.4), 0, 0, TAU); g.fill(); }
+  }
   // leaves either side of a stem that runs through pts, back ones dark, front ones light, smaller toward the tip
-  function ivyStem(g, R, pts, r, cols4, kAt, bare, snow) {
-    g.strokeStyle = rgba(bare ? [112, 92, 72] : [92, 78, 52]); g.lineWidth = Math.max(cw * 0.9, r * 0.22); g.lineCap = g.lineJoin = "round";
+  function vineStem(g, R, pts, r, P, kAt, snow, bark) {
+    if (snow || P.sprig) {
+      // these draw from their own run of numbers, and use up what the leaves would, so the ferns keep their places
+      const own = rng(1 + R() * 1e9); for (let q = pts.length * 10 - 10; q > 0; q--) R();
+      return snow ? bareStem(g, own, pts, r, P.vine[0], kAt, snow, bark) : bloomStem(g, own, pts, r, P, kAt);
+    }
+    const cols4 = P.vine;
+    g.strokeStyle = rgba([92, 78, 52]); g.lineWidth = Math.max(cw * 0.9, r * 0.22); g.lineCap = g.lineJoin = "round";
     g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
     const n = pts.length - 1, hue = R() * cols4.length;
-    for (const front of bare ? [0] : [0, 1]) for (let q = 0; q < n; q++) {
+    for (const front of [0, 1]) for (let q = 0; q < n; q++) {
       const u = q / n, [x, y] = pts[q], s = (q + front) % 2 ? 1 : -1, z = r * (1 - 0.5 * u) * (0.75 + R() * 0.5);
-      if (bare) {
-        if (R() < 0.5) continue;
-        g.lineWidth = cw * 0.8; g.beginPath(); g.moveTo(x, y); g.lineTo(x + s * z * 1.4, y + z * 0.9); g.stroke(); continue;
-      }
-      const k = (front ? 1.12 : 0.58) * (0.84 + R() * 0.36) * kAt(x, y, u), i = Math.floor(hue + u * 1.4 + R() * 0.8);
-      let c = cols4[i % cols4.length]; if (snow && front && R() < 0.75) c = mixc(c, FROST, snow);
-      const out = z * (front ? 0.3 : 0.55);
+      const k = (front ? 1.12 : 0.58) * (0.84 + R() * 0.36) * kAt(x), i = Math.floor(hue + u * 1.4 + R() * 0.8), c = cols4[i % cols4.length];
+      const out = z * (front ? 0.3 : 0.55), lx = x + s * out, ly = y + (R() - 0.5) * z * 0.4, a = Math.PI / 2 - s * (0.45 + R() * 0.8);
       if (front && q === n - 1) ivyLeaf(g, pts[n][0], pts[n][1] - z * 0.7, Math.PI / 2, z * 0.8, c, k);
-      ivyLeaf(g, x + s * out, y + (R() - 0.5) * z * 0.4, Math.PI / 2 - s * (0.45 + R() * 0.8), z, c, k);
+      ivyLeaf(g, lx, ly, a, z, c, k);
     }
   }
   function reedTuft(g, R, x, y, h, n, cs, k, snow) {
@@ -777,9 +816,15 @@
     };
     const reeds = (x, h, n, tone) => { const y = yB + H * 0.014; cut({ up: true, x, y, tone, sway: 1.3 }, [x - h * 1.2, y - h * 1.1, x + h * 1.2, y + ch], (g) => reedTuft(g, R, x, y, h, n, P.reed, 1, snow)); };
     const drop = (x, y, len, r, o) => {
-      const n = Math.max(5, Math.round(len / (r * (snow ? 1.25 : 0.95)))), pts = [], w0 = R() * 9, bare = snow && !o.near && R() < 0.6;
+      const n = Math.max(5, Math.round(len / (r * (snow ? 1.25 : 0.95)))), pts = [], w0 = R() * 9;
       for (let q = 0; q <= n; q++) pts.push([x + noise1(q * 0.23 + w0, 61) * r * 1.1, y + len * q / n]);
-      cut({ up: false, x, y, hang: !o.near, near: o.near, tone: o.tone, sway: o.sway || 1 }, [x - r * 3.4, y - r, x + r * 3.4, y + len + r * 2.4], (g) => ivyStem(g, R, pts, r, P.ivy, () => 1, bare, snow));
+      cut({ up: false, x, y, hang: !o.near, near: o.near, tone: o.tone, sway: o.sway || 1 }, [x - r * 3.4, y - r, x + r * 3.4, y + len + r * 2.4], (g) => {
+        if (!o.near || !P.sprig) return vineStem(g, R, pts, r, P, () => 1, snow);
+        // close to us a vine in flower is a loose spray of thin ones, or it would hang there like a rope
+        for (const [dx, l, k] of [[-0.75, 0.62, 0.8], [0.85, 0.74, 0.86], [0.05, 1, 1.05]]) {
+          const m = Math.max(4, Math.round(n * l)); vineStem(g, dx ? rng(9 + dx * 100) : R, pts.slice(0, m + 1).map(([a, b], q) => [a + dx * r * (0.75 + 0.35 * noise1(q * 0.4 + dx * 9, 62)), b]), r * 0.5, P, () => k, snow);
+        }
+      });
     };
 
     // vines from the big branch, well clear of the swing, and from the smaller one past the trunk
@@ -797,7 +842,7 @@
       const stem = (f0, f1, top, wav, r) => {
         const n = Math.round((foot - top) / (r * (snow ? 1.3 : 0.8))), pts = [], w0 = R() * 9;
         for (let q = 0; q <= n; q++) { const u = q / n, y = mix(foot, top, u), flare = smooth(0.2, 0, u) * -0.3 * (1 - f0); pts.push([tl + tw * (mix(f0, f1, u) + flare + wav * noise1(u * 3.2 + w0, 63)), y]); }
-        ivyStem(g, R, pts, r, P.ivy, (x) => across(x), false, snow);
+        vineStem(g, R, pts, r, P, across, snow, true);
       };
       const z = Math.max(cw * 2.8, U * 0.0125);
       stem(0.1, 0.62, H * (portrait ? 0.38 : 0.22), 0.2, z); stem(0.02, 0.06, H * 0.6, 0.06, z); stem(0.5, 0.4, H * 0.64, 0.12, z);
@@ -819,9 +864,9 @@
     fern(W * (portrait ? 0.16 : 0.12), bot + H * 0.02, U * (portrait ? 0.2 : 0.27), { near: 1, tone: 0.72, sway: 0.8 }, 0.1, 1.2, 9);
     fern(W * 1.01, bot, U * (portrait ? 0.28 : 0.3), { near: 1, tone: 0.6, sway: 0.7 }, -0.45, 0.85, 9);
     if (!portrait) fern(W * 0.9, bot + H * 0.05, U * 0.2, { near: 1, tone: 0.72, sway: 0.8 }, -0.1, 1.2, 9);
-    const big = U * (portrait ? 0.036 : 0.04);
-    drop(W * 0.004, -H * 0.02, H * (portrait ? 0.5 : 0.62), big, { near: 1, tone: 0.5, sway: 0.8 });
-    if (!portrait) { drop(W * 0.05, -H * 0.02, H * 0.36, big * 0.85, { near: 1, tone: 0.56, sway: 0.9 }); drop(W * 0.992, -H * 0.02, H * 0.56, big * 0.95, { near: 1, tone: 0.5, sway: 0.8 }); }
+    const big = U * (portrait ? 0.036 : 0.04), lift = P.sprig ? 0.24 : 0; // blossom goes grey if it is kept as dark as leaves
+    drop(W * 0.004, -H * 0.02, H * (portrait ? 0.5 : 0.62), big, { near: 1, tone: 0.5 + lift, sway: 0.8 });
+    if (!portrait) { drop(W * 0.05, -H * 0.02, H * 0.36, big * 0.85, { near: 1, tone: 0.56 + lift, sway: 0.9 }); drop(W * 0.992, -H * 0.02, H * 0.56, big * 0.95, { near: 1, tone: 0.5 + lift, sway: 0.8 }); }
     castFrom = 0;
   }
 
