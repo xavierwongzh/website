@@ -420,9 +420,25 @@ function baseH(x, y) {
   return h - 0.45 * smooth(0.72, 1, r);
 }
 const RIVER_TOP = baseH(...RIVER_PATH[0]) - 0.35;
+// The mountain's own shape: ridges run down from a pointed summit with gullies between them, and shoulders break the
+// outline. It fades out toward the meadow, so everything that stands at the foot keeps its ground.
+const RIDGES = [[0.62, 1.0, 0.2], [1.75, 0.7, 0.24], [3.02, 0.95, 0.22], [4.02, 0.75, 0.26], [4.85, 1.05, 0.2], [5.72, 0.85, 0.22]]; // direction, height, width
+let CRAGS = true; // off while trees and flowers pick their spots, which were chosen on the smooth slope
+function crag(x, y, h) {
+  if (!CRAGS) return 0;
+  const w = smooth(3.5, 6.2, h); if (w <= 0) return 0;
+  const dx = x - 8.7, dy = y - 8.5, r = Math.hypot(dx, dy), a = Math.atan2(dy, dx) + 0.22 * Math.sin(r * 1.9 + 0.6);
+  let rg = 0; for (const [ra, amp, wd] of RIDGES) { const q = Math.abs(((a - ra) % 6.2832 + 9.4248) % 6.2832 - 3.1416); rg = Math.max(rg, amp * Math.exp(-q / (wd * 1.7))); }
+  const mid = smooth(0.4, 1.8, r) * smooth(4.2, 2.6, r);
+  const rough = Math.sin(x * 3.1 + y * 1.7) * Math.cos(y * 2.9 - x * 1.3) * 0.16 + Math.sin(x * 6.3 - y * 4.1) * 0.07;
+  // a bell is round on top; this swaps it for a slope that keeps rising to a point
+  const point = 11.4 * Math.exp(-Math.pow(r / 2.6, 1.2)) - 9 * Math.exp(-r * r / 10.58) - 1.1 * Math.exp(-((x - 6.5) ** 2 + (y - 7.2) ** 2) / 3.4) - 0.7 * Math.exp(-((x - 10.3) ** 2 + (y - 6.6) ** 2) / 2.9);
+  return w * ((rg - 0.5) * 1.7 * mid + rough * smooth(0.2, 0.9, r) + point + 1.2 * Math.exp(-r / 0.9));
+}
 function hRaw(x, y) {
   let h = baseH(x, y);
   const [d, s] = riverInfo(x, y);
+  h += crag(x, y, h) * smooth(0.45, 1.25, d);
   if (d < 1) {
     const target = lerp(RIVER_TOP, WATER_H - 0.05, Math.pow(s, 0.85));
     h = lerp(h, Math.min(h, target), smooth(0.95, 0.3, d)) - 0.07 * smooth(0.32, 0, d);
@@ -501,6 +517,32 @@ for (let k = 2; k <= NR; k++) for (let s = 0; s < NS; s++) {
   if (k % 2) { addTri(tris, B0, A0, B1); addTri(tris, B1, A0, A1); }
   else { addTri(tris, A0, A1, B0); addTri(tris, B0, A1, B1); }
 }
+// The rings stretch into long needles where they cross the mountain, so its long edges are halved (twice). Both
+// triangles that share an edge make the same choice, which leaves no gaps.
+for (const max of [0.62, 0.4]) {
+  const mids = new Map(), out = [];
+  const mid = (a, b) => {
+    const key = a < b ? a * 1e5 + b : b * 1e5 + a; if (mids.has(key)) return mids.get(key);
+    const A = verts[a], B = verts[b]; let id = -1;
+    if (((A.h + B.h) / 2 > 3.6 || Math.abs(A.h - B.h) > 0.9) && Math.hypot(A.x - B.x, A.y - B.y, (A.h - B.h) * 0.45) > max) {
+      const j = Math.hypot(A.x - B.x, A.y - B.y) * 0.22, x = (A.x + B.x) / 2 + (hash(A.x * 7 + B.x * 7, A.y + B.y) - 0.5) * j, y = (A.y + B.y) / 2 + (hash(A.y * 7 + B.y * 7, A.x + B.x) - 0.5) * j;
+      verts.push({ x, y, h: hf(x, y) }); id = verts.length - 1;
+    }
+    mids.set(key, id); return id;
+  };
+  for (const { v: [a, b, c] } of tris) {
+    const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a), n = (ab >= 0) + (bc >= 0) + (ca >= 0);
+    if (!n) addTri(out, a, b, c);
+    else if (n === 3) { addTri(out, a, ab, ca); addTri(out, ab, b, bc); addTri(out, ca, bc, c); addTri(out, ab, bc, ca); }
+    else {
+      // turn the triangle so that a one-edge split is on a-b, and a two-edge split leaves c-a whole
+      const [A, B, C, m, m2] = n === 1 ? (ab >= 0 ? [a, b, c, ab] : bc >= 0 ? [b, c, a, bc] : [c, a, b, ca]) : (ca < 0 ? [a, b, c, ab, bc] : ab < 0 ? [b, c, a, bc, ca] : [c, a, b, ca, ab]);
+      if (n === 1) { addTri(out, A, m, C); addTri(out, m, B, C); }
+      else { addTri(out, m, B, m2); addTri(out, A, m, m2); addTri(out, A, m2, C); }
+    }
+  }
+  tris.length = 0; tris.push(...out);
+}
 // underside: rim → dirt band → rock rings → tip
 const rimIds = Array.from({ length: NS }, (_, s) => vid(NR, s));
 const UR = [[0.995, -0.65, 0], [0.93, null, 0.6], [0.8, null, 2.4], [0.63, null, 4.8], [0.45, null, 7.6], [0.28, null, 10.4], [0.14, null, 12.8]];
@@ -555,15 +597,19 @@ function triPrep(t, isUnder) {
   const meadow = Math.sin(t.cx * 0.55 + 1.3) * Math.cos(t.cy * 0.62 - 0.4) + 0.35 * Math.sin(t.cx * 1.7 + t.cy * 1.2);
   // snowline sits lower on the front face (toward the pond) so the peak reads white from the default view
   const front = clamp(((t.cx - 8.7) + (t.cy - 8.5)) / 3, 0, 1);
-  if (t.ch > 6.4 + G.snow - front * 1.3 + hash(t.cx, t.cy) * 0.7 && nz > (SEASON === "winter" ? (t.ch > 3.5 ? 0.22 : 0.5) : 0.3 - front * 0.12) && rd > 0.45) col = mixC([240, 242, 246], [226, 232, 240], hash(t.cx * 3, t.cy * 2));
+  const foot = smooth(2.3, 3.1, Math.hypot(t.cx - 8.7, t.cy - 8.5)) * 3, drift = foot + Math.sin(t.cx * 2.3 + t.cy * 1.1) * 0.35 + Math.sin(t.cx * 4.7 - t.cy * 3.9) * 0.25; // snow reaches lower in some gullies than others
+  const rock = mixC(mixC([150, 132, 112], [128, 122, 120], smooth(4, 7, t.ch)), [112, 112, 122], 0.45 * hash(t.cx * 2.2, t.cy * 1.9));
+  if (t.ch > 6.1 + G.snow - front * 1.3 + drift + hash(t.cx, t.cy) * 0.5 && nz > (SEASON === "winter" ? (t.ch > 3.5 ? 0.22 : 0.5) : 0.36 - 0.2 * smooth(6.8, 8.6, t.ch) - front * 0.12) && rd > 0.45) col = mixC([240, 242, 246], [226, 232, 240], hash(t.cx * 3, t.cy * 2));
   // winter cliffs are snow-dusted grey, so the steep faces don't read as dark shards poking through the snow
-  else if (nz < 0.66 || t.ch > 6.2) col = SEASON === "winter" ? mixC([206, 210, 220], [188, 194, 208], smooth(4, 7, t.ch)) : mixC([150, 132, 112], [128, 122, 120], smooth(4, 7, t.ch));
+  else if (nz < 0.6 || t.ch > 6.2) col = SEASON === "winter" ? mixC([206, 210, 220], [188, 194, 208], smooth(4, 7, t.ch)) : rock;
   else if (ld < 1.45) col = G.shore;
   else if (t.ch > 4.2) col = mixC(G.high[0], G.high[1], smooth(4.2, 6.2, t.ch));
   else col = meadow > 0.55 ? MEADOW[2] : meadow > -0.2 ? mixC(MEADOW[0], MEADOW[1], (meadow + 0.2) / 0.75) : MEADOW[3];
+  // grass thins out into rock as the ground gets steeper, instead of stopping at a hard edge
+  if (SEASON !== "winter" && col !== rock && col[2] < 200 && ld >= 1.45) col = mixC(col, rock, smooth(0.8, 0.62, nz));
   t.col = col.map(v => v * jitter);
   // how much of the dawn and dusk alpenglow this face catches: the upper peak, snow most of all
-  t.peak = smooth(6.0, 9.5, t.ch) * (col[0] > 220 ? 1 : 0.5);
+  t.peak = smooth(5.8, 9.2, t.ch) * (col[0] > 220 ? 1 : 0.5);
 }
 for (const t of tris) triPrep(t, false);
 for (const t of under) triPrep(t, true);
@@ -610,6 +656,7 @@ function makeTree(x, y, h) {
   return t;
 }
 const trees = [];
+CRAGS = false;
 for (let n = 0; n < 3000 && trees.length < 84; n++) {
   const x = rnd() * N, y = rnd() * N;
   if (!insideIsland(x, y, 0.93)) continue;
@@ -623,6 +670,7 @@ for (let n = 0; n < 3000 && trees.length < 84; n++) {
   if (trees.some(t => Math.hypot(t.i - x, t.j - y) < 0.62)) continue;
   trees.push(makeTree(x, y, h));
 }
+CRAGS = true; for (const t of trees) t.h = hf(t.i, t.j);
 // A thick grove in the wood on the right, where The Forest begins: extra trees packed in among the ones already there.
 // Added after the rest of the wood is made, so every other tree keeps its place.
 const GROVE = { x: 12.25, y: 4.05 };
@@ -3382,7 +3430,7 @@ let sd2 = 20251; const r2 = () => (sd2 = (sd2 * 16807) % 2147483647, (sd2 - 1) /
 function okGround(x, y) {
   if (!insideIsland(x, y, 0.9) || lakeD(x, y) < 1.45 || riverInfo(x, y)[0] < 0.45 || runwayD(x, y) < 0.5 || zenD(x, y) < 0.25 || Math.hypot(x - CAVE.x, y - CAVE.y) < 1.4) return false;
   if (MARKS.some(m => Math.hypot(m.i + 0.5 - x, m.j + 0.5 - y) < 0.8)) return false;
-  const h = hf(x, y); return h > WATER_H + 0.2 && h < 4.6;
+  CRAGS = false; const h = hf(x, y); CRAGS = true; return h > WATER_H + 0.2 && h < 4.6;
 }
 function scatter(n, minGap) {
   const out = [];
