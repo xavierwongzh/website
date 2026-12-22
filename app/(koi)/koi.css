@@ -137,12 +137,11 @@ body.drawer-open .ident { opacity: 0; pointer-events: none; }
   width: min(440px, 100vw);
   background: var(--paper); color: var(--ink);
   border-left: 1px solid var(--line);
-  box-shadow: -18px 0 40px rgba(0,0,0,0.18);
-  transform: translateX(104%); transition: transform .38s cubic-bezier(.2,.8,.2,1);
+  transform: translateX(104%); transition: transform .38s cubic-bezier(.2,.8,.2,1), box-shadow .38s;
   display: flex; flex-direction: column;
   padding-top: env(safe-area-inset-top, 0px);
 }
-.drawer.open { transform: translateX(0); }
+.drawer.open { transform: translateX(0); box-shadow: -18px 0 40px rgba(0,0,0,0.18); }
 .drawer header {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
   padding: 22px 22px 14px; border-bottom: 1px solid var(--line);

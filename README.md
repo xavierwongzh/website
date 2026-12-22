@@ -113,7 +113,7 @@ components/, hooks/        # classic site only
 next.config.ts             # /aquarium → /pond redirect
 ```
 
-The island is drawn on a single `<canvas>` with plain JavaScript. It has no 3D library: a low-poly heightfield is projected by hand and painted back to front. All the panel content (About, Experience, Education, Contact and the project detail pages) lives at the top of `public/koi-valley/koi.js`, so that's the place to edit text, add a project or swap a banner.
+The island is drawn on a single WebGL2 `<canvas>` with plain JavaScript and no 3D library. Terrain, trees and buildings are meshes built once per season; leaves, grass and mist are instanced; shadows, contact shading and the pond's mirror image are kept until the light or the view changes. A slow graphics chip gets fewer pixels automatically. Browsers without WebGL2 get the older painter, which draws the same heightfield back to front on a 2D canvas (`?gl=0` shows it, `?fps=1` shows a frame meter). All the panel content (About, Experience, Education, Contact and the project detail pages) lives at the top of `public/koi-valley/koi.js`, so that's the place to edit text, add a project or swap a banner.
 
 The cards only appear when someone taps a landmark, so at build time `lib/koiContent.ts` reads the same `PROJECTS` and `PLACES` out of `koi.js` and renders them as visually hidden HTML on the page, with JSON-LD for search engines. Screen readers and search engines get the full text without a second copy to keep in sync.
 

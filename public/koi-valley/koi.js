@@ -707,14 +707,29 @@ let cosY = 1, sinY = 0, cosP = 1, sinP = 0, V = [0, 0, 1], CAMPOS = [0, 0, 0];
 // Sharpness while the island moves: a device that can't keep up at full sharpness draws moving frames with fewer
 // pixels (2x -> 1.5x -> 1.25x), and snaps back to full sharpness as soon as the island holds still.
 // Fast devices never drop. ?sharp=1 turns this off.
-const RES = { base: 1, level: 0, key: "", same: 0, n: 0, sum: 0, last: 0, off: false };
+// With WebGL the step is kept instead of switching at every stop, and it is taken back if it didn't help.
+const RES = { base: 1, level: 0, key: "", same: 0, n: 0, sum: 0, last: 0, off: false, was: 0, fixed: false, from: 0 };
 try { RES.off = new URLSearchParams(location.search).get("sharp") === "1"; } catch (_) {}
 function setDPR(d) {
   DPR = d;
   // with WebGL the old canvas only takes taps, so it needs no pixels of its own
   cv.width = GL.on ? 1 : Math.round(W * DPR); cv.height = GL.on ? 1 : Math.round(H * DPR);
 }
+function adaptGL(now) {
+  const gap = now - RES.last; RES.last = now;
+  if (!RES.from) RES.from = now + 1500; // the first moments load and compile, so they don't count
+  if (RES.off || RES.fixed || now < RES.from || gap > 120) { RES.sum = RES.n = 0; }
+  else if ((RES.sum += gap, ++RES.n) >= 12 && RES.sum > 1000) {
+    const avg = RES.sum / RES.n; RES.sum = RES.n = 0; RES.from = now + 300;
+    if (RES.was && avg > RES.was * 0.9) { RES.level--; RES.fixed = true; } // pixels weren't what held it back (a 30 fps power saver, say)
+    else if (avg > 21 && RES.level < 3) { RES.was = avg; RES.level++; }
+    else RES.was = 0;
+  }
+  GL.lite = RES.level > 1;
+  const want = RES.level ? Math.max(0.75, RES.base * [1, 0.8, 0.65, 0.5][RES.level]) : RES.base; if (want !== DPR) setDPR(want);
+}
 function adaptRes(now) {
+  if (GL.on) return adaptGL(now);
   const key = [cam.yaw, cam.pitch, cam.zoom, cam.persp].map(v => Math.round(v * 400)).join() + "," + Math.round(OX * 8) + "," + Math.round(OY * 8);
   RES.same = key === RES.key ? RES.same + 1 : 0; RES.key = key;
   const moving = RES.same < 3, gap = now - RES.last; RES.last = now;
@@ -730,7 +745,7 @@ function adaptRes(now) {
   if (want !== DPR) { setDPR(want); RES.sum = 0; RES.n = 0; }
 }
 function resize() {
-  RES.base = Math.min(2, window.devicePixelRatio || 1); RES.level = 0;
+  RES.base = Math.min(2, window.devicePixelRatio || 1); if (!GL.on) RES.level = 0;
   W = innerWidth; H = innerHeight;
   setDPR(RES.base); cv.style.width = W + "px"; cv.style.height = H + "px";
   const narrow = W < 640;
@@ -923,8 +938,6 @@ function drawTreeCached(t) {
   }
   ctx.drawImage(sp.c, bx - sp.ox, by - sp.oy, sp.w, sp.h);
 }
-// when set, only leaves touching these screen boxes are drawn (a tree drawn again inside a few squares)
-let LEAF_BOX = null;
 function drawTree(t) {
   const k = t.s * 2.78, R0 = t.s * Math.SQRT2, base = [t.i, t.j, t.h];
   groundShadow(t.i + 0.05, t.j + 0.05, t.h, (t.kind === "ginkgo" ? 0.17 : t.kind === "bush" ? 0.2 : 0.24) * t.s);
@@ -956,7 +969,6 @@ function drawTree(t) {
     const mid = depthKey(t.i, t.j, t.h + k * 0.5);
     const leaf = ([, x, y, z, L, c]) => {
       const [px, py, f] = P(x, y, z), r = L.s * c.R * sc * f;
-      if (LEAF_BOX && !LEAF_BOX.some(b => px + r >= b[0] && px - r <= b[2] && py + r >= b[1] && py - r <= b[3])) return;
       // lit by the sun on the outside of the cloud, darker toward its core and underside
       const sh = clamp(0.62 + 0.42 * Math.max(0, L.dx * SUN[0] + L.dy * SUN[1] + L.dz * SUN[2]) * L.out + 0.16 * L.dz + L.j, 0.45, 1.2);
       const lv = Math.round(sh * 12);
@@ -2356,6 +2368,8 @@ const GL_SRC = {
       if (kind > 0.5 && kind < 1.5) {
         vec4 nz = texture(uNoise, vW.xy * 0.33), n2 = texture(uNoise, vW.xy * 1.7);
         alb *= 1.0 + (nz.r - 0.5) * 0.12 + (n2.a - 0.5) * 0.07;
+        // grass does not hold on a cliff: steep green or gold faces turn to bare rock
+        float veg = (1.0 - lit.w) * smoothstep(0.04, 0.16, max(alb.r, alb.g) - alb.b) * smoothstep(0.68, 0.5, n.z); alb = mix(alb, vec3(0.565, 0.525, 0.475) * (0.92 + 0.16 * nz.a), veg * 0.9);
         float rock = smoothstep(0.75, 0.5, n.z) * smoothstep(0.82, 0.7, max(alb.r, alb.g)); // faint uneven layers in bare rock
         alb *= 1.0 + rock * 0.1 * (texture(uNoise, vec2((vW.x + vW.y) * 0.05, vW.z * 0.42 + nz.a * 0.25)).a - 0.5);
         alb *= 1.0 - (1.0 - lit.w) * 0.22 * smoothstep(0.16, 0.02, vW.z - lake2.x) * step(length((vW.xy - lake.xy) / lake.zw), 1.6); // wet edge
@@ -2363,8 +2377,8 @@ const GL_SRC = {
       float peak = vC.a * step(0.5, kind) * step(kind, 1.5) * lit.z, day = 1.0;
       if (peak > 0.003) { // alpenglow
         float s = ndl * mix(0.5, 1.0, sh);
-        if (lit.w > 0.5) { float w = 0.45 + 0.55 * s; alb = mix(mix(alb, vec3(0.69, 0.73, 0.894), peak * 0.22 * (1.0 - s)), vec3(1.0, 0.627, 0.596), peak * 0.55 * w); day = 1.0 + peak * 0.38 * w; }
-        else { alb = mix(alb, vec3(1.0, 0.667, 0.612), peak * 0.42); day = 1.0 + peak * 0.3; }
+        if (lit.w > 0.5) { float w = 0.45 + 0.55 * s; alb = mix(mix(alb, vec3(0.69, 0.73, 0.894), peak * 0.22 * (1.0 - s)), vec3(0.97, 0.59, 0.61), peak * 0.75 * w); day = 1.0 + peak * 0.22 * w; }
+        else { alb = mix(alb, vec3(0.96, 0.54, 0.62), peak * 0.85); day = 1.0 + peak * 0.16; }
       }
       vec3 c = shade(alb, n, vW, 0.64 * ao * day, (0.58 + 0.3 * sk3.w) * ndl * sh * day);
       if (kind < 0.5) c = mix(c, vC.rgb * 1.12, vC.a); // lit windows and paper lanterns keep their own colour
@@ -2491,7 +2505,7 @@ const GL_SRC = {
         float base = 0.2 + 0.055 * fk + (texture(uNoise, vec2(x * 0.11 + fk * 0.31 + t, 0.17 + fk * 0.2)).r - 0.5) * 0.36;
         float ray = 0.55 + 0.75 * texture(uNoise, vec2(x * 0.62 + fk * 0.5 - t * 1.7, uv.y * 0.05 + t)).a, d = base - uv.y;
         float a = smoothstep(-0.035, 0.012, d) * exp(-max(d, 0.0) * (9.0 - fk)) * ray;
-        c += mix(vec3(0.16, 0.95, 0.6), vec3(0.5, 0.36, 0.98), clamp(d * 5.0 + fk * 0.14, 0.0, 1.0)) * a * 0.3 * uAurora;
+        c += mix(vec3(0.16, 0.95, 0.6), vec3(0.5, 0.36, 0.98), clamp(d * 5.0 + fk * 0.14, 0.0, 1.0)) * a * 0.25 * uAurora;
       }
       o = vec4(c + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0, 1.0);
     }`],
@@ -2540,7 +2554,7 @@ const GL_SRC = {
           vec3 q = (shM * vec4(p.xy, p.z * cam.w, 1.0)).xyz * 0.5 + 0.5; a += den * shadowTap(q, vec2(0.0)) * st; all += den * st;
         }
         // what counts is how much of the mist on this line is lit, so gaps between the trees read as beams
-        c += sunCol() * mix(vec3(1.0), sk3.rgb, 0.4) * (1.0 - exp(-all * 0.26)) * smoothstep(0.3, 1.0, a / max(all, 0.01)) * uShaft * (end < -10.9 ? 0.25 : 0.62);
+        c += sunCol() * mix(vec3(1.0), sk3.rgb, 0.4) * (1.0 - exp(-all * 0.26)) * smoothstep(0.3, 1.0, a / max(all, 0.01)) * uShaft * (end < -10.9 ? 0.04 : 0.46);
       }
       o = vec4(c, 1.0);
     }`],
@@ -2982,8 +2996,8 @@ function glFrame(t) {
   GLOW.shaft = (dusk * 0.85 + bump(8, 0.8) * 0.25) * hand * (SEASON === "summer" ? 0.8 : 1); GLOW.bloom = night;
   let o = 0; const put = (...v) => { F.set(v, o); o += 4; };
   put(cosY, sinY, cosP, sinP); put(cam.persp, DP, SC, ZU); put(OX, OY, W, H); put(CX, CY, CZ, (t / 1000) % 3600);
-  put(...SUN, sunK); put(S.light, night, ALPEN, SEASON === "winter" ? 1 : 0); put(...S.tint, wind);
-  const mist = 0.05 + dusk * 0.2 + night * 0.1 + (SEASON === "winter" ? 0.04 : 0) + (rainOn ? 0.1 : 0), shade2 = sunUp ? 0.16 : 0.08, warm = Math.max(dusk, bump(16.8, 1) * 0.7);
+  put(...SUN, sunK); put(S.light * (1 + 0.12 * night), night, ALPEN, SEASON === "winter" ? 1 : 0); put(...S.tint, wind);
+  const mist = 0.05 + dusk * 0.13 + night * 0.1 + (SEASON === "winter" ? 0.04 : 0) + (rainOn ? 0.1 : 0), shade2 = sunUp ? 0.16 : 0.08, warm = Math.max(dusk, bump(16.8, 1) * 0.7);
   [mist, 0.62, shade2, warm].forEach((w, k) => put(...c(S.stops[k]), w));
   const Lp = GL.lamps || [], none = [0, 0, -99, 0.1]; for (let k = 0; k < 8; k++) put(...(Lp[k]?.p || none)); for (let k = 0; k < 8; k++) put(...(Lp[k]?.c || [0, 0, 0, 0]));
   const e = RIBBON[RIBBON.length - 1]; put(LAKE.cx, LAKE.cy, LAKE.rx, LAKE.ry); put(WATER_H, e.x, e.y, GL.mirror ? 1 : 0.8); put(...V, DPR); if (GL.shM) F.set(GL.shM, o);
@@ -3066,7 +3080,7 @@ function glRender(t) {
     g.useProgram(p.water.prog); g.uniform1f(p.water.u.uLayer, 1); g.bindVertexArray(GL.pond); g.drawArrays(g.TRIANGLE_FAN, 0, GL.pondN); }
   g.useProgram(p.river.prog); g.bindVertexArray(GL.river); g.drawArrays(g.TRIANGLES, 0, GL.riverN);
   ink(cuts[1], cuts[2]);
-  { const h = hourNow, dawn = Math.max(Math.exp(-(((h - 6.4) / 1.3) ** 2)), 0.7 * Math.exp(-(((h - 18.9) / 1.2) ** 2))); g.useProgram(p.mist.prog); g.uniform3f(p.mist.u.uAmt, 0.42 + 0.3 * dawn, 0.06 + 0.4 * dawn + 0.14 * GLOW.bloom + (rainOn ? 0.15 : 0), SEASON === "winter" ? 0 : 0.34); g.bindVertexArray(GL.mist); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, GL.mistN); }
+  { const h = hourNow, dawn = Math.max(Math.exp(-(((h - 6.4) / 1.3) ** 2)), 0.7 * Math.exp(-(((h - 18.9) / 1.2) ** 2))); g.useProgram(p.mist.prog); g.uniform3f(p.mist.u.uAmt, 0.42 + 0.3 * dawn, 0.05 + 0.24 * dawn + 0.14 * GLOW.bloom + (rainOn ? 0.15 : 0), SEASON === "winter" ? 0 : 0.34); g.bindVertexArray(GL.mist); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, GL.mistN); }
   if (glowOn) { g.disable(g.DEPTH_TEST); g.activeTexture(g.TEXTURE7); g.bindTexture(g.TEXTURE_2D, GL.a); g.useProgram(p.add.prog); g.uniform1f(p.add.u.uK, 0.75); glFull(); }
   g.disable(g.DEPTH_TEST); ink(cuts[2], INK.n);
   g.bindVertexArray(null);
