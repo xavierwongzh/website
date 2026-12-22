@@ -3045,10 +3045,17 @@ function makeZen(S2, season) {
   });
   // stones half sunk in the moss, in twos and threes
   for (const [a, o, q, k] of [[0.16, 0.05, 0.1, 0], [0.31, 0.03, 0.058, 1], [1.12, 0.05, 0.075, 2], [1.22, 0.0, 0.042, 3], [2.5, 0.05, 0.085, 4], [3.9, 0.06, 0.11, 5], [4.07, 0.03, 0.06, 6], [5.35, 0.05, 0.08, 7]]) { const [x, y] = edge(a, o); boulder(S2, x, y, q * 0.3, q * 1.15, q * 0.9, q * 0.95, k + 90, shadeC(mixC([146, 142, 136], [134, 122, 108], hash(k, 91)), 0.9 + 0.2 * hash(k, 92)), { turn: a + 1.4, snow, moss: k % 3 === 1 }); }
-  // shrubs clipped into low domes
-  const leaf = { spring: [104, 160, 78], summer: [70, 124, 62], autumn: [96, 122, 62] }[season] || [84, 110, 78];
+  // shrubs clipped into low domes: azaleas in flower in spring, deep green in summer, turning red and gold in autumn
+  const leaves = { spring: [[112, 164, 82]], summer: [[70, 124, 62], [84, 138, 66]], autumn: [[196, 58, 38], [226, 126, 44], [168, 44, 38], [230, 172, 58]], winter: [[88, 108, 80]] }[season], bloom = [[240, 130, 172], [250, 196, 216], [226, 92, 140]];
   for (const [a, o, q, k] of [[0.52, 0.12, 0.125, 0], [0.7, 0.1, 0.09, 1], [5.72, 0.1, 0.115, 2], [5.55, 0.15, 0.085, 3], [4.55, 0.11, 0.13, 4], [4.72, 0.13, 0.09, 5], [2.05, 0.1, 0.1, 6]]) {
-    const [x, y] = edge(a, o); S2.net(7, 16, (i, j) => { const b = i / 7 * 1.75, c = (j + (i % 2) * 0.5) / 16 * 6.2832, m = q * (0.95 + 0.1 * hash(i * 16 + j % 16, k)); return [x + Math.sin(b) * Math.cos(c) * m, y + Math.sin(b) * Math.sin(c) * m, 0.01 + Math.cos(b) * m * 0.82]; }, (i, j) => snow && i < 3 + (hash(j, k) > 0.5) ? SNOW : shadeC(leaf, 0.78 + 0.05 * (7 - i) + 0.22 * hash(i * 3, j + k)), () => [x, y, 0], true);
+    const [x, y] = edge(a, o), leaf = leaves[k % leaves.length], next = leaves[(k + 1) % leaves.length], top = [x, y, 0.01], n = Math.round(q * 1050);
+    S2.net(5, 12, (i, j) => { const b = i / 5 * 1.75, c = j / 12 * 6.2832; return [x + Math.sin(b) * Math.cos(c) * q * 0.9, y + Math.sin(b) * Math.sin(c) * q * 0.9, 0.01 + Math.cos(b) * q * 0.74]; }, shadeC(leaf, 0.62), () => [x, y, 0]);
+    // small leaves all over it, lying close like tiles
+    for (let e = 0; e < n; e++) {
+      const u = 1 - 1.02 * (e + 0.5) / n, c = e * 2.39996 + k, w = Math.sqrt(1 - u * u), d = [w * Math.cos(c), w * Math.sin(c), u], h = hash(e, k + 60), turn = hash(e, k + 61) * 6.2832, flower = season === "spring" && h > 0.66, l = (flower ? 0.017 : 0.026) * (0.85 + 0.4 * hash(e, k + 62));
+      const sd = v3.unit(v3.cross(Math.abs(d[2]) > 0.95 ? [1, 0, 0] : [0, 0, 1], d)), up = v3.cross(d, sd), at = (p, o, z) => top.map((v, i) => { const r2 = q * (i === 2 ? 0.8 : 0.96); return v + d[i] * (r2 + z) + (sd[i] * (Math.cos(turn) * p - Math.sin(turn) * o) + up[i] * (Math.sin(turn) * p + Math.cos(turn) * o)); });
+      const col = flower ? bloom[e % 3] : snow && u > 0.3 + 0.35 * h ? SNOW : shadeC(mixC(leaf, next, 0.5 * hash(e, k + 63)), 0.82 + 0.34 * h); S2.poly2([at(-l, 0, 0), at(0, -l * 0.55, 0.008), at(l, 0, 0.014), at(0, l * 0.55, 0.008)], col);
+    }
   }
   // the rake, left leaning on the big stone at the edge
   { const [x, y] = edge(0.16, 0.05), A = [x - 0.33, y + 0.25, 0.04], B = [x + 0.07, y - 0.04, 0.17], bam = [206, 176, 112], d = Math.atan2(B[1] - A[1], B[0] - A[0]); S2.tube([A, B], 0.0095, (u, v) => shadeC(bam, 0.86 + 0.2 * hash(Math.round(u * 12), 2) + 0.1 * v), 8);
