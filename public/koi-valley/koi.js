@@ -2907,48 +2907,62 @@ function drawDockParts() {
 // ---------- wooden steps up to the gate ----------
 // Each step is level, sits in the cut made for the path, and has a log for its front edge; low posts with a rope
 // follow both sides.
-// The trail up to the gate: rough logs laid across it, each holding back a level bit of trodden earth, with stones
-// wedged against their ends and grass along the edges. It is made in lengths, from one log to another, so that the 2D
+// The trail up to the gate: rough logs bedded in trodden earth, only their upper halves showing, held by stakes and
+// stones, with grass along the edges. It is made in lengths, from one log to another, so that the 2D
 // painter can fit each length in behind whatever stands in front of it.
-const TRAIL_LOGS = 13, TRAIL_END = CLIMB.len - CLIMB.top * 0.9, TRAIL_PARTS = [[-1, 2], [2, 5], [5, 9], [9, TRAIL_LOGS]];
+const TRAIL_LOGS = 16, TRAIL_END = CLIMB.len - CLIMB.top * 0.9, TRAIL_PARTS = [[-1, 3], [3, 7], [7, 11], [11, TRAIL_LOGS]];
 function drawSteps([from, to]) {
   const season = SEASON, snow = season === "winter", [ox, oy] = [12.5, 8], oz = MARKS[2].h;
   place3(model("trail" + from + season, S2 => {
-    const end = TRAIL_END, n = TRAIL_LOGS, run = end / n, rise = (CLIMB.h1 - CLIMB.h0) * ZU / n;
-    const EARTH = snow ? [226, 228, 232] : { spring: [170, 132, 90], summer: [178, 138, 92], autumn: [184, 136, 86] }[season], PALE = snow ? [240, 243, 248] : shadeC(EARTH, 1.12);
+    const end = TRAIL_END, n = TRAIL_LOGS, run = end / n;
+    const EARTH = snow ? [226, 228, 232] : { spring: [170, 132, 90], summer: [170, 134, 92], autumn: [172, 131, 88] }[season], PALE = snow ? [240, 243, 248] : shadeC(EARTH, 1.12);
     const z = h => (h - oz) * ZU, half = s => 0.262 - 0.045 * s / end + 0.03 * Math.sin(s * 5.1) + 0.02 * Math.sin(s * 11.3 + 1);
     // a point beside the trail: s along it, d to its left
     const at = (s, d) => { const [x, y, a] = trailAt(clamp(s, 0, CLIMB.len)); return [x - Math.sin(a) * d - ox, y + Math.cos(a) * d - oy]; }, land = p => z(hf(p[0] + ox, p[1] + oy));
-    const level = k => z(climbH(clamp((k + 0.85) * run, 0, CLIMB.len)));
-    // trodden earth between one log and the next, dished in the middle and running out into the slope on both sides
+    // the logs, no two alike: where each lies, how thick it is and how high its top comes
+    const logs = Array.from({ length: n + 1 }, (_, k) => {
+      const h = q => hash(k * 1.7 + 3, q), s = k === n ? end + 0.12 : (k + (k ? (h(12) - 0.5) * 0.36 : 0)) * run, kind = k === n ? 0 : [0, 1, 0, 2, 1, 3, 0, 1][(k * 5 + 1) % 8]; // round, split, a pair of poles, old and thin
+      const r = [0.043, 0.052, 0.028, 0.034][kind] + 0.01 * h(1), up = r * [0.86, 0.6, 0.95, 0.9][kind]; return { h, s, kind, r, up, top: z(climbH(clamp(s, 0, CLIMB.len))) + (k === n ? -0.05 : 0.03) };
+    });
+    // trodden earth from one log up to the next: it lies level with the top of the lower one and banks up against the
+    // upper one, dished in the middle and running out into the slope on both sides
     for (let k = from; k < to; k++) {
-      const s0 = k * run, s1 = (k + 1) * run + 0.02, top = k < 0 ? null : level(k), W2 = [-1.62, -1.2, -0.92, -0.45, 0, 0.45, 0.92, 1.2, 1.62], P2 = [];
-      for (let i = 0; i <= 3; i++) P2.push(W2.map((w, j) => {
-        const s = lerp(s0, s1, i / 3), p = at(s, w * half(s) * (1 + 0.1 * (hash(k * 3 + i, j) - 0.5))), g = land(p), out = Math.abs(w) > 1.5;
-        if (k < 0) return [p[0], p[1], out || i === 0 ? g - 0.012 : g + 0.014];
-        const t = top - rise * 0.16 * (1 - i / 3) + 0.006 * w * w - 0.005 + (hash(k + 40, i * 9 + j) - 0.5) * 0.006;
-        return [p[0], p[1], out ? g - 0.012 : Math.abs(w) > 1 ? lerp(t, g, 0.45) : t];
+      const A = k < 0 ? null : logs[k], B = logs[k + 1], s0 = A ? A.s : -run, foot = B.top - B.up * 1.25, W2 = [-1.62, -1.24, -0.95, -0.48, 0, 0.48, 0.95, 1.24, 1.62], U = [0, 0.14, 0.42, 0.72, 0.9, 1], V2 = [0, 0.02, 0.13, 0.4, 0.8, 1], P2 = [];
+      for (let i = 0; i <= 5; i++) P2.push(W2.map((w, j) => {
+        const s = lerp(s0, B.s, U[i]), p = at(s, w * half(s) * (1 + 0.12 * (hash(k * 3 + i, j) - 0.5))), g = land(p), a = Math.abs(w), rough = (hash(k + 40, i * 9 + j) - 0.5) * (i && i < 5 ? 0.012 : 0);
+        const t = A ? lerp(A.top - 0.007, foot, V2[i]) : lerp(g + 0.004, Math.max(g + 0.01, foot), V2[i]);
+        return [p[0], p[1], a > 1.5 || (!A && !i) ? g - 0.014 : (a > 1 ? lerp(t, g, 0.38) : t + 0.008 * w * w - 0.004) + rough];
       }));
-      S2.net(3, 8, (i, j) => P2[i][j], (i, j) => { const w = Math.abs(W2[j]), c = mixC(PALE, EARTH, w * 0.9); return shadeC(w > 1 && snow ? SNOW : w > 1 ? mixC(c, EARTH, 0.5) : c, 0.93 + 0.13 * hash(k * 5 + i, j)); }, (i, j) => [P2[i][j][0], P2[i][j][1], P2[i][j][2] - 1], false, false);
-      if (k < 0) continue;
-      // the face behind the log, in case it shows under a crooked one
-      const A = at(s0, -half(s0)), B = at(s0, half(s0)); S2.poly2([[...A, top - rise * 1.4], [...B, top - rise * 1.4], [...B, top - rise * 0.2], [...A, top - rise * 0.2]], shadeC(EARTH, 0.7));
+      S2.net(5, 8, (i, j) => P2[i][j], (i, j) => { const w = Math.abs(W2[j]), c = mixC(PALE, EARTH, w * 0.9); return shadeC(w > 1 && snow ? SNOW : w > 1 ? mixC(c, EARTH, 0.5) : c, (0.92 + 0.15 * hash(k * 5 + i, j)) * (snow ? 1 : [0.8, 0.98, 1.02, 0.97, 0.84, 0.7][i])); }, (i, j) => [P2[i][j][0], P2[i][j][1], P2[i][j][2] - 1], false, false);
     }
-    // the logs: no two alike, a little crooked, some poking out further than others
-    const bark = [[128, 104, 84], [150, 126, 102], [112, 90, 72], [142, 112, 84]];
-    for (let k = Math.max(0, from); k < to; k++) {
-      const h = q => hash(k + 3, q), s = k * run, r = 0.058 + 0.016 * h(1), z0 = level(k) - r * 0.86 + 0.004, long = k ? 1.02 : 0.92, wl = half(s) * (long + 0.34 * h(2)), wr = half(s) * (long + 0.34 * h(4)), skew = (h(5) - 0.5) * 0.1, bend = (h(6) - 0.5) * 0.03, tip = (h(7) - 0.5) * 0.022, c = bark[Math.floor(h(8) * 4) % 4], L = [], R = [];
-      for (let q = 0; q <= 6; q++) { const u = q / 6 * 2 - 1, d = u < 0 ? u * wl : u * wr, p = at(s + skew * u + bend * (1 - u * u), d); L.push([p[0], p[1], z0 + tip * u + 0.004 * Math.sin(q * 2.1 + k)]); const rr = r * (1 + (h(9) - 0.5) * 0.3 * u + 0.09 * (hash(q, k + 5) - 0.5)); R.push([rr, rr * 0.94]); }
-      const skin = (u, v, j) => { const g = 0.7 + 0.56 * hash(Math.round((j || 0) * 40), k + 2) + 0.1 * hash(Math.round(u * 6), k); return !snow && v > 0.3 && hash(k, 31) > 0.55 && Math.abs(u - h(11)) < 0.2 ? shadeC(season === "autumn" ? [122, 116, 68] : [112, 126, 74], g) : v > 0.75 ? shadeC(mixC(c, [186, 164, 136], 0.45), g) : shadeC(c, g * (v < -0.2 ? 0.8 : 1)); };
-      S2.tube(L, R, skin, 14);
+    const bark = [[122, 100, 82], [150, 130, 108], [104, 86, 70], [136, 108, 82], [140, 128, 114]];
+    // one log across the trail: ds further along, r wide and up high, dz lower than the top of its step
+    const lay = (k, o, ds, r, up, dz, seed) => {
+      const h = q => hash(k * 2.3 + seed, q), long = k ? 0.93 : 0.84, wl = half(o.s) * (long + 0.3 * h(2)), wr = half(o.s) * (long + 0.3 * h(4)), skew = (h(5) - 0.5) * 0.09, bend = (h(6) - 0.5) * 0.045, tip = (h(7) - 0.5) * 0.024, taper = (h(9) - 0.5) * 0.7, c = bark[Math.floor(h(8) * 5) % 5], L = [], R = [], m = 10;
+      for (let q = 0; q <= m; q++) {
+        const u = q / m * 2 - 1, p = at(o.s + ds + skew * u + bend * (1 - u * u) + 0.0035 * Math.sin(q * 1.9 + seed + k), u < 0 ? u * wl : u * wr), f = 1 + taper * 0.5 * u + 0.11 * (hash(q, k + seed) - 0.5) + (Math.abs(q - 2 - h(13) * 6) < 0.6 ? 0.13 : 0); // thicker at one end, with a knot
+        L.push([p[0], p[1], o.top - up - dz + tip * u - 0.016 * u * u + 0.0025 * Math.sin(q * 2.1 + k)]); R.push([r * f, up * f]);
+      }
+      const split = o.kind === 1, moss = !snow && h(31) > 0.6, skin = (u, v, j) => {
+        const g = 0.68 + 0.58 * hash(Math.round((j || 0) * 40), k + seed) + 0.1 * hash(Math.round(u * 9), k);
+        if (split && v > 0.45) return shadeC(mixC(c, [196, 168, 130], 0.6), 0.86 + 0.24 * hash(Math.round((j || 0) * 40), k + 9)); // the flat, worn face of a split log
+        return moss && v > 0.2 && Math.abs(u - h(11)) < 0.17 ? shadeC(season === "autumn" ? [118, 112, 68] : [110, 124, 74], g) : shadeC(v > 0.75 ? mixC(c, [180, 160, 134], 0.35) : c, g * (v < 0 ? 0.72 : 1));
+      };
+      S2.tube(L, R, skin, 12);
       // sawn ends, with rings
-      for (const [e, o] of [[0, 1], [6, 5]]) { const d = v3.unit(v3.sub(L[e], L[o])), sd = v3.unit(v3.cross([0, 0, 1], d)), up = v3.cross(d, sd), rr = R[e][0]; S2.net(3, 11, (i, j) => { const a = j / 11 * 6.2832, q = rr * [0, 0.36, 0.7, 0.98][i]; return [0, 1, 2].map(m => L[e][m] + d[m] * rr * 0.72 + (sd[m] * Math.cos(a) + up[m] * Math.sin(a) * 0.94) * q); }, i => shadeC([196, 160, 116], [0.74, 1.06, 0.88, 0.66][i]), () => v3.sub(L[e], d)); }
-      if (snow) S2.tube(L.slice(1, 6).map((p, q) => [p[0], p[1], p[2] + r * 0.84]), [0.024, 0.044, 0.047, 0.043, 0.026].map(w => [w, 0.021]), SNOW, 9);
-      // a stone or a stake keeps each end from rolling
-      for (const e of [0, 6]) {
-        const g = hash(k, e + 50), p = L[e], b = at(s - 0.055, (e ? wr : -wl) * 0.86);
-        if (g < 0.4) { const q = 0.036 + 0.03 * hash(e, k + 8), c2 = shadeC([146, 138, 130], 0.86 + 0.24 * g); S2.net(4, 7, (i, j) => { const a = i / 4 * Math.PI, f = j / 7 * 6.2832, w = q * (0.84 + 0.3 * hash(i * 7 + j, k + e)); return [b[0] + Math.sin(a) * Math.cos(f) * w * 1.25, b[1] + Math.sin(a) * Math.sin(f) * w, p[2] - r * 0.75 + Math.cos(a) * w * 0.85]; }, (i, j) => shadeC(snow && i < 2 ? SNOW : c2, 0.9 + 0.2 * hash(i, j + k)), () => [b[0], b[1], p[2] - r * 0.75], true); }
-        else if (g > 0.78) S2.tube([[b[0], b[1], p[2] - 0.13], [b[0], b[1], p[2] + 0.035]], [0.014, 0.012], shadeC(c, 0.9), 7);
+      for (const [e, i2] of [[0, 1], [m, m - 1]]) { const d = v3.unit(v3.sub(L[e], L[i2])), sd = v3.unit(v3.cross([0, 0, 1], d)), u2 = v3.cross(d, sd), out = Math.min(...R[e]) * 0.76; S2.net(3, 11, (i, j) => { const a = j / 11 * 6.2832, q = [0, 0.36, 0.7, 0.96][i]; return [0, 1, 2].map(v => L[e][v] + d[v] * out + sd[v] * Math.cos(a) * q * R[e][0] + u2[v] * Math.sin(a) * q * R[e][1]); }, i => shadeC([178, 148, 112], [0.72, 1.04, 0.86, 0.64][i]), () => v3.sub(L[e], d)); }
+      if (snow) S2.tube(L.slice(1, m).filter((_, q) => q % 2 === 0).map(p => [p[0], p[1], p[2] + up * 0.8]), [0.5, 0.9, 1, 0.9, 0.5].map(w => [r * w, 0.016]), SNOW, 9);
+      // a stub where a branch was
+      if (o.kind === 0 && h(14) > 0.45) { const p = L[7], a = trailAt(o.s)[2] + 2.6; S2.tube([[p[0], p[1], p[2] + up * 0.4], [p[0] + Math.cos(a) * r * 1.5, p[1] + Math.sin(a) * r * 1.5, p[2] + up * 1.5]], [r * 0.42, r * 0.3], shadeC(c, 0.86), 7); }
+      return { L, wl, wr, c };
+    };
+    for (let k = Math.max(0, from); k < to; k++) {
+      const o = logs[k], one = lay(k, o, 0, o.r, o.up, 0, 1); if (o.kind === 2) lay(k, o, -0.044, o.r * 0.92, o.up * 0.92, 0.024, 7);
+      // stakes driven in on the downhill side and stones bedded beside the ends hold it where it is
+      for (const e of [0, 10]) {
+        const g = hash(k * 1.3, e + 50), p = one.L[e ? 8 : 2], b = at(o.s - o.r - (o.kind === 2 ? 0.055 : 0.012), (e ? one.wr : -one.wl) * (0.62 + 0.2 * g)), q0 = at(o.s - 0.03, (e ? one.wr : -one.wl) * 1.04);
+        if (g < 0.5) S2.tube([[b[0], b[1], o.top - 0.12], [b[0], b[1], o.top + 0.006 + 0.02 * g]], [0.0125, 0.0105], shadeC(one.c, 0.92), 7);
+        if (g > 0.34) { const q = 0.03 + 0.032 * hash(e, k + 8), c2 = shadeC([146, 138, 130], 0.84 + 0.24 * g), z1 = o.top - o.up * 1.3; S2.net(4, 7, (i, j) => { const a = i / 4 * Math.PI, f = j / 7 * 6.2832, w = q * (0.84 + 0.3 * hash(i * 7 + j, k + e)); return [q0[0] + Math.sin(a) * Math.cos(f) * w * 1.25, q0[1] + Math.sin(a) * Math.sin(f) * w, z1 + Math.cos(a) * w * 0.8]; }, (i, j) => shadeC(snow && i < 2 ? SNOW : c2, 0.9 + 0.2 * hash(i, j + k)), () => [q0[0], q0[1], z1], true); }
       }
     }
     // a bare old branch lying on the lower side
@@ -2957,11 +2971,11 @@ function drawSteps([from, to]) {
     // tufts of grass leaning over the edges, a few pebbles, and in autumn some fallen leaves
     const blade = { spring: [126, 172, 82], summer: [104, 154, 70], autumn: [196, 166, 74], winter: [190, 176, 144] }[season];
     for (let k = 0; k < 46; k++) {
-      const s = hash(k, 61) * end; if (s < from * run || s >= to * run) continue; const sg = k % 2 ? 1 : -1, p = at(s, sg * half(s) * (1.28 + 0.5 * hash(k, 62))), g = land(p) - 0.015, big = 0.75 + 0.6 * hash(k, 63); if (snow && k % 3) continue;
+      const s = hash(k, 61) * end; if (s < (from < 0 ? 0 : logs[from].s) || s >= logs[to].s) continue; const sg = k % 2 ? 1 : -1, p = at(s, sg * half(s) * (1.28 + 0.5 * hash(k, 62))), g = land(p) - 0.015, big = 0.75 + 0.6 * hash(k, 63); if (snow && k % 3) continue;
       for (let q = 0; q < 6; q++) { const a = hash(q, k + 70) * 6.283, b = (0.03 + 0.05 * hash(k, q)) * big, l = (0.07 + 0.07 * hash(q + 4, k)) * big, x = p[0] + Math.cos(a) * 0.018, y = p[1] + Math.sin(a) * 0.018; S2.tube([[x, y, g], [x + Math.cos(a) * b * 0.4, y + Math.sin(a) * b * 0.4, g + l * 0.7], [x + Math.cos(a) * b, y + Math.sin(a) * b, g + l]], [[0.0085, 0.004], [0.007, 0.0035], [0.001, 0.001]], shadeC(blade, 0.84 + 0.32 * hash(q, k + 3)), 4, { ends: false }); }
     }
     if (!snow) for (let k = 0; k < 30; k++) {
-      const i = Math.floor(hash(k, 81) * n); if (i < from || i >= to) continue; const s = (i + 0.3 + 0.55 * hash(k, 82)) * run, p = at(s, (hash(k, 83) * 2 - 1) * half(s) * 0.85), g = level(i) + 0.004;
+      const i = Math.floor(hash(k, 81) * n); if (i < from || i >= to) continue; const u = 0.25 + 0.3 * hash(k, 82), s = lerp(logs[i].s, logs[i + 1].s, u), p = at(s, (hash(k, 83) * 2 - 1) * half(s) * 0.85), g = lerp(logs[i].top, logs[i + 1].top - logs[i + 1].up, 0.02 + (u - 0.14) * 0.75) + 0.006;
       if (season === "autumn" && k > 7) { const a = hash(k, 84) * 6.283, l = 0.02 + 0.012 * hash(k, 85), c = [[222, 150, 48], [206, 92, 40], [236, 188, 74]][k % 3], u = [Math.cos(a) * l, Math.sin(a) * l], v = [-u[1] * 0.55, u[0] * 0.55]; S2.poly2([[p[0] + u[0], p[1] + u[1], g + 0.002], [p[0] + v[0], p[1] + v[1], g + 0.007], [p[0] - u[0], p[1] - u[1], g + 0.002], [p[0] - v[0], p[1] - v[1], g + 0.005]], c); }
       else if (k <= 7) S2.ball(p[0], p[1], g - 0.002, 0.014, 0.011, 0.008, [156, 146, 134], 7, 5);
     }
