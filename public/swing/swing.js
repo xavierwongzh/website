@@ -660,6 +660,218 @@
     if (bird) drawBird(fxc, t);
   }
 
+  /* ── ferns, ivy, vines and reeds, in layers ────────────────────────── */
+
+  // Plants at three distances: vines hanging from the branch, ivy and ferns round the trunk and along the
+  // bank, and big dark ferns and vines close to us at the edges of the picture. Each is drawn once as a
+  // cut-out: how much of every dot it covers, and its colour in plain daylight. Every frame the cut-outs
+  // are laid into two sheets of dots, leaning with the breeze, with the light of the hour on them:
+  // `mid` goes behind the swing, `near` in front of everything.
+  const PLANT = {
+    spring: { fern: [[126, 186, 78], [106, 170, 74], [152, 202, 96]], ivy: [[96, 160, 72], [126, 184, 86], [82, 144, 68]], reed: [[120, 176, 84], [150, 196, 98]] },
+    summer: { fern: [[70, 144, 62], [92, 162, 66], [56, 124, 58]], ivy: [[54, 122, 56], [80, 146, 64], [44, 104, 52]], reed: [[92, 150, 70], [126, 172, 78]] },
+    autumn: { fern: [[178, 126, 52], [150, 92, 42], [128, 132, 60], [196, 148, 62]], ivy: [[122, 128, 56], [188, 134, 50], [178, 84, 40], [142, 112, 48]], reed: [[190, 156, 84], [164, 126, 66]] },
+    winter: { fern: [[150, 138, 112], [122, 128, 108]], ivy: [[84, 112, 90], [104, 126, 102]], reed: [[176, 156, 118], [150, 132, 102]] },
+  };
+  const FROST = [236, 241, 250];
+  let plants = [], plantKey = "", midP = new Float32Array(0), nearP = new Float32Array(0), hangA = new Float32Array(0), castFrom = 0;
+  // where the pointer is, -1 to 1 across the screen: the nearest layer slides a little against the rest
+  const look = { to: 0, x: 0 };
+  window.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") look.to = (e.clientX / W) * 2 - 1; });
+
+  // one leaflet: a pointed blade from x, y along a; one half a little darker, so it folds down the middle
+  function blade(g, x, y, a, l, w, c, k) {
+    const cx = Math.cos(a), cy = Math.sin(a), px = -cy * w, py = cx * w;
+    for (const s of [1, -1]) {
+      g.fillStyle = rgba([c[0] * k * (s > 0 ? 0.84 : 1), c[1] * k * (s > 0 ? 0.84 : 1), c[2] * k * (s > 0 ? 0.88 : 1)]);
+      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + cx * l * 0.4 + px * s, y + cy * l * 0.4 + py * s, x + cx * l, y + cy * l); g.closePath(); g.fill();
+    }
+  }
+  // a fern's frond: it leaves the ground at a, arches over by `bend`, and carries leaflets in pairs that
+  // shorten toward the tip
+  function fernFrond(g, x, y, a, len, wide, bend, c, k, snow) {
+    // leaflets sit far enough apart for the background to show between them, however few dots there are
+    const gap = Math.max(cw * 2.7, len / 26), n = Math.max(7, Math.round(len / gap)), pts = [];
+    for (let q = 0; q <= n; q++) { pts.push([x, y, a]); a += (bend / n) * (0.5 + q / n); x += Math.cos(a) * len / n; y += Math.sin(a) * len / n; }
+    for (let q = 1; q <= n; q++) {
+      const u = q / n, [px, py, pa] = pts[q], l = wide * Math.pow(Math.sin(Math.PI * Math.pow(0.05 + 0.93 * u, 0.66)), 0.8) + cw;
+      for (const s of [-1, 1]) {
+        const ta = pa + s * mix(1.3, 0.6, u), up = Math.sin(ta) < 0.15; // the side turned to the sky is lit
+        blade(g, px, py, ta, l, Math.min(gap * 0.62, Math.max(cw * 1.15, l * 0.24)), snow && up ? mixc(c, FROST, snow * (0.35 + 0.65 * u)) : c, k * mix(0.6, 1.15, Math.min(1, u * 1.4)) * (up ? 1.1 : 0.78));
+      }
+    }
+    g.strokeStyle = rgba([c[0] * k * 0.8, c[1] * k * 0.7, c[2] * k * 0.6]); g.lineWidth = Math.max(cw * 0.6, len * 0.008); g.lineCap = "round";
+    g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
+  }
+  // an ivy leaf: five points round a heart, pointing along a
+  const IVY = [[-0.12, 0.3], [0.18, 0.9], [0.5, 0.5], [1.0, 0.62], [0.98, 0.26], [1.5, 0]];
+  function ivyLeaf(g, x, y, a, r, c, k) {
+    const cx = Math.cos(a), cy = Math.sin(a);
+    for (const s of [1, -1]) {
+      g.fillStyle = rgba([c[0] * k * (s > 0 ? 0.8 : 1), c[1] * k * (s > 0 ? 0.8 : 1), c[2] * k * (s > 0 ? 0.84 : 1)]);
+      g.beginPath(); g.moveTo(x, y); for (const [u, v] of IVY) g.lineTo(x + (cx * u - cy * v * s) * r, y + (cy * u + cx * v * s) * r); g.closePath(); g.fill();
+    }
+    if (r > cw * 5) { g.strokeStyle = rgba([c[0] * k * 1.2, c[1] * k * 1.2, c[2] * k * 1.1]); g.lineWidth = cw * 0.8; g.beginPath(); g.moveTo(x, y); g.lineTo(x + cx * r * 1.2, y + cy * r * 1.2); g.stroke(); }
+  }
+  // leaves either side of a stem that runs through pts, back ones dark, front ones light, smaller toward the tip
+  function ivyStem(g, R, pts, r, cols4, kAt, bare, snow) {
+    g.strokeStyle = rgba(bare ? [112, 92, 72] : [92, 78, 52]); g.lineWidth = Math.max(cw * 0.9, r * 0.22); g.lineCap = g.lineJoin = "round";
+    g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
+    const n = pts.length - 1, hue = R() * cols4.length;
+    for (const front of bare ? [0] : [0, 1]) for (let q = 0; q < n; q++) {
+      const u = q / n, [x, y] = pts[q], s = (q + front) % 2 ? 1 : -1, z = r * (1 - 0.5 * u) * (0.75 + R() * 0.5);
+      if (bare) {
+        if (R() < 0.5) continue;
+        g.lineWidth = cw * 0.8; g.beginPath(); g.moveTo(x, y); g.lineTo(x + s * z * 1.4, y + z * 0.9); g.stroke(); continue;
+      }
+      const k = (front ? 1.12 : 0.58) * (0.84 + R() * 0.36) * kAt(x, y, u), i = Math.floor(hue + u * 1.4 + R() * 0.8);
+      let c = cols4[i % cols4.length]; if (snow && front && R() < 0.75) c = mixc(c, FROST, snow);
+      const out = z * (front ? 0.3 : 0.55);
+      if (front && q === n - 1) ivyLeaf(g, pts[n][0], pts[n][1] - z * 0.7, Math.PI / 2, z * 0.8, c, k);
+      ivyLeaf(g, x + s * out, y + (R() - 0.5) * z * 0.4, Math.PI / 2 - s * (0.45 + R() * 0.8), z, c, k);
+    }
+  }
+  function reedTuft(g, R, x, y, h, n, cs, k, snow) {
+    for (let q = 0; q < n; q++) {
+      const f = R() + R() - 1, a = f * 0.55, l = h * (0.45 + R() * 0.6) * (1 - 0.3 * Math.abs(f)), bx = x + f * h * 0.42, tx = bx + Math.sin(a) * l * 1.3, ty = y - Math.cos(a) * l, w = cw * (0.6 + R() * 0.45);
+      const c = cs[(R() * cs.length) | 0], kk = k * (0.7 + 0.45 * R()), col = snow && R() < 0.5 ? mixc(c, FROST, snow * 0.7) : c;
+      g.fillStyle = rgba([col[0] * kk, col[1] * kk, col[2] * kk]);
+      const mx = bx + Math.sin(a) * l * 0.3, my = y - l * 0.55;
+      g.beginPath(); g.moveTo(bx - w, y); g.quadraticCurveTo(mx - w, my, tx, ty); g.quadraticCurveTo(mx + w, my, bx + w, y); g.closePath(); g.fill();
+    }
+  }
+
+  function buildPlants() {
+    const key = season + ":" + cols + "x" + rows + ":" + W + "x" + H; if (key === plantKey) return; plantKey = key;
+    midP = new Float32Array(cols * rows * 4); nearP = new Float32Array(cols * rows * 4); hangA = new Float32Array(cols * rows);
+    plants = [];
+    const P = PLANT[season], snow = season === "winter" ? 0.75 : 0, { portrait, yB, tx, tw, sx, seatW } = S, U = Math.min(H, W * 1.25), R = rng(41);
+    const pick = (l) => l[(R() * l.length) | 0], c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true });
+    // draw one cut-out; [x0, y0, x1, y1] is the box it fits in, `root` where it is held, up: stands or hangs
+    const cut = (o, box, fn) => {
+      const pad = Math.ceil(cols * 0.04) + 5, q0 = Math.max(-pad, Math.floor(box[0] / cw)), r0 = Math.max(0, Math.floor(box[1] / ch)), q1 = Math.min(cols + pad, Math.ceil(box[2] / cw)), r1 = Math.min(rows, Math.ceil(box[3] / ch)), w = q1 - q0, h = r1 - r0;
+      if (w < 2 || h < 2) return;
+      c.width = w; c.height = h; g.setTransform(1 / cw, 0, 0, 1 / ch, -q0, -r0); fn(g);
+      const d = g.getImageData(0, 0, w, h).data, px = new Float32Array(w * h * 4), from = new Int16Array(h).fill(w), to = new Int16Array(h);
+      for (let r = 0, i = 0; r < h; r++) for (let q = 0; q < w; q++, i += 4) {
+        // a firm edge: dots less than a fifth covered are cut away, the rest quickly become solid
+        const a = smooth(0.2, 0.72, d[i + 3] / 255); if (a <= 0) continue;
+        px[i] = d[i] * a; px[i + 1] = d[i + 1] * a; px[i + 2] = d[i + 2] * a; px[i + 3] = a;
+        if (q < from[r]) from[r] = q; if (q >= to[r]) to[r] = q + 1;
+      }
+      let sil = null;
+      if (o.shadow) { sil = document.createElement("canvas"); sil.width = w; sil.height = h; const sg = sil.getContext("2d"), im = sg.createImageData(w, h); for (let i = 3; i < px.length; i += 4) im.data[i] = px[i] * 255; sg.putImageData(im, 0, 0); }
+      plants.push(Object.assign({ q0, r0, w, h, px, from, to, sil, ph: R() * TAU, sway: 1, tone: 1, dim: 1, reach: Math.max(1, Math.abs(o.up ? o.y / ch - r0 : r1 - o.y / ch)) }, o));
+    };
+    // a whole fern, in three cut-outs that sway apart: back fronds dark, front fronds light
+    const fern = (x, y, size, o, lean = 0, spread = 1.25, count = 11) => {
+      const col = pick(P.fern), n = Math.round(snow ? count * 0.7 : count), all = [];
+      for (let q = 0; q < n; q++) { const f = n > 1 ? q / (n - 1) * 2 - 1 : 0; all.push([f * spread + (R() - 0.5) * 0.24 + lean, size * (1.04 - 0.22 * Math.abs(f)) * (0.82 + R() * 0.3), R()]); }
+      for (let part = 0; part < 3; part++) cut({ up: true, x, y, tone: o.tone, near: o.near, sway: o.sway || 1, shadow: !o.near, foot: part === 0 }, [x - size * 1.15, y - size * 1.12, x + size * 1.15, y + size * 0.3], (g) => {
+        all.forEach(([a, l, r], q) => {
+          if ((q * 2 + 1) % 3 !== part) return;
+          const low = part === 2 ? 0.78 : 1; // the front ones are shorter and bow lower
+          fernFrond(g, x + a * size * 0.05, y, -Math.PI / 2 + a * (part === 2 ? 1.05 : 0.85), l * low, l * 0.19, (a >= 0 ? 1 : -1) * (0.65 + 0.5 * Math.abs(a) + r * 0.35), mixc(col, pick(P.fern), 0.3), [0.68, 0.88, 1.08][part], snow);
+        });
+      });
+    };
+    const reeds = (x, h, n, tone) => { const y = yB + H * 0.014; cut({ up: true, x, y, tone, sway: 1.3 }, [x - h * 1.2, y - h * 1.1, x + h * 1.2, y + ch], (g) => reedTuft(g, R, x, y, h, n, P.reed, 1, snow)); };
+    const drop = (x, y, len, r, o) => {
+      const n = Math.max(5, Math.round(len / (r * (snow ? 1.25 : 0.95)))), pts = [], w0 = R() * 9, bare = snow && !o.near && R() < 0.6;
+      for (let q = 0; q <= n; q++) pts.push([x + noise1(q * 0.23 + w0, 61) * r * 1.1, y + len * q / n]);
+      cut({ up: false, x, y, hang: !o.near, near: o.near, tone: o.tone, sway: o.sway || 1 }, [x - r * 3.4, y - r, x + r * 3.4, y + len + r * 2.4], (g) => ivyStem(g, R, pts, r, P.ivy, () => 1, bare, snow));
+    };
+
+    // vines from the big branch, well clear of the swing, and from the smaller one past the trunk
+    const leaf = Math.max(cw * 3.4, U * 0.0165);
+    for (const [f, l] of portrait ? [[0.05, 0.3], [0.2, 0.17], [0.76, 0.2]] : [[0.045, 0.34], [0.115, 0.2], [0.235, 0.36], [0.285, 0.18], [0.735, 0.27], [0.765, 0.15]]) {
+      const x = W * f; if (Math.abs(x - sx) < seatW * 0.9) continue;
+      drop(x, S.branchY(x) - H * 0.005, H * l * (0.9 + R() * 0.2), leaf * (0.9 + R() * 0.25), { tone: 0.95 });
+    }
+
+    // ivy climbing the trunk out of a skirt of leaves at its foot: thick low down, a few stems reaching up,
+    // most of the bark left bare; lit on the left like the bark, in shade on the right
+    const foot = yB + H * 0.06, tl = tx - tw / 2;
+    cut({ up: true, x: tx, y: foot, sway: 0, tone: 0.95 }, [tl - tw * 0.6, H * 0.08, tx + tw, foot + H * 0.02], (g) => {
+      const across = (x) => mix(1.12, 0.5, smooth(-0.1, 0.95, (x - tl) / tw));
+      const stem = (f0, f1, top, wav, r) => {
+        const n = Math.round((foot - top) / (r * (snow ? 1.3 : 0.8))), pts = [], w0 = R() * 9;
+        for (let q = 0; q <= n; q++) { const u = q / n, y = mix(foot, top, u), flare = smooth(0.2, 0, u) * -0.3 * (1 - f0); pts.push([tl + tw * (mix(f0, f1, u) + flare + wav * noise1(u * 3.2 + w0, 63)), y]); }
+        ivyStem(g, R, pts, r, P.ivy, (x) => across(x), false, snow);
+      };
+      const z = Math.max(cw * 2.8, U * 0.0125);
+      stem(0.1, 0.62, H * (portrait ? 0.38 : 0.22), 0.2, z); stem(0.02, 0.06, H * 0.6, 0.06, z); stem(0.5, 0.4, H * 0.64, 0.12, z);
+      if (!portrait) { stem(0.72, 0.86, H * 0.5, 0.1, z); stem(0.3, 0.16, H * 0.5, 0.14, z); }
+    });
+
+    // reeds at the water's edge, in a few clumps with open water between them
+    for (const [f, h, n] of portrait ? [[0.04, 0.1, 13], [0.2, 0.065, 8], [0.76, 0.075, 9]] : [[0.02, 0.13, 16], [0.085, 0.09, 12], [0.215, 0.07, 9], [0.255, 0.105, 13], [0.665, 0.07, 9], [0.7, 0.1, 13], [0.96, 0.12, 15]]) reeds(W * f, H * h, n, 0.92);
+
+    // ferns round the tree and along the bank; the grass under the swing stays open
+    const spots = portrait
+      ? [[0.1, 0.09, 0.12], [0.7, 0.3, 0.15], [0.94, 0.36, 0.17]]
+      : [[0.045, 0.13, 0.13], [0.17, 0.09, 0.1], [0.275, 0.2, 0.12], [0.725, 0.24, 0.12], [0.775, 0.36, 0.15], [0.93, 0.33, 0.16], [0.99, 0.16, 0.13]];
+    for (const [f, v, z] of spots.sort((a, b) => a[1] - b[1])) fern(W * f, yB + (H - yB) * v, U * z, { tone: 0.98 });
+
+    // close to us: great ferns in the bottom corners and vines down the edges, darker, framing the view
+    const bot = H * 1.05;
+    fern(-W * 0.01, bot, U * (portrait ? 0.38 : 0.42), { near: 1, tone: 0.6, sway: 0.7 }, 0.45, 0.85, 9);
+    fern(W * (portrait ? 0.16 : 0.12), bot + H * 0.02, U * (portrait ? 0.2 : 0.27), { near: 1, tone: 0.72, sway: 0.8 }, 0.1, 1.2, 9);
+    fern(W * 1.01, bot, U * (portrait ? 0.28 : 0.3), { near: 1, tone: 0.6, sway: 0.7 }, -0.45, 0.85, 9);
+    if (!portrait) fern(W * 0.9, bot + H * 0.05, U * 0.2, { near: 1, tone: 0.72, sway: 0.8 }, -0.1, 1.2, 9);
+    const big = U * (portrait ? 0.036 : 0.04);
+    drop(W * 0.004, -H * 0.02, H * (portrait ? 0.5 : 0.62), big, { near: 1, tone: 0.5, sway: 0.8 });
+    if (!portrait) { drop(W * 0.05, -H * 0.02, H * 0.36, big * 0.85, { near: 1, tone: 0.56, sway: 0.9 }); drop(W * 0.992, -H * 0.02, H * 0.56, big * 0.95, { near: 1, tone: 0.5, sway: 0.8 }); }
+    castFrom = 0;
+  }
+
+  // the plants' own shadows on the grass: each cut-out folded down toward us about its foot and leaned away from the sun
+  function plantShadows(g) {
+    for (const p of plants) {
+      if (!p.sil) continue;
+      if (p.foot) for (const z of [1, 0.6]) { g.fillStyle = rgba(shCol, 0.1 + shA * 0.12); g.beginPath(); g.ellipse(p.x, p.y, p.w * cw * 0.17 * z, H * 0.011 * z, 0, 0, TAU); g.fill(); }
+      if (shA < 0.03) continue;
+      const lean = clamp((p.x - S.sunX) / W, -0.9, 0.9) * 0.9;
+      g.save(); g.transform(1, 0, -lean, -0.42, p.x, p.y); g.translate(p.q0 * cw - p.x, p.r0 * ch - p.y);
+      g.globalAlpha = shA * 0.7; g.drawImage(p.sil, 0, 0, p.w * cw, p.h * ch); g.restore();
+    }
+  }
+
+  // Lay the cut-outs into their sheets for this moment, back to front.
+  function layPlants(t, dt) {
+    midP.fill(0); nearP.fill(0); hangA.fill(0);
+    const still = reduced.matches, wind = still ? 0 : noise1(t * 0.00012, 9), n4 = cols * 4;
+    look.x += ((still ? 0 : look.to) - look.x) * Math.min(1, dt * 2.5);
+    const day = hour > 6 && hour < 19.4, high = day ? Math.sin(((hour - 6) / 13.4) * Math.PI) : 0, thru = day ? 0.34 * smooth(0, 0.25, high) : 0;
+    const T = mixc(L.hor, [20, 30, 60], L.night ? 0.6 : 0), shR = shA > 0.02 && castFrom ? shadowRows() : null;
+    for (const p of plants) {
+      // the breeze: slow and small, with a longer lean when a gust comes through
+      const lean = still ? 0 : ((wind * 0.6 + 0.4 * Math.sin(t * 0.0008 + p.ph)) * 0.011 + gust.v * (gust.dir * 0.035 + 0.008 * Math.sin(t * 0.006 + p.ph))) * p.sway * H / cw * Math.min(1, p.reach * ch / (H * 0.2));
+      // ferns that stand in the tree's shade are darker; it is looked up at their feet and eased
+      if (shR && p.up && !p.near && p.sway) { const r = Math.min(rows - 1, Math.floor(p.y / ch)), o = shR[r] ? shadeAt(shR[r], clamp(Math.floor(p.x / cw), 0, cols - 1)) : 0, to = 1 - 0.7 * shA * o; p.dim += (to - p.dim) * (castFrom < 2 ? 1 : 0.06); } else if (!shR) p.dim = 1;
+      // the light of the hour, and a glow through the leaves on the side of the sun
+      const l = L.light * 0.88 * p.tone * p.dim, e = thru * Math.exp(-(((p.x - S.sunX) / (W * 0.4)) ** 2)) * (p.near ? 0.5 : 1), haze = p.near ? 0.05 : 0.11;
+      const kr = l * (1 + e * sunC[0] / 255), kg = l * (1 + e * sunC[1] / 255), kb = l * (1 + e * 0.4 * sunC[2] / 255), ar = T[0] * haze, ag = T[1] * haze, ab = T[2] * haze;
+      const out = p.near ? nearP : midP, slide = p.near ? -look.x * cols * 0.012 : 0, root = p.y / ch;
+      for (let r = 0; r < p.h; r++) {
+        if (p.to[r] <= p.from[r]) continue;
+        const v = Math.min(1, Math.abs(p.r0 + r + 0.5 - root) / p.reach), s = slide + lean * v * v, si = Math.floor(s), f = s - si, f1 = 1 - f;
+        // each row slides by a part of a dot, so the leaves glide rather than step
+        const base = p.q0 + si, qa = Math.max(p.from[r], -base), qb = Math.min(p.to[r], cols - 1 - base), row = r * p.w * 4;
+        for (let q = qa, i = (p.r0 + r) * n4 + (base + qa) * 4, j = row + qa * 4; q <= qb; q++, i += 4, j += 4) {
+          const has = q < p.w, prev = q > 0, a = (has ? p.px[j + 3] * f1 : 0) + (prev ? p.px[j - 1] * f : 0); if (a < 0.02) continue;
+          const b = 1 - a;
+          out[i] = out[i] * b + ((has ? p.px[j] * f1 : 0) + (prev ? p.px[j - 4] * f : 0)) * kr + ar * a;
+          out[i + 1] = out[i + 1] * b + ((has ? p.px[j + 1] * f1 : 0) + (prev ? p.px[j - 3] * f : 0)) * kg + ag * a;
+          out[i + 2] = out[i + 2] * b + ((has ? p.px[j + 2] * f1 : 0) + (prev ? p.px[j - 2] * f : 0)) * kb + ab * a;
+          out[i + 3] = out[i + 3] * b + a;
+          if (p.hang) hangA[i >> 2] = Math.max(hangA[i >> 2], a);
+        }
+      }
+    }
+    castFrom++;
+  }
+
   // The trunk's outline, flaring out at its foot. The lake's map of which dots are water (buildKinds)
   // uses the same outline, so the water's reflection stops exactly at the bark.
   function trunkOutline(g) {
@@ -677,6 +889,7 @@
     const key = season + ":" + Math.round(hour * 60) + ":" + cols + "x" + rows;
     if (stillKey === key) return;
     stillKey = key;
+    buildPlants();
     const g = pc;
     g.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
     g.globalAlpha = 1;
@@ -817,6 +1030,7 @@
     // shadows fade out as the sun (or moon) nears the horizon, so at dawn and dusk they melt away
     // and come back from the other side instead of jumping across
     shA = (winter ? 0.34 : 0.5) * clamp(L.light * 1.3, 0.2, 1) * smooth(0.04, 0.32, high);
+    plantShadows(g);
     // the mountain, the snow and the mist, dot by dot, over the painted sky and water
     const img = g.getImageData(0, 0, cols, rows);
     paintHills(img.data, day, wc, sc);
@@ -1126,6 +1340,8 @@
         for (let k = 0; k < D.length; k += 4) { const v = D[k + 1] / n; stamp(D[k] + sway0 * v * v, s.y0 + D[k + 1] * ch, LUT[D[k + 2]][D[k + 3]], D[k + 1] === n ? 0.6 : 0.92); }
       }
     }
+    // the vines off the branch hang in front of the fronds: what they cover of a frond is cut away
+    for (let i = 0; i < hangA.length; i++) if (hangA[i] > 0 && stA[i] > 0) stA[i] *= 1 - hangA[i];
     // ropes and the seat
     const [e1, e2] = seatEnds();
     const rope = shade([236, 200, 146], 1.12);
@@ -1143,7 +1359,7 @@
     if (L.night) for (const s of S.stars) {
       const tw = 0.5 + 0.5 * Math.sin(t * 0.0012 + s.ph);
       const i = Math.floor(s.y / ch) * cols + Math.floor(s.x / cw);
-      if (kind[i] === 1 && s.y < S.yH - H * 0.12) stamp(s.x, s.y, [230, 234, 255], 0.3 + tw * 0.6);
+      if (kind[i] === 1 && midP[i * 4 + 3] < 0.3 && s.y < S.yH - H * 0.12) stamp(s.x, s.y, [230, 234, 255], 0.3 + tw * 0.6);
     }
     // sparkles on the water: many in sunlight, gathered under the sun or moon, fewer at night
     const want = (L.night ? 18 : 40 + 90 * L.light) * (season === "winter" ? 0.4 : 1) * (W < 700 ? 0.6 : 1);
@@ -1161,7 +1377,7 @@
       const n = Math.max(1, Math.round((a > 0.6 ? 1.6 : 0.8) * mix(0.7, 1.5, (s.y - S.yH) / (S.yB - S.yH)) * LU / cw)), col = L.night ? [214, 226, 255] : mixc([255, 252, 236], sunC, 0.3);
       for (let u = 0; u < n; u++) {
         const x = s.x + (u - (n - 1) / 2) * cw, e = n > 2 ? 1 - 0.55 * Math.abs(u - (n - 1) / 2) / ((n - 1) / 2) : 1;
-        if (kind[Math.floor(s.y / ch) * cols + Math.floor(x / cw)] === 2) stamp(x, s.y, col, a * e);
+        const i = Math.floor(s.y / ch) * cols + Math.floor(x / cw); if (kind[i] === 2 && midP[i * 4 + 3] < 0.3) stamp(x, s.y, col, a * e);
       }
     }
     // falling leaves, flakes or fluff
@@ -1218,6 +1434,7 @@
       const lum = d[p] * 0.3 + d[p + 1] * 0.55 + d[p + 2] * 0.15;
       occV[i] = Math.min(1, (dd - 20) / 50) * (1 - 0.4 * clamp((lum - 70) / 120, 0, 1));
     }
+    for (let i = 0, n = nb * cols; i < n; i++) if (hangA[i] > occV[i]) occV[i] = hangA[i];
     for (let r = 0; r < nb; r++) for (let q = 0, i = r * cols, j = r * (cols + 1), sum = 0; q < cols; q++, i++, j++) { occS[j] = sum; sum += occV[i]; occS[j + 1] = sum; }
   }
   // per row of grass: which rows of the picture it looks back to, how far across, and how soft
@@ -1315,11 +1532,17 @@
           if (o > 0) { const a = shA * o; R0 = mix(R0, shCol[0], a); G0 = mix(G0, shCol[1], a); B0 = mix(B0, shCol[2], a); }
         }
         if (fd && fd[i * 4 + 3] && (kind[i] === 1 || kind[i] === 2 || (birdBox && q * cw >= birdBox[0] && q * cw <= birdBox[2] && r * ch >= birdBox[1] && r * ch <= birdBox[3]))) { const a = fd[i * 4 + 3] / 255; R0 = mix(R0, fd[i * 4], a); G0 = mix(G0, fd[i * 4 + 1], a); B0 = mix(B0, fd[i * 4 + 2], a); }
+        // the plants in the middle distance: in front of the lake and trunk, behind the swing
+        const m = midP[i * 4 + 3];
+        if (m > 0) { R0 = R0 * (1 - m) + midP[i * 4]; G0 = G0 * (1 - m) + midP[i * 4 + 1]; B0 = B0 * (1 - m) + midP[i * 4 + 2]; }
         // the lake only mirrors the tree, fronds and swing: falling leaves, flakes and sparkles are near us,
         // not out by the far shore, so they are kept out of the picture the reflection is taken from
         if (stA[i] > 0 && !stO[i]) { fin[i * 3] = R0; fin[i * 3 + 1] = G0; fin[i * 3 + 2] = B0; }
         if (stA[i] > 0) { const a = stA[i], c = stC[i]; R0 = mix(R0, c[0], a); G0 = mix(G0, c[1], a); B0 = mix(B0, c[2], a); }
         if (!(stA[i] > 0 && !stO[i])) { fin[i * 3] = R0; fin[i * 3 + 1] = G0; fin[i * 3 + 2] = B0; }
+        // and the ones close to us, in front of everything
+        const w = nearP[i * 4 + 3];
+        if (w > 0) { R0 = R0 * (1 - w) + nearP[i * 4]; G0 = G0 * (1 - w) + nearP[i * 4 + 1]; B0 = B0 * (1 - w) + nearP[i * 4 + 2]; }
         // the beams of light in the air
         if (rayK) {
           const u = q / RAY, v = r / RAY, a = u | 0, b = v | 0, fu = u - a, fv = v - b, j = b * rayW + a;
@@ -1374,7 +1597,7 @@
     for (let k = 0; k <= 30; k++) { const p = S.bez2(k / 30); g.beginPath(); g.arc(p[0], p[1], H * 0.022, 0, TAU); g.fill(); }
     // the trunk, by its own outline, so no dot of bark is taken for water (or sky, or grass);
     // a half-dot line round it catches the dots it only partly covers too
-    g.fillRect(S.tx - S.tw * 0.4, 0, S.tw * 0.95, S.yB + H * 0.08);
+    g.fillRect(S.tx - S.tw * 0.4, 0, S.tw * 0.95, S.yB + H * 0.07);
     g.lineWidth = cw; g.strokeStyle = "#000";
     trunkOutline(g); g.fill(); g.stroke();
     const d = g.getImageData(0, 0, cols, rows).data;
@@ -1402,6 +1625,7 @@
     for (let k = ripples.length - 1; k >= 0; k--) { ripples[k].age += dt; if (ripples[k].age > (ripples[k].life || 3.2)) ripples.splice(k, 1); }
     paintScene(t);
     paintFx(t, dt);
+    layPlants(t, dt);
     stampThings(t, dt);
     present();
     requestAnimationFrame(frame);
