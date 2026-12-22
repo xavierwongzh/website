@@ -1985,6 +1985,29 @@ const GL_SRC = {
       float sh = shadowAt(at.xyz + vec3(0.0, 0.0, 0.12), 0.002, 2.0) * cloudShade(at.xy), ao = textureLod(uAO, mapUV(at.xy), 0.0).r;
       vc = fog(shade(col.rgb * mix(0.86, 1.14, t), vec3(0.0, 0.0, 1.0), at.xyz, 0.62 * ao, 0.52 * sun.z * sh), p, q.y / scr.w);
     }`, `in vec3 vc; out vec4 o; void main() { o = vec4(vc, 1.0); }`],
+  // ferns, vines and ivy: detailed plants painted on curved strips, with everything between the leaflets cut away.
+  // The cut-out is turned into pixel coverage, so edges stay as smooth as real geometry and nothing needs sorting.
+  plant: [`layout(location=0) in vec3 pos; layout(location=1) in vec2 uv; layout(location=2) in vec4 nrm; layout(location=3) in vec4 col; uniform float uMirror; ${GLSL_LIGHT_V} out vec3 vc; out vec2 vU;
+    void main() {
+      vec3 p = pos; float gust = sin(ctr.w * 0.9 + p.x * 0.7 + p.y * 0.5) + 0.45 * sin(ctr.w * 1.9 + p.x * 3.1 - p.y * 2.3 + p.z);
+      p.xy += vec2(rot.x, -rot.y) * gust * tint.w * 0.03 * nrm.w; vec3 w = p; if (uMirror > 0.5) w.z = 2.0 * lake2.x - w.z;
+      vec4 q = proj(w); gl_Position = clip(q.xy, q.w + 0.04); vU = uv;
+      if (uPass > 0.5) { vc = vec3(0.0); return; }
+      vec3 n = normalize(nrm.xyz); float sh = shadowAt(p + vec3(0.0, 0.0, 0.05) + sun.xyz * 0.05, 0.002, 2.0) * cloudShade(p.xy), ndl = max(0.0, dot(n, sun.xyz));
+      float through = max(0.0, dot(normalize(view.xy + 0.001), -normalize(sun.xy))) * 0.14 * sh; // sun behind a leaf shines through
+      vc = fog(shade(col.rgb, n, p, (0.6 + 0.12 * n.z) * mix(0.5, 1.0, col.a), (0.56 + 0.24 * sk3.w) * ndl * sh * mix(0.6, 1.0, col.a) + through), w, q.y / scr.w);
+    }`, `in vec3 vc; in vec2 vU; out vec4 o; uniform sampler2D uPlant; uniform float uHard; uniform vec4 uRim;
+    void main() {
+      vec4 t = texture(uPlant, vU); vec2 sz = vec2(textureSize(uPlant, 0)), dx = dFdx(vU * sz), dy = dFdy(vU * sz);
+      float a = t.a * (1.0 + 0.3 * max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))))); // far away the thin parts would vanish
+      if (uHard > 0.5) { if (a < 0.5) discard; a = 1.0; } else { a = clamp((a - 0.5) / max(fwidth(a), 0.02) + 0.5, 0.0, 1.0); if (a < 0.05) discard; }
+      t.rgb /= max(t.a, 0.01); vec3 c = vc * t.r * 1.25; c = mix(c, vc * vec3(0.62, 0.5, 0.42), t.g * 0.75); c = mix(c, dot(vc, vec3(0.42)) * uRim.rgb, t.b * uRim.a);
+      o = vec4(c, a);
+    }`],
+  // the same cut-outs seen from the sun or from above
+  depthPlant: [`layout(location=0) in vec3 pos; layout(location=1) in vec2 uv; uniform float uTop; out vec2 vU;
+    void main() { vU = uv; gl_Position = uTop > 0.5 ? vec4((pos.xy - MAPO) / MAPS * 2.0 - 1.0, 1.0 - 2.0 * pos.z / MAPT, 1.0) : shM * vec4(pos.xy, pos.z * cam.w, 1.0); }`,
+  `in vec2 vU; uniform sampler2D uPlant; void main() { if (texture(uPlant, vU).a < 0.4) discard; }`],
   // the pond. Layer 0 is the water's body, under the koi; layer 1 its surface, over them: mirror image, glints, foam
   water: [`layout(location=0) in vec2 pos; out vec2 vP; out vec2 vS; void main() { vP = lake.xy + pos * lake.zw * 1.24; vec4 q = proj(vec3(vP, lake2.x)); vS = q.xy / scr.zw; gl_Position = clip(q.xy, q.w); }`,
   `in vec2 vP; in vec2 vS; out vec4 o; uniform float uLayer; uniform vec4 uDeep, uShallow; uniform sampler2D uFlow, uRefl; ${GLSL_LIGHT}
@@ -3235,7 +3258,7 @@ function drawMark(m) {
       if (!g.getProgramParameter(prog, g.LINK_STATUS)) throw new Error(name + ": " + (g.getShaderInfoLog(a) || g.getShaderInfoLog(b) || g.getProgramInfoLog(prog)));
       const u = {}; for (let k = 0, n = g.getProgramParameter(prog, g.ACTIVE_UNIFORMS); k < n; k++) { const nm = g.getActiveUniform(prog, k).name; const l = g.getUniformLocation(prog, nm); if (l) u[nm] = l; }
       const bi = g.getUniformBlockIndex(prog, "Frame"); if (bi !== g.INVALID_INDEX) g.uniformBlockBinding(prog, bi, 0);
-      g.useProgram(prog); for (const [nm, unit] of Object.entries({ uShadow: 0, uAO: 1, uGround: 2, uNoise: 3, uFlow: 4, uRefl: 5, uDepth: 6, uEmis: 7, uTex: 7, uTopH: 7, uShadowV: 8 })) if (u[nm]) g.uniform1i(u[nm], unit);
+      g.useProgram(prog); for (const [nm, unit] of Object.entries({ uShadow: 0, uAO: 1, uGround: 2, uNoise: 3, uFlow: 4, uRefl: 5, uDepth: 6, uEmis: 7, uTex: 7, uTopH: 7, uShadowV: 8, uPlant: 9 })) if (u[nm]) g.uniform1i(u[nm], unit);
       GL.p[name] = { prog, u };
     }
   } catch (e) { console.warn("Koi Valley: WebGL off", e); return; }
@@ -3370,8 +3393,14 @@ function glBuildSeason() {
   rows("leaf", leaves, 12);
   if (!GL.leaf) GL.leaf = glVao([[0, GL.leafT, 2, F], [1, GL.leafB, 4, F, 0, 36, 0, 1], [2, GL.leafB, 4, F, 0, 36, 16, 1], [3, GL.leafB, 4, U, 1, 36, 32, 1]]);
   const grass = glGrass(); rows("grass", grass, 8); if (!GL.grass) GL.grass = glVao([[0, GL.tuftT, 3, F], [1, GL.grassB, 4, F, 0, 36, 0, 1], [2, GL.grassB, 4, U, 1, 36, 32, 1]]);
+  glPlantBuild();
   GL.season = SEASON; GL.night = S.light < 0.7; GL.lightV = -1; GL.reflKey = "";
   glBake();
+}
+// ground with nothing built on it; pad keeps a wider berth
+function openGround(x, y, pad = 0) {
+  if (!insideIsland(x, y, 0.975) || lakeD(x, y) < 1.18 || runwayD(x, y) < 0.3 + pad || zenOut(x, y) < 0.13 + pad || riverInfo(x, y)[0] < 0.32 + pad * 0.3) return false;
+  return !(MARKS.some(m => Math.abs(m.i + 0.5 - x) < 0.6 + pad && Math.abs(m.j + 0.55 - y) < 0.66 + pad) || Math.hypot(x - CAVE.x, y - CAVE.y) < 0.85 + pad || Math.hypot(x - MINI.x, y - MINI.y) < 0.5 + pad || Math.hypot(x - TOWER[0], y - TOWER[1]) < 0.26 + pad || pathD(x, y) < 0.36 + pad * 0.6 || (Math.hypot(x - DOCK.x + DOCK.ax * 0.45, y - DOCK.y + DOCK.ay * 0.45) < 0.36 + pad));
 }
 // where grass grows: open meadow, thicker in patches, clear of paths, buildings and steep rock
 let GRASS_SPOTS = null;
@@ -3380,8 +3409,7 @@ function glGrass() {
     GRASS_SPOTS = []; const n = GL_PHONE() ? 5200 : 15000;
     for (let k = 0; k < n; k++) {
       const x = ICX + (hash(k * 1.37, 2.1) * 2 - 1) * 9.8, y = ICY + (hash(k * 0.73, 7.9) * 2 - 1) * 9.8;
-      if (!insideIsland(x, y, 0.975) || lakeD(x, y) < 1.18 || runwayD(x, y) < 0.3 || zenOut(x, y) < 0.13 || riverInfo(x, y)[0] < 0.32) continue;
-      if (MARKS.some(m => Math.abs(m.i + 0.5 - x) < 0.6 && Math.abs(m.j + 0.55 - y) < 0.66) || Math.hypot(x - CAVE.x, y - CAVE.y) < 0.85 || Math.hypot(x - MINI.x, y - MINI.y) < 0.5 || Math.hypot(x - TOWER[0], y - TOWER[1]) < 0.26 || pathD(x, y) < 0.36 || (Math.hypot(x - DOCK.x + DOCK.ax * 0.45, y - DOCK.y + DOCK.ay * 0.45) < 0.36)) continue;
+      if (!openGround(x, y)) continue;
       const m = GRID(x, y); if (!m || m.t.n[2] < 0.72 || m.h > 4.9) continue;
       const patch = Math.sin(x * 1.9 + 0.7) * Math.cos(y * 2.3) + 0.6 * Math.sin(x * 4.1 - y * 3.3); if (hash(k, 3.3) > 0.42 + patch * 0.4 - smooth(3.4, 4.9, m.h) * 0.4) continue;
       GRASS_SPOTS.push([x, y, m.h - 0.01, 0.6 + hash(k, 5.5) * 0.65, m.t, hash(k, 8.1)]);
@@ -3390,6 +3418,183 @@ function glGrass() {
   const out = [], win = SEASON === "winter", tip = { spring: [150, 196, 92], summer: [112, 170, 70], autumn: [214, 176, 84], winter: [198, 184, 150] }[SEASON];
   for (const [x, y, h, s, t, q] of GRASS_SPOTS) { if (win && q > 0.1) continue; const c = win ? tip : mix(t.col, tip, 0.25 + q * 0.3); out.push(x, y, h, s * (win ? 0.75 : 1), ...c.map(v => v * (0.92 + q * 0.16)), 255); }
   return out;
+}
+// ---------- ferns, vines and ivy ----------
+// Eight little pictures, each 256 x 512 with the root at the bottom: two fern fronds, a length of vine, the end of a
+// vine, a patch of ivy, a broad leaf, a spray of bamboo grass and a bare winter twig. Red is how light a spot is,
+// green marks stems, blue marks veins and leaf edges; the season's colour comes from the plant itself.
+const FERN = 0, FERN2 = 1, VINE = 2, VINE_END = 3, IVY = 4, BROAD = 5, SASA = 6, TWIG = 7;
+function plantPicture() {
+  const c = document.createElement("canvas"); c.width = c.height = 1024; const x = c.getContext("2d"), T = 6.28319;
+  const ink = (l, stem = 0, vein = 0) => `rgb(${clamp(l / 1.25, 0, 1) * 255 | 0},${stem * 255 | 0},${vein * 255 | 0})`;
+  const cell = (k, fn) => { x.save(); x.beginPath(); x.rect(k % 4 * 256 + 2, (k >> 2) * 512, 252, 512); x.clip(); x.translate(k % 4 * 256 + 128, (k >> 2) * 512 + 512); x.scale(1, -1); x.lineCap = x.lineJoin = "round"; fn(); x.restore(); };
+  const line = (pts, w, col) => { x.strokeStyle = col; x.lineWidth = w; x.beginPath(); pts.forEach((p, k) => k ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.stroke(); };
+  // a pointed leaflet from px, py, turned by a
+  const blade = (px, py, a, l, w, light, mid = true) => { x.save(); x.translate(px, py); x.rotate(a); x.fillStyle = ink(light); x.beginPath(); x.moveTo(0, 0); x.quadraticCurveTo(l * 0.35, w, l, 0); x.quadraticCurveTo(l * 0.35, -w, 0, 0); x.fill(); x.fillStyle = ink(light * 0.84); x.beginPath(); x.moveTo(0, 0); x.quadraticCurveTo(l * 0.35, -w, l, 0); x.fill(); if (mid) line([[0, 0], [l * 0.8, 0]], Math.max(1.2, w * 0.12), ink(light * 1.15, 0, 0.5)); x.restore(); };
+  // an ivy leaf with five points
+  const ivy = (px, py, a, r, light) => {
+    x.save(); x.translate(px, py); x.rotate(a); const pts = [[-0.12, 0.3], [0.2, 0.92], [0.5, 0.5], [1.02, 0.6], [0.98, 0.26], [1.5, 0]], half = s => { x.beginPath(); x.moveTo(0, 0); let q = [0, 0]; for (const [u, v] of pts) { const p = [u * r, v * r * s]; x.quadraticCurveTo((q[0] + p[0]) / 2 + r * 0.02, (q[1] + p[1]) / 2 + s * r * 0.05, p[0], p[1]); q = p; } x.closePath(); x.fill(); };
+    x.fillStyle = ink(light); half(1); x.fillStyle = ink(light * 0.86); half(-1); for (const [u, v] of [[1.2, 0], [0.8, 0.46], [0.8, -0.46], [0.2, 0.66], [0.2, -0.66]]) line([[0, 0], [u * r, v * r]], Math.max(1, r * 0.055), ink(light * 1.2, 0, 0.7)); x.restore();
+  };
+  for (const [k, n, wide, peak] of [[FERN, 19, 112, 0.3], [FERN2, 24, 82, 0.42]]) cell(k, () => {
+    const mid = u => [Math.sin(u * 3.1 + k) * 7, 8 + u * 490];
+    for (let q = 0; q < n; q++) for (const s of [-1, 1]) {
+      const u = 0.09 + 0.89 * q / n, [mx, my] = mid(u), l = wide * Math.pow(Math.sin(Math.PI * Math.pow(clamp(u, 0.02, 1), Math.log(0.5) / Math.log(peak))), 0.7) * (0.94 + 0.12 * hash(q, s + k)) + 5, a = lerp(0.12, 0.85, u * u), light = 0.86 + 0.2 * hash(q * 3, s + 5) + 0.08 * u, m = Math.max(3, Math.round(l / 9));
+      // each side branch is itself a small feather
+      for (let e = 0; e < m; e++) { const v = (e + 0.6) / m, d = l * v, bx = mx + s * Math.cos(a) * d, by = my + Math.sin(a) * d - l * 0.06 * v * v, bl = (k === FERN ? 15 : 11) * Math.pow(1 - v, 0.55) * (0.5 + 0.5 * l / wide) + 3; for (const w of [-1, 1]) blade(bx, by, (s > 0 ? a : Math.PI - a) + w * s * 1.02, bl, bl * 0.42, light * (w > 0 ? 1.06 : 0.92) * (0.92 + 0.14 * v), false); }
+      blade(mx + s * Math.cos(a) * l * 0.9, my + Math.sin(a) * l * 0.9, s > 0 ? a : Math.PI - a, l * 0.16 + 4, 3.5, light, false);
+      line([[mx, my], [mx + s * Math.cos(a) * l * 0.93, my + Math.sin(a) * l * 0.93]], 2.2, ink(light * 1.1, 0, 0.35));
+    }
+    blade(...mid(0.96), Math.PI / 2, 16, 5, 1, false); line(Array.from({ length: 24 }, (_, q) => mid(q / 24)), 4.5, ink(1, 0.65));
+  });
+  const vine = (end, bare) => {
+    const mid = u => [Math.sin(u * T) * 16 * (1 - 0.5 * end * u), u * (end ? 470 : 514) - 1], n = bare ? 9 : end ? 15 : 13;
+    line(Array.from({ length: 33 }, (_, q) => mid(q / 32)), bare ? 7 : 5.5, ink(0.9, 1));
+    for (let q = 0; q < n; q++) {
+      const u = (q + 0.5) / n, s = q % 2 ? 1 : -1, [mx, my] = mid(u), thin = end ? 1 - 0.55 * u : 1, r = (33 + 21 * hash(q, end + 2)) * thin, d = (18 + 44 * hash(q, end + 7)) * thin, dy = 6 + 22 * hash(q, 9);
+      if (bare) { const l = 30 + 50 * hash(q, 4); line([[mx, my], [mx + s * l * 0.6, my + l * 0.35], [mx + s * l, my + l * 0.95]], 3.6, ink(0.95, 0.9)); line([[mx + s * l * 0.6, my + l * 0.35], [mx + s * l * 1.05, my + l * 0.3]], 2.8, ink(0.95, 0.9)); continue; }
+      line([[mx, my], [mx + s * d, my + dy]], 2.4, ink(0.9, 0.8)); ivy(mx + s * d * 0.8, my + dy * 0.8, Math.PI / 2 - s * (0.35 + 0.75 * hash(q, 13)), r, 0.78 + 0.34 * hash(q, 17));
+      if (q % 4 === 0) ivy(mx - s * 6, my, Math.PI / 2 + s * 0.5, r * 0.6, 1 + 0.1 * hash(q, 19));
+    }
+    if (end) ivy(...mid(0.96), Math.PI / 2, 13, 1.12);
+  };
+  cell(VINE, () => vine(0, false)); cell(VINE_END, () => vine(1, false)); cell(TWIG, () => vine(0, true));
+  // back leaves first and dark, front ones light, so the patch has thickness of its own
+  cell(IVY, () => { for (let q = 0; q < 74; q++) { const f = q / 74, a = hash(q, 31) * T, d = Math.sqrt(hash(q, 32)) * (1 - 0.18 * f), r = 27 + 13 * hash(q, 33); ivy(Math.cos(a) * d * 84, 250 + Math.sin(a) * d * 200, Math.PI / 2 + (hash(q, 34) - 0.5) * 2.2 + Math.cos(a) * -0.4, r, 0.5 + 0.52 * f + 0.12 * hash(q, 35)); } });
+  cell(BROAD, () => {
+    const side = s => { x.beginPath(); x.moveTo(0, 70); x.bezierCurveTo(s * 128, 96, s * 142, 300, 0, 500); x.closePath(); x.fill(); };
+    line([[0, 0], [0, 90]], 11, ink(1, 0.35)); x.fillStyle = ink(1); side(1); x.fillStyle = ink(0.88); side(-1);
+    for (const s of [-1, 1]) for (let q = 0; q < 6; q++) { x.strokeStyle = ink(q % 2 ? 0.8 : 0.84); x.lineWidth = 4; const w = 14 + q * 15; x.beginPath(); x.moveTo(s * 3, 88 + q * 6); x.bezierCurveTo(s * w, 130 + q * 8, s * w * 1.1, 330 - q * 14, s * w * 0.18, 478 - q * 26); x.stroke(); }
+    x.strokeStyle = ink(1.1, 0, 0.85); x.lineWidth = 7; for (const s of [-1, 1]) { x.beginPath(); x.moveTo(0, 72); x.bezierCurveTo(s * 124, 98, s * 138, 300, 0, 497); x.stroke(); } line([[0, 80], [0, 480]], 6, ink(1.15, 0, 0.5));
+  });
+  cell(SASA, () => {
+    line([[0, 0], [3, 180], [-4, 330]], 6, ink(1, 0.7));
+    for (const [px, py, a, l] of [[0, 120, 0.35, 118], [1, 165, 2.75, 122], [2, 215, 0.6, 124], [0, 250, 2.45, 124], [-2, 290, 0.95, 150], [-3, 310, 2.05, 160], [-4, 325, 1.5, 180]]) { const li = 0.88 + 0.22 * hash(l, a * 9); blade(px, py, a, l, 23, li); x.save(); x.translate(px, py); x.rotate(a); x.strokeStyle = ink(1.1, 0, 1); x.lineWidth = 4; x.beginPath(); x.moveTo(6, 2); x.quadraticCurveTo(l * 0.35, 21, l - 2, 0); x.quadraticCurveTo(l * 0.35, -21, 6, -2); x.stroke(); x.restore(); }
+  });
+  return c;
+}
+const PLANT_COL = {
+  spring: { fern: [[134, 192, 84], [112, 176, 78], [158, 206, 100]], vine: [[112, 172, 80], [138, 190, 92], [94, 154, 74]], broad: [[142, 192, 96], [120, 178, 88]], sasa: [[126, 178, 84], [108, 164, 78]] },
+  summer: { fern: [[66, 138, 66], [82, 154, 70], [54, 120, 60]], vine: [[56, 122, 62], [74, 140, 68], [48, 106, 58]], broad: [[72, 146, 92], [92, 160, 90]], sasa: [[78, 146, 72], [66, 130, 66]] },
+  autumn: { fern: [[156, 122, 54], [142, 92, 44], [112, 122, 58], [126, 128, 62], [172, 126, 58]], vine: [[118, 126, 58], [178, 132, 54], [176, 84, 42], [152, 48, 40]], broad: [[166, 146, 66], [134, 138, 68]], sasa: [[116, 134, 66], [136, 142, 72]] },
+  winter: { fern: [[168, 156, 124], [132, 142, 112]], vine: [[86, 112, 90], [102, 122, 98]], broad: [], sasa: [[118, 142, 104], [104, 130, 98]] },
+};
+// the plants as strips of quads, three points across: position, place in the picture, normal and sway, colour and shade
+class PlantBuilder {
+  constructor() { this.n = 0; this.m = 0; this.cap = 0; this.grow(12000); this.idx = []; }
+  grow(v) { const b = new ArrayBuffer(v * 24), u = new Uint8Array(b); if (this.u) u.set(this.u.subarray(0, this.n * 24)); this.cap = v; this.f = new Float32Array(b); this.u = u; this.i8 = new Int8Array(b); this.u16 = new Uint16Array(b); }
+  // rows: { p: [x, y, h], s: sideways, n: normal, w: half width, c: colour, a: shade 0-1, y: sway 0-1 }; fold lifts or drops the edges
+  strip(rows, pic, { fold = 0, v0 = 0, v1 = 1, flip = 1 } = {}) {
+    const base = this.n, L = rows.length; if (base + L * 3 > this.cap) this.grow(this.cap * 2);
+    rows.forEach((r, k) => { for (let e = -1; e <= 1; e++) {
+      const o = this.n++, q = o * 6, b = o * 24, d = e * r.w, v = lerp(v0, v1, k / (L - 1)), nn = v3.unit([r.n[0] + r.s[0] * e * 0.35, r.n[1] + r.s[1] * e * 0.35, r.n[2] + r.s[2] * e * 0.35]), z = e ? fold * r.w : 0;
+      this.f[q] = r.p[0] + r.s[0] * d + r.n[0] * z; this.f[q + 1] = r.p[1] + r.s[1] * d + r.n[1] * z; this.f[q + 2] = r.p[2] + (r.s[2] * d + r.n[2] * z) / ZU;
+      this.u16[o * 12 + 6] = (pic % 4 + 0.5 + e * flip * 0.49) / 4 * 65535; this.u16[o * 12 + 7] = ((pic >> 2) + 1 - lerp(0.002, 0.998, v)) / 2 * 65535;
+      for (let m = 0; m < 3; m++) { this.i8[b + 16 + m] = nn[m] * 127; this.u[b + 20 + m] = clamp(r.c[m], 0, 255); } this.i8[b + 19] = clamp(r.y || 0, 0, 1) * 127; this.u[b + 23] = clamp(r.a ?? 1, 0, 1) * 255;
+    } if (k) for (const e of [0, 1]) { const a = base + (k - 1) * 3 + e; this.idx.push(a, a + 1, a + 3, a + 1, a + 4, a + 3); } });
+  }
+  // a frond or leaf that rises from the ground and arches over
+  frond(x, y, h, dir, l, w, up, down, pic, col, { fold = -0.18, n = 5, sway = 1, snow = 0, dark = 0.25 } = {}) {
+    const c = Math.cos(dir), d = Math.sin(dir), s = [-d, c, 0], rows = []; let r = 0, z = 0;
+    for (let k = 0; k <= n; k++) { const u = k / n, e = lerp(up, down, Math.pow(u, 0.8)), ce = Math.cos(e), se = Math.sin(e); if (k) { r += ce * l / n; z += se * l / n; }
+      const m = v3.unit([-se * c * 0.75, -se * d * 0.75, Math.max(0.25, ce) + 0.35]); rows.push({ p: [x + c * r, y + d * r, h + z / ZU], s, n: m, w, c: snow ? mix(col, SNOW, snow * smooth(0.1, 0.45, u)) : shadeC(col, 0.86 + 0.24 * u), a: lerp(dark, 1, smooth(0, 0.6, u)), y: u * u * 0.5 * sway }); }
+    this.strip(rows, pic, { fold });
+  }
+}
+// a climbing or hanging stem along points of the island; near its end the picture tapers off
+function vineAlong(B, pts, w, colAt, { hang = 0, bare = false, shade = () => 1, lift = 0 } = {}) {
+  let len = 0; const D = pts.map((p, k) => k ? len += Math.hypot(p.p[0] - pts[k - 1].p[0], p.p[1] - pts[k - 1].p[1], (p.p[2] - pts[k - 1].p[2]) * ZU) : 0), tiles = Math.max(1, Math.round(len / (w * 3.6)));
+  const at = d => { let k = 1; while (k < pts.length - 1 && D[k] < d) k++; const a = pts[k - 1], b = pts[k], u = clamp((d - D[k - 1]) / (D[k] - D[k - 1] || 1), 0, 1), L = f => [0, 1, 2].map(e => lerp(a[f][e], b[f][e], u)); return { p: L("p"), s: v3.unit(L("s")), n: v3.unit(L("n")) }; };
+  for (let t = 0; t < tiles; t++) {
+    const rows = []; for (let k = 0; k <= 3; k++) { const u = (t + k / 3) / tiles, q = at(u * len); rows.push({ ...q, p: q.p.map((v, e) => v + q.n[e] * lift / (e === 2 ? ZU : 1)), w: w * (t === tiles - 1 ? 1 : 1.06), c: colAt(u, t), a: shade(u), y: hang * u * u }); }
+    B.strip(rows, bare ? TWIG : t === tiles - 1 ? VINE_END : VINE, { flip: t % 2 ? -1 : 1, fold: 0.12 });
+  }
+}
+let FOLIAGE = null; // the season's plants, kept so that nightfall doesn't plant them again
+function growPlants() {
+  const B = new PlantBuilder(), K = PLANT_COL[SEASON], snow = SEASON === "winter", many = GL_PHONE() ? 0.6 : 1, T = 6.28319;
+  const pick = (list, a, b) => shadeC(list[(hash(a, b) * list.length) | 0], 0.92 + 0.16 * hash(b, a + 3)), noise = (x, y) => Math.sin(x * 1.3 + 0.4) * Math.cos(y * 1.1 - 0.9) + 0.55 * Math.sin(x * 2.9 - y * 2.3);
+  // the colour along a vine: mostly one shade, turning toward the next toward its tip
+  const leafCol = (hue, k, white = 0) => { const L = K.vine, n = L.length, f = hue * (n - 1); return (u, t = 0) => { const g = clamp(f + (u - 0.4) * 1.3 + (hash(t, k) - 0.5) * 0.9, 0, n - 1), i = Math.min(n - 2, Math.floor(g)); return shadeC(mix(mix(L[i], L[i + 1], g - i), SNOW, white * (1 - u * 0.7)), 0.9 + 0.2 * hash(k, t + 5)); }; };
+  const wood = trees.filter(t => !hidden(t)), spots = [];
+  // room for one more: clear of the others, the swing and the season's props, and nothing that peeks over the cabin's roof
+  const free = (x, y, r) => Math.hypot(x - MARKS[0].i + 0.45, y - MARKS[0].j + 0.7) > 0.75 && !spots.some(q => Math.hypot(q[0] - x, q[1] - y) < q[2] + r) && Math.hypot(x - SWING.x, y - SWING.y) > 0.5 && !(SNOWMAN && Math.hypot(x - SNOWMAN.x, y - SNOWMAN.y) < 0.55) && !(snow && XMAS && Math.hypot(x - XMAS.i, y - XMAS.j) < 0.75) && !PUMPKINS.some(p => Math.hypot(x - p.x, y - p.y) < 0.35);
+  const fern = (x, y, h, s, k) => {
+    const n = Math.round((7 + 4 * hash(k, 1)) * (many < 1 ? 0.75 : 1)), col = pick(K.fern, k, 2), pic = hash(k, 3) > 0.45 ? FERN : FERN2, a0 = hash(k, 4) * T;
+    for (let q = 0; q < n; q++) { const inner = q % 3 === 2, a = a0 + q * 2.39996 + (hash(q, k) - 0.5) * 0.5, l = s * (inner ? 0.78 : 1) * (0.82 + 0.34 * hash(k, q + 6)); if (snow && q % 2) continue;
+      B.frond(x + Math.cos(a) * 0.015, y + Math.sin(a) * 0.015, h - 0.02, a, l, l * (pic === FERN ? 0.23 : 0.18), inner ? 1.35 : 1.0 + 0.2 * hash(q, k + 8), inner ? 0.1 : -0.55 - 0.3 * hash(q, k + 9), pic, shadeC(col, 0.9 + 0.2 * hash(q, k + 1)), { snow: snow ? 0.55 : 0 }); }
+  };
+  // ferns under the trees, thicker where the wood is, and a few by the falls
+  for (let k = 0, got = 0; k < 2600 && got < 210 * many; k++) {
+    const x = ICX + (hash(k * 1.13, 41) * 2 - 1) * 9.4, y = ICY + (hash(k * 0.91, 43) * 2 - 1) * 9.4; if (!openGround(x, y, 0.16)) continue;
+    let near = 9, sh = 0; for (const t of wood) { const d = Math.hypot(t.i - x, t.j - y); if (d < near) near = d; if (d < 1.1) sh += 1.1 - d; }
+    const wet = smooth(1.1, 0.4, riverInfo(x, y)[0]); if (near < 0.13 || hash(k, 45) > sh * 0.42 + wet * 0.5 + noise(x, y) * 0.18) continue;
+    const m = GRID(x, y); if (!m || m.t.n[2] < 0.6 || m.h > 4.8) continue; const s = 0.19 + 0.18 * hash(k, 47); if (!free(x, y, s * 0.4) || (snow && hash(k, 48) > 0.45)) continue;
+    spots.push([x, y, s * 0.4]); got++;
+    if (hash(k, 49) > 0.76) { const n = 3 + (hash(k, 50) * 3 | 0), col = pick(K.sasa, k, 5); for (let q = 0; q < n; q++) { const a = hash(q, k) * T, d = 0.06 + 0.07 * hash(q, k + 1); B.frond(x + Math.cos(a) * d, y + Math.sin(a) * d, m.h - 0.02, a, s * 0.95, s * 0.27, 1.45, 0.75, SASA, col, { n: 3, fold: 0.1, sway: 0.7 }); } }
+    else fern(x, y, m.h, s, k);
+  }
+  // broad leaves along the pond and the stream
+  if (K.broad.length) for (let k = 0, got = 0; k < 900 && got < 26 * many; k++) {
+    const a = hash(k, 61) * T, r = 1.1 + 0.14 * hash(k, 62), x = LAKE.cx + Math.cos(a) * LAKE.rx * r, y = LAKE.cy + Math.sin(a) * LAKE.ry * r, m = GRID(x, y);
+    if (!m || m.h < WATER_H + 0.03 || m.t.n[2] < 0.55 || Math.hypot(x - DOCK.x, y - DOCK.y) < 0.62 || pathD(x, y) < 0.5 || MARKS.some(q => Math.hypot(q.i + 0.5 - x, q.j + 0.5 - y) < 1.25) || riverInfo(x, y)[0] < 0.3 || !free(x, y, 0.13) || wood.some(t => Math.hypot(t.i - x, t.j - y) < 0.2) || noise(x * 1.7, y * 1.7) < 0) continue;
+    spots.push([x, y, 0.13]); got++; const s = 0.15 + 0.09 * hash(k, 63), col = pick(K.broad, k, 64), n = 6 + (hash(k, 65) * 4 | 0);
+    for (let q = 0; q < n; q++) { const d = q * 2.39996 + k, l = s * (0.75 + 0.4 * hash(q, k)); B.frond(x, y, m.h - 0.01, d, l, l * 0.3, q < 3 ? 1.35 : 0.95, q < 3 ? 0.35 : -0.3, BROAD, shadeC(col, 0.9 + 0.2 * hash(k, q)), { n: 4, fold: 0.3, sway: 0.5 }); }
+  }
+  // a vine winding up some of the trunks, out of a skirt of ivy at the foot
+  wood.forEach((t, k) => {
+    if (!["maple", "ginkgo"].includes(t.kind) || t.swing || hash(t.i * 3.7, t.j * 1.9) > 0.45) return;
+    const maple = t.kind === "maple", top = (maple ? 0.36 : 0.42) * t.s * 2.78, w0 = (maple ? 0.07 : 0.055) * t.s * 1.02, foot = Math.min(t.h, meshH(t.i, t.j)), reach = 0.75 + 0.25 * hash(k, 71), turns = (1.3 + 0.8 * hash(k, 73)) * (k % 2 ? 1 : -1), hue = hash(k, 72), pts = [];
+    for (let q = 0; q <= 18; q++) { const u = q / 18, a = k + u * turns * T, c = Math.cos(a), d = Math.sin(a), v = u * reach, r = w0 * 0.62 * (1 - 0.4 * v) + 0.014; pts.push({ p: [t.i + t.lean * t.s * 1.4 * v + c * r, t.j + t.lean * t.s * 0.6 * v + d * r, foot + v * top - 0.02], s: [-d * 0.45, c * 0.45, -0.9 * Math.sign(turns)], n: [c, d, 0.2] }); }
+    vineAlong(B, pts, 0.05 + 0.015 * hash(k, 74), leafCol(hue, k), { bare: snow && k % 2 === 0, shade: u => lerp(0.6, 1, smooth(0, 0.3, u)) });
+    if (!snow) for (let q = 0; q < 4; q++) { const a = k + q * 1.6, c = Math.cos(a), d = Math.sin(a), l = 0.13 + 0.07 * hash(q, k); B.strip([0, 0.5, 1].map(v => ({ p: [t.i + c * lerp(0.2, w0 * 0.5 + 0.012, smooth(0, 0.7, v)), t.j + d * lerp(0.2, w0 * 0.5 + 0.012, smooth(0, 0.7, v)), meshH(t.i + c * 0.1, t.j + d * 0.1) + (0.012 + l * v * v) / ZU], s: [-d, c, 0], n: v3.unit([c, d, 0.9]), w: l * 0.6, c: shadeC(leafCol(hue, k)(0.1, q), 0.92), a: 0.75, y: 0 })), IVY, { fold: -0.15, flip: q % 2 ? 1 : -1 }); }
+  });
+  // ivy on the mountain's bare rock: each plant roots in one spot and lets a few stems find their way down the slope
+  const down = (x, y, want, turn, k) => {
+    const pts = []; let len = 0;
+    while (len < want) { const q = GRID(x, y); if (!q || q.h < WATER_H + 0.12 || pathD(x, y) < 0.45 || riverInfo(x, y)[0] < 0.3) break; const nn = q.t.n, g = Math.hypot(nn[0], nn[1]) || 1, st = 0.09 / Math.hypot(1, g / Math.max(0.15, nn[2])), wob = turn * (1 - len / want) + Math.sin(len * 8 + k) * 0.35; pts.push({ p: [x, y, q.h], s: [-nn[1] / g, nn[0] / g, 0], n: nn }); x += (nn[0] / g - nn[1] / g * wob) * st; y += (nn[1] / g + nn[0] / g * wob) * st; len += 0.09; }
+    return pts.length > 3 ? pts : null;
+  };
+  for (let k = 0, got = 0; k < 1500 && got < (snow ? 11 : 26) * many; k++) {
+    const a = hash(k, 81) * T, r = 1.9 + 2.2 * hash(k, 82), x = 8.7 + Math.cos(a) * r, y = 8.5 + Math.sin(a) * r, m = GRID(x, y);
+    if (!m || m.h < 2.2 || m.h > 4.9 || m.t.n[2] > 0.74 || riverInfo(x, y)[0] < 0.42 || Math.hypot(x - CAVE.x, y - CAVE.y) < 1.5 || pathD(x, y) < 0.62 || !free(x, y, 0.32)) continue;
+    got++; spots.push([x, y, 0.32]); const hue = hash(k, 84) * 0.4, gn = Math.hypot(m.t.n[0], m.t.n[1]) || 1, n = 4 + (hash(k, 83) * 3 | 0), big = 0.7 + 0.5 * hash(k, 86);
+    for (let q = 0; q < n; q++) { const f = q / (n - 1) - 0.5, off = f * 0.34 * big, pts = down(x - m.t.n[1] / gn * off, y + m.t.n[0] / gn * off, (0.85 - Math.abs(f) * 0.7) * big * (0.55 + 0.75 * hash(q, k)), f * 0.9, k + q * 2); if (pts) vineAlong(B, pts, 0.075 + 0.03 * hash(k, q), leafCol(hue, k + q, snow ? 0.55 : 0), { lift: 0.02 + q * 0.004, bare: false }); }
+    if (snow) continue;
+    for (let q = 0; q < 5; q++) { const off = (q / 4 - 0.5) * 0.36 * big, pts = down(x - m.t.n[1] / gn * off + (hash(q, k) - 0.5) * 0.08, y + m.t.n[0] / gn * off + (hash(k, q + 9) - 0.5) * 0.08, (0.3 + 0.16 * hash(q, k + 4)) * big, 0, k); if (pts) B.strip(pts.map(p => ({ ...p, p: [p.p[0] + p.n[0] * 0.03, p.p[1] + p.n[1] * 0.03, p.p[2] + 0.03], w: 0.12 * big, c: leafCol(hue, k)(0.1, q), a: 0.9 })), IVY, { fold: -0.12, flip: q % 2 ? 1 : -1 }); }
+    if (hash(k, 87) > 0.4) fern(x, y, m.h, 0.17 + 0.07 * hash(k, 88), k + 900);
+  }
+  // and over the rim: curtains that hang past the edge of the island, with bare stretches between them
+  const RN = Math.round(330 * many), rim = u => { const q = u * NS, i = Math.floor(q), f = q - i, a = verts[rimIds[i % NS]], b = verts[rimIds[(i + 1) % NS]]; return [lerp(a.x, b.x, f), lerp(a.y, b.y, f), lerp(a.h, b.h, f)]; };
+  for (let k = 0; k < RN; k++) {
+    const u = (k + hash(k, 91) * 0.9) / RN, g = Math.sin(u * T * 5 + 1.1) + 0.7 * Math.sin(u * T * 11 + 0.4) + 0.35 * Math.sin(u * T * 23), [x, y, h] = rim(u); if (g < 0.05 + 0.5 * hash(k, 92)) continue;
+    const o = v3.unit([x - ICX, y - ICY, 0]), tw = (hash(k, 98) - 0.5) * 1.7, s = [-o[1] * Math.cos(tw) + o[0] * Math.sin(tw), o[0] * Math.cos(tw) + o[1] * Math.sin(tw), 0], l = (0.22 + 1.5 * hash(k, 94) ** 2.2) * (0.45 + 0.6 * clamp(g, 0, 1.6)), out = 0.02 + 0.09 * hash(k, 95), pts = [], hue = clamp(0.32 + 0.28 * Math.sin(u * T * 3 + 0.8) + 0.24 * (hash(k, 93) - 0.5), 0, 0.68), leaf = leafCol(hue, k, snow ? 0.5 : 0);
+    pts.push({ p: [x - o[0] * 0.12, y - o[1] * 0.12, h + 0.05], s, n: v3.unit([o[0] * 0.3, o[1] * 0.3, 1]) }, { p: [x + o[0] * out * 0.5, y + o[1] * out * 0.5, h + 0.02], s, n: v3.unit([o[0], o[1], 0.9]) });
+    for (let q = 1; q <= 6; q++) { const v = q / 6, w = Math.sin(v * 4 + k) * 0.03; pts.push({ p: [x + o[0] * (out + 0.02 * Math.sin(v * 5 + k)) + s[0] * w, y + o[1] * (out + 0.02 * Math.sin(v * 5 + k)) + s[1] * w, h - v * l / ZU], s, n: v3.unit([o[0], o[1], 0.28]) }); }
+    vineAlong(B, pts, 0.075 + 0.05 * hash(k, 96), leaf, { hang: 0.8, bare: snow && k % 3 > 0, shade: v => 1 - 0.25 * v });
+    // ivy and ferns lap over the lip where the curtains start
+    if (k % 3 === 0 && !snow) { const c2 = leaf(0.1, 1), L = 0.26; B.strip([0, 0.33, 0.66, 1].map(v => ({ p: [x + o[0] * lerp(-0.14, 0.035, smooth(0, 0.6, v)), y + o[1] * lerp(-0.14, 0.035, smooth(0, 0.6, v)), h + (0.035 - L * Math.max(0, v - 0.4)) / ZU], s: [-o[1], o[0], 0], n: v3.unit([o[0] * v, o[1] * v, 1.05 - v]), w: 0.12, c: c2, a: 1, y: 0 })), IVY, { v0: 1, v1: 0, fold: -0.1 }); }
+    if (k % 7 === 2 && openGround(x - o[0] * 0.2, y - o[1] * 0.2, 0.1)) fern(x - o[0] * 0.16, y - o[1] * 0.16, meshH(x - o[0] * 0.16, y - o[1] * 0.16), 0.2 + 0.08 * hash(k, 97), k + 400);
+  }
+  return { season: SEASON, B };
+}
+function glPlantBuild() {
+  const g = GL.g; if (FOLIAGE?.season === SEASON) return;
+  if (!GL.plantTex) {
+    const t = GL.plantTex = g.createTexture(), any = g.getExtension("EXT_texture_filter_anisotropic"); g.activeTexture(g.TEXTURE9); g.bindTexture(g.TEXTURE_2D, t); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, plantPicture()); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    g.generateMipmap(g.TEXTURE_2D); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAX_LEVEL, 5); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE); if (any) g.texParameterf(g.TEXTURE_2D, any.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+    GL.plantB = g.createBuffer(); GL.plantI = g.createBuffer(); GL.smooth = g.getParameter(g.SAMPLES) > 1;
+  }
+  FOLIAGE = growPlants(); const { B } = FOLIAGE, F = g.FLOAT, U = g.UNSIGNED_BYTE;
+  g.bindVertexArray(null); g.bindBuffer(g.ARRAY_BUFFER, GL.plantB); g.bufferData(g.ARRAY_BUFFER, B.u.subarray(0, B.n * 24), g.STATIC_DRAW); g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, GL.plantI); g.bufferData(g.ELEMENT_ARRAY_BUFFER, new Uint32Array(B.idx), g.STATIC_DRAW);
+  if (!GL.plant) GL.plant = glVao([[0, GL.plantB, 3, F, 0, 24, 0], [1, GL.plantB, 2, g.UNSIGNED_SHORT, 1, 24, 12], [2, GL.plantB, 4, g.BYTE, 1, 24, 16], [3, GL.plantB, 4, U, 1, 24, 20]], GL.plantI);
+  GL.plantN = B.idx.length; FOLIAGE.verts = B.n; FOLIAGE.B = null;
+}
+function glPlantDepth(top) { const g = GL.g, p = GL.p.depthPlant; g.useProgram(p.prog); g.uniform1f(p.u.uTop, top); g.bindVertexArray(GL.plant); g.drawElements(g.TRIANGLES, GL.plantN, g.UNSIGNED_INT, 0); }
+function glPlants(pass, mirror) {
+  const g = GL.g, { prog, u } = GL.p.plant, soft = GL.smooth && !pass && !mirror; g.useProgram(prog); g.uniform1f(u.uPass, pass); g.uniform1f(u.uMirror, mirror ? 1 : 0); g.uniform1f(u.uHard, soft ? 0 : 1);
+  g.uniform4f(u.uRim, 1.1, 1.12, 1.0, SEASON === "winter" ? 0.85 : 0.35); if (soft) g.enable(g.SAMPLE_ALPHA_TO_COVERAGE);
+  g.bindVertexArray(GL.plant); g.drawElements(g.TRIANGLES, GL.plantN, g.UNSIGNED_INT, 0); if (soft) g.disable(g.SAMPLE_ALPHA_TO_COVERAGE);
 }
 function drawPine(t) {
   const k = t.s * 2.78, R0 = t.s * Math.SQRT2, lx = t.lean * t.s * 1.4, ly = t.lean * t.s * 0.6, col = t.pcol, L = t.layers, n = 9, a0 = hash(t.i, t.j) * 6.28;
@@ -3422,7 +3627,7 @@ function glBake() {
   g.useProgram(u.depthMesh.prog); g.uniform1f(u.depthMesh.u.uTop, 1); g.bindVertexArray(GL.mesh);
   g.bindFramebuffer(g.FRAMEBUFFER, GL.groundF); g.clear(g.DEPTH_BUFFER_BIT); g.drawArrays(g.TRIANGLES, 0, GL.topN);
   g.bindFramebuffer(g.FRAMEBUFFER, GL.topF); g.clear(g.DEPTH_BUFFER_BIT); g.drawArrays(g.TRIANGLES, 0, GL.topN); g.drawArrays(g.TRIANGLES, GL.landN, GL.meshN - GL.landN);
-  g.useProgram(u.depthLeaf.prog); g.uniform1f(u.depthLeaf.u.uTop, 1); g.uniform3f(u.depthLeaf.u.uR, 1, 0, 0); g.uniform3f(u.depthLeaf.u.uU, 0, 1, 0); g.bindVertexArray(GL.leaf); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 10, GL.leafN);
+  g.useProgram(u.depthLeaf.prog); g.uniform1f(u.depthLeaf.u.uTop, 1); g.uniform3f(u.depthLeaf.u.uR, 1, 0, 0); g.uniform3f(u.depthLeaf.u.uU, 0, 1, 0); g.bindVertexArray(GL.leaf); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 10, GL.leafN); glPlantDepth(1);
   g.bindFramebuffer(g.FRAMEBUFFER, GL.aoF); g.disable(g.DEPTH_TEST); g.useProgram(u.bakeAO.prog); g.activeTexture(g.TEXTURE7); g.bindTexture(g.TEXTURE_2D, GL.topH); g.activeTexture(g.TEXTURE2); g.bindTexture(g.TEXTURE_2D, GL.ground);
   g.bindVertexArray(GL.quad); g.drawArrays(g.TRIANGLES, 0, 3); g.bindFramebuffer(g.FRAMEBUFFER, null);
 }
@@ -3436,7 +3641,7 @@ function glShadow() {
   const p = GL.p; g.bindFramebuffer(g.FRAMEBUFFER, GL.shadowF); g.viewport(0, 0, GL.smN, GL.smN); g.enable(g.DEPTH_TEST); g.depthMask(true); g.depthFunc(g.LEQUAL); g.disable(g.CULL_FACE); g.clear(g.DEPTH_BUFFER_BIT);
   g.enable(g.POLYGON_OFFSET_FILL); g.polygonOffset(1.5, 2);
   g.useProgram(p.depthMesh.prog); g.uniform1f(p.depthMesh.u.uTop, 0); g.bindVertexArray(GL.mesh); g.drawArrays(g.TRIANGLES, 0, GL.topN); g.drawArrays(g.TRIANGLES, GL.landN, GL.meshN - GL.landN);
-  g.useProgram(p.depthLeaf.prog); g.uniform1f(p.depthLeaf.u.uTop, 0); g.uniform3f(p.depthLeaf.u.uR, ...r); g.uniform3f(p.depthLeaf.u.uU, ...u); g.bindVertexArray(GL.leaf); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 10, GL.leafN);
+  g.useProgram(p.depthLeaf.prog); g.uniform1f(p.depthLeaf.u.uTop, 0); g.uniform3f(p.depthLeaf.u.uR, ...r); g.uniform3f(p.depthLeaf.u.uU, ...u); g.bindVertexArray(GL.leaf); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 10, GL.leafN); glPlantDepth(0);
   g.disable(g.POLYGON_OFFSET_FILL); g.bindFramebuffer(g.FRAMEBUFFER, null);
 }
 // ---------- each frame ----------
@@ -3481,6 +3686,7 @@ function glSolids(pass, mirror) {
     g.uniform1f(p.mesh.u.uSize, 0);
   }
   g.disable(g.CULL_FACE); g.useProgram(p.leaf.prog); g.uniform1f(p.leaf.u.uPass, pass); g.uniform1f(p.leaf.u.uMirror, mirror ? 1 : 0); LEAF_ON();
+  glPlants(pass, mirror);
 }
 function glSmallTargets() {
   const g = GL.g, w = Math.max(8, Math.round(W * 0.6)), h = Math.max(8, Math.round(H * 0.6)), key = w + "x" + h; if (GL.tKey === key) return; GL.tKey = key; GL.reflKey = "";
