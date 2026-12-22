@@ -1,18 +1,20 @@
 import type { Metadata } from "next";
-import { Outfit, Inter } from "next/font/google";
+import localFont from "next/font/local";
 import { Analytics } from "@vercel/analytics/react";
 import "./globals.css";
 import { siteMetadata } from "@/lib/siteMetadata";
 
-const outfit = Outfit({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700", "800"],
+// Google's own latin files, kept here so a build never has to download them.
+// Each file holds every weight in its range.
+const outfit = localFont({
+  src: "./fonts/outfit-latin.woff2",
+  weight: "300 800",
   variable: "--font-outfit",
 });
 
-const inter = Inter({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600"],
+const inter = localFont({
+  src: "./fonts/inter-latin.woff2",
+  weight: "300 600",
   variable: "--font-inter",
 });
 
