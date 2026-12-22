@@ -108,8 +108,8 @@ public/
 ├── aquarium/aquarium.js   # the whole Pond: creatures, water, seasons and the day scrubber
 ├── forest/forest.js       # the whole Forest: layered wood, spirits, motes and flowers
 ├── swing/swing.js         # the whole Swing: tree, swing, lake, visitors, painted into dots
-├── og.png                 # share image for link previews
-└── pond-og.png, forest-og.png, swing-og.png  # share images for the side pages
+├── og.jpg                 # share image for link previews
+└── pond-og.jpg, forest-og.jpg, swing-og.jpg  # share images for the side pages (keep each under 600 KB, or WhatsApp drops it)
 lib/
 ├── koiContent.ts          # lifts the card text out of koi.js at build time
 └── siteMetadata.ts        # site URL, title and description

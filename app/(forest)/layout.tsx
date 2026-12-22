@@ -7,7 +7,7 @@ const title = "The Forest | Xavier Wong";
 const description =
   "A dark wood by still water behind Koi Valley, where animals made of flowers, autumn leaves or winter light walk in and out of the trees. Flowers grow where the stag steps. It follows the time of day and the seasons.";
 // the stag in summer flowers, used when the /forest link is shared
-const image = { url: "/forest-og.png", width: 1200, height: 630, alt: "The Forest: a stag made of flowers in a green wood by still water, with a doe, a fox and a crane" };
+const image = { url: "/forest-og.jpg", width: 1200, height: 630, alt: "The Forest: a stag made of flowers in a green wood by still water, with a doe, a fox and a crane" };
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
