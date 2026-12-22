@@ -825,6 +825,477 @@ void main() {
     return mix(mix(hash2(i + seed, j), hash2(i + 1 + seed, j), u), mix(hash2(i + seed, j + 1), hash2(i + 1 + seed, j + 1), u), v);
   }
 
+  /* ── plants ───────────────────────────────────────────────────────── */
+
+  // Leaves in four layers, one above another, with the creatures swimming between them: waterweed on the
+  // bottom, lily pads on the surface, ferns and irises leaning in from the bank, and branches overhead.
+  // Each layer is painted once per size and season into a small picture with a see-through background, two
+  // dots to a cell each way. Every frame the cells look the picture up a little to one side or the other, so
+  // the leaves sway, and only where the picture is solid does a leaf cover what lies under it.
+  const EDGE = 5; // spare cells painted beyond each side of the screen, for the sway to pull in
+  const LINE_INK = { "-": "#ff0000", "|": "#00ff00", "/": "#0000ff", "\\": "#ffff00" };
+  const LINE_CODES = ["", "-", "|", "/", "\\"];
+  const css = (c, k) => `rgb(${clamp(c[0] * k, 0, 255) | 0},${clamp(c[1] * k, 0, 255) | 0},${clamp(c[2] * k, 0, 255) | 0})`;
+  // Steady random numbers, so the plants stand in the same places on every visit.
+  function dice(seed) {
+    let s = seed | 0;
+    const r = () => {
+      s = (s + 0x6d2b79f5) | 0;
+      let z = Math.imul(s ^ (s >>> 15), 1 | s);
+      z = (z + Math.imul(z ^ (z >>> 7), 61 | z)) ^ z;
+      return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
+    };
+    return { r, in: (a, b) => a + (b - a) * r(), of: (list) => list[Math.floor(r() * list.length)] };
+  }
+
+  // Paints in screen pixels onto two small canvases at once: the colours, and which line character
+  // (if any) belongs on each spot.
+  class Brush {
+    constructor(cols, rows, cw, ch) {
+      this.cw = cw; this.ch = ch; this.kx = 2 / cw; this.ky = 2 / ch;
+      this.W = (cols + 2 * EDGE) * 2; this.H = (rows + 2 * EDGE) * 2;
+      const make = () => {
+        const cv = document.createElement("canvas");
+        cv.width = this.W; cv.height = this.H;
+        const x = cv.getContext("2d", { willReadFrequently: true });
+        x.setTransform(this.kx, 0, 0, this.ky, EDGE * 2, EDGE * 2);
+        x.lineCap = x.lineJoin = "round";
+        return x;
+      };
+      this.c = make(); this.g = make();
+      this.rot = 0;
+    }
+    at(x, y, rot, fn) {
+      const { c, g } = this, was = this.rot;
+      c.save(); g.save();
+      c.translate(x, y); g.translate(x, y);
+      c.rotate(rot); g.rotate(rot);
+      this.rot += rot;
+      fn();
+      this.rot = was;
+      c.restore(); g.restore();
+    }
+    // Shade whatever is already painted under a leaf, a little down and to the right of it.
+    under(path, drop, dark) {
+      const c = this.c, m = c.getTransform();
+      c.save();
+      c.globalCompositeOperation = "source-atop";
+      c.setTransform(m.a, m.b, m.c, m.d, m.e + drop * 0.8 * this.kx, m.f + drop * this.ky);
+      c.fillStyle = `rgba(4,18,20,${dark})`;
+      c.fill(path);
+      c.restore();
+    }
+    fill(path, col, k, drop) {
+      if (drop) this.under(path, drop, 0.45);
+      this.c.fillStyle = css(col, k); this.c.fill(path);
+      this.g.fillStyle = "#000"; this.g.fill(path);
+    }
+    tone(path, col, k) { this.c.fillStyle = css(col, k); this.c.fill(path); }
+    line(x0, y0, x1, y1, col, k, w) {
+      const { c, g, cw } = this, a = Math.atan2(y1 - y0, x1 - x0) + this.rot;
+      for (const x of [c, g]) { x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); }
+      c.strokeStyle = css(col, k); c.lineWidth = Math.max(w || 0, cw * 0.7); c.stroke();
+      g.strokeStyle = LINE_INK[lineGlyph(Math.cos(a), Math.sin(a))]; g.lineWidth = Math.max(w || 0, cw * 1.15); g.stroke();
+    }
+    // How brightly a face that tips toward local angle `a` catches the light from the upper left.
+    face(a) { return 1 + 0.24 * ((Math.cos(a + this.rot) * LX + Math.sin(a + this.rot) * LY) / 0.653); }
+  }
+
+  // One side of a pointed leaf lying along +x, from its midrib out.
+  function halfLeaf(L, W, side, wide) {
+    const p = new Path2D();
+    p.moveTo(0, 0);
+    p.bezierCurveTo(L * wide * 0.45, side * W, L * (wide + 0.3), side * W * 0.95, L, 0);
+    p.closePath();
+    return p;
+  }
+  function paintLeaf(b, L, W, col, k, drop, wide, veins) {
+    const whole = new Path2D();
+    const up = halfLeaf(L, W, -1, wide), dn = halfLeaf(L, W, 1, wide);
+    whole.addPath(up); whole.addPath(dn);
+    b.fill(whole, col, k, drop);
+    b.tone(up, col, k * b.face(-Math.PI / 2));
+    b.tone(dn, col, k * b.face(Math.PI / 2));
+    if (W > b.cw * 1.1) b.line(L * 0.04, 0, L * 0.86, 0, col, k * 1.34);
+    for (let i = 1; i <= veins; i++) {
+      const x = (L * 0.72 * i) / (veins + 1), r = W * 0.62 * Math.sin(Math.PI * clamp(x / L + 0.12, 0, 1));
+      for (const s of [-1, 1]) b.line(x, 0, x + r * 0.7, s * r, col, k * 1.16);
+    }
+  }
+
+  // Walk a curved stem: calls back with each point and the direction there.
+  function stem(x, y, ang, len, bend, n, fn) {
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      fn(x, y, ang, t);
+      x += (Math.cos(ang) * len) / n; y += (Math.sin(ang) * len) / n;
+      ang += (bend / n) * (0.4 + 1.2 * t);
+    }
+  }
+
+  /* A fern frond: leaflets in pairs that shorten toward the tip, its back arching up into the light. */
+  function frond(b, x, y, ang, len, bend, col, k) {
+    const step = Math.max(b.cw * 4.2, len * 0.072), n = Math.round(len / step), pts = [];
+    stem(x, y, ang, len, bend, n, (px, py, a, t) => pts.push([px, py, a, t]));
+    for (let i = 0; i < n; i++) {
+      const [px, py, a, t] = pts[i];
+      if (t < 0.06) continue;
+      const long = len * 0.23 * Math.pow(Math.sin(Math.PI * Math.pow(0.1 + 0.9 * (1 - t), 0.8)), 0.8) + step * 0.35;
+      const lift = k * (0.74 + 0.42 * Math.sin(Math.PI * Math.min(1, t * 1.15)));
+      for (const s of [-1, 1]) b.at(px, py, a + s * (1.22 - 0.5 * t), () => {
+        const l = lift * b.face(s * 0.9);
+        const leaf = new Path2D();
+        const w = step * 0.33 * (1 - 0.35 * t);
+        leaf.moveTo(0, -w * 0.6);
+        leaf.quadraticCurveTo(long * 0.5, -w * 1.1, long, 0);
+        leaf.quadraticCurveTo(long * 0.5, w * 1.1, 0, w * 0.6);
+        leaf.closePath();
+        b.fill(leaf, col, l, 11);
+        b.line(long * 0.1, 0, long * 0.7, 0, col, l * 1.14, 1);
+      });
+    }
+    for (let i = 1; i < pts.length; i++) b.line(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], col, k * 0.6, b.cw * 1.1);
+  }
+
+  /* A long blade, for irises, reeds and waterweed. */
+  function blade(b, x, y, ang, len, w, bend, col, k, drop) {
+    const L = [], R = [], mid = [];
+    stem(x, y, ang, len, bend, 12, (px, py, a, t) => {
+      const h = w * 0.5 * (0.7 + 0.5 * Math.sin(Math.PI * t * 0.9)) * (1 - Math.pow(t, 3.2)) + 0.4;
+      L.push([px + Math.sin(a) * h, py - Math.cos(a) * h]);
+      R.push([px - Math.sin(a) * h, py + Math.cos(a) * h]);
+      mid.push([px, py, a, t]);
+    });
+    const whole = new Path2D(), half = new Path2D();
+    [...L, ...R.slice().reverse()].forEach(([px, py], i) => (i ? whole.lineTo(px, py) : whole.moveTo(px, py)));
+    [...L, ...mid.slice().reverse()].forEach(([px, py], i) => (i ? half.lineTo(px, py) : half.moveTo(px, py)));
+    b.fill(whole, col, k * b.face(ang + Math.PI / 2), drop);
+    b.tone(half, col, k * b.face(ang - Math.PI / 2));
+    for (let i = 1; i < mid.length - 1; i++) b.line(mid[i - 1][0], mid[i - 1][1], mid[i][0], mid[i][1], col, k * (1 + 0.24 * mid[i][3]), b.cw * 0.6);
+    return mid[mid.length - 1];
+  }
+
+  /* A broad heart-shaped leaf on a stalk. */
+  function heartLeaf(b, x, y, ang, len, S, bend, col, k) {
+    let end = null;
+    const pts = [];
+    stem(x, y, ang, len, bend, 7, (px, py, a) => { pts.push([px, py]); end = [px, py, a]; });
+    for (let i = 1; i < pts.length; i++) b.line(...pts[i - 1], ...pts[i], col, k * 0.7, b.cw * 1.2);
+    b.at(end[0], end[1], end[2], () => {
+      const half = (s) => {
+        const p = new Path2D();
+        p.moveTo(0, 0);
+        p.bezierCurveTo(-S * 0.24, s * S * 0.06, -S * 0.34, s * S * 0.34, -S * 0.12, s * S * 0.42);
+        p.bezierCurveTo(S * 0.2, s * S * 0.5, S * 0.62, s * S * 0.26, S, 0);
+        p.closePath();
+        return p;
+      };
+      const whole = new Path2D(); whole.addPath(half(-1)); whole.addPath(half(1));
+      b.fill(whole, col, k, 12);
+      b.tone(half(-1), col, k * b.face(-Math.PI / 2));
+      b.tone(half(1), col, k * b.face(Math.PI / 2));
+      for (const [vx, vy] of [[0.12, 0.33], [0.38, 0.29], [0.62, 0.19]]) for (const s of [-1, 1]) b.line(vx * S * 0.42, 0, vx * S, s * vy * S, col, k * 1.2);
+      for (const s of [-1, 1]) b.line(0, 0, -S * 0.14, s * S * 0.27, col, k * 1.2);
+      b.line(0, 0, S * 0.88, 0, col, k * 1.42);
+    });
+  }
+
+  /* A maple leaf with seven narrow fingers, each folded along its rib. */
+  const FINGERS = [[-2.5, 0.42], [-1.62, 0.7], [-0.78, 0.92], [0, 1], [0.78, 0.92], [1.62, 0.7], [2.5, 0.42]];
+  function mapleLeaf(b, S, col, k, drop) {
+    const whole = new Path2D(), sides = [];
+    const gap = (i) => { // the notch between finger i and the next
+      if (i < 0 || i >= FINGERS.length - 1) return [Math.cos(Math.PI) * S * 0.08, 0];
+      const a = (FINGERS[i][0] + FINGERS[i + 1][0]) / 2, r = 0.3 * S;
+      return [Math.cos(a) * r, Math.sin(a) * r];
+    };
+    whole.moveTo(-S * 0.08, 0);
+    FINGERS.forEach(([a, r], i) => {
+      const tip = [Math.cos(a) * r * S, Math.sin(a) * r * S], g0 = gap(i - 1), g1 = gap(i);
+      const bulge = (s) => [Math.cos(a + s * 0.24) * r * S * 0.6, Math.sin(a + s * 0.24) * r * S * 0.6];
+      whole.lineTo(...bulge(-1)); whole.lineTo(...tip); whole.lineTo(...bulge(1)); whole.lineTo(...g1);
+      for (const [s, g] of [[-1, g0], [1, g1]]) {
+        const p = new Path2D();
+        p.moveTo(0, 0); p.lineTo(...g); p.lineTo(...bulge(s)); p.lineTo(...tip); p.closePath();
+        sides.push([p, a + s * Math.PI / 2]);
+      }
+    });
+    whole.closePath();
+    b.fill(whole, col, k, drop);
+    for (const [p, a] of sides) b.tone(p, col, k * b.face(a));
+    for (const [a, r] of FINGERS) if (r > 0.6) b.line(0, 0, Math.cos(a) * r * S * 0.74, Math.sin(a) * r * S * 0.74, col, k * 1.26);
+  }
+
+  /* An overhanging branch: a tapering limb, side twigs, and leaves in overlapping sprays. In winter it is
+     bare, with snow lying along its lit side. */
+  function branch(b, d, x, y, ang, len, bend, u, pal, bare, big = 1) {
+    const twigs = [], limb = [];
+    stem(x, y, ang, len, bend, 14, (px, py, a, t) => {
+      limb.push([px + d.in(-3, 3) * u, py + d.in(-3, 3) * u, 13 * u * (1 - 0.78 * t) + 1.5]);
+      const i = limb.length;
+      if (t > 0.1 && i % 2 === 0) twigs.push([px, py, a + (i % 4 ? 1 : -1) * d.in(0.5, 0.95), len * d.in(0.24, 0.42) * (1 - 0.4 * t)]);
+      if (i === 15) twigs.push([px, py, a, len * 0.22]);
+    });
+    const wood = bare ? [104, 88, 78] : [98, 70, 50], ends = [];
+    const limbs = [limb];
+    for (const [tx, ty, ta, tl] of twigs) {
+      const tw = [];
+      stem(tx, ty, ta, tl, d.in(-0.5, 0.5), 6, (px, py, a, t) => { tw.push([px, py, 5 * u * (1 - 0.7 * t) + 1.2]); if (t > 0.2) ends.push([px, py, a, t]); });
+      limbs.push(tw);
+    }
+    const snow = [236, 243, 250];
+    const draw = () => {
+      for (const l of limbs) for (let i = 1; i < l.length; i++) b.line(l[i - 1][0], l[i - 1][1], l[i][0], l[i][1], wood, 0.95, l[i][2]);
+      for (const l of limbs) for (let i = 1; i < l.length; i++) {
+        const o = l[i][2] * 0.28 + 0.5;
+        if (bare) b.line(l[i - 1][0] - o, l[i - 1][1] - o, l[i][0] - o, l[i][1] - o, snow, i % 5 ? 1 : 0.86, l[i][2] * 0.7);
+        else if (l === limb) b.line(l[i - 1][0] - o, l[i - 1][1] - o, l[i][0] - o, l[i][1] - o, wood, 1.3, 1);
+      }
+    };
+    if (bare) {
+      // finer twigs, so the bare branch still reads as a tree
+      for (const [ex, ey, ea, t] of ends) if (d.r() < 0.5) limbs.push([[ex, ey, 2], [ex + Math.cos(ea + (t > 0.6 ? 0.6 : -0.7)) * 34 * u, ey + Math.sin(ea + (t > 0.6 ? 0.6 : -0.7)) * 34 * u, 1.2]]);
+      draw();
+      return;
+    }
+    // lower leaves first, in the shade, then the limb, then the leaves the sun reaches
+    const spray = (share, k, size) => {
+      for (const [ex, ey, ea] of ends) {
+        if (d.r() > share / big) continue;
+        const a = ea + d.in(-1.3, 1.3), r = d.in(4, 26) * u;
+        b.at(ex + Math.cos(a) * r, ey + Math.sin(a) * r, a, () => mapleLeaf(b, size * big * u * d.in(0.8, 1.2), d.of(pal), k * d.in(0.9, 1.1), 10));
+      }
+    };
+    spray(0.55, 0.6, 44);
+    draw();
+    spray(0.6, 0.86, 42);
+    spray(0.42, 1.06, 38);
+  }
+
+  /* A trailing vine with leaves to either side. */
+  function vine(b, d, x, y, ang, len, bend, u, col) {
+    const pts = [];
+    const n = Math.round(len / (17 * u));
+    stem(x, y, ang, len, bend, n, (px, py, a, t) => pts.push([px + Math.sin(t * 9) * 5 * u, py + Math.cos(t * 8) * 5 * u, a, t]));
+    for (let i = 1; i < pts.length; i++) b.line(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], col, 0.62, 1);
+    pts.forEach(([px, py, a, t], i) => {
+      if (!i) return;
+      const s = i % 2 ? 1 : -1, S = 30 * u * (1 - 0.45 * t) * d.in(0.85, 1.15);
+      heartLeaf(b, px, py, a + s * d.in(0.8, 1.2), 5 * u, S, 0, col, d.in(0.85, 1.15));
+    });
+  }
+
+  /* A lily pad: round, notched, its rim turned up to the light. */
+  function lilyPad(b, x, y, R, turn, col, k) {
+    b.at(x, y, turn, () => {
+      const p = new Path2D(), inner = new Path2D();
+      const cut = 0.2;
+      p.moveTo(R * 0.12, 0); p.arc(0, 0, R, cut, TAU - cut); p.closePath();
+      inner.moveTo(R * 0.12, 0); inner.arc(0, 0, R * 0.86, cut * 1.2, TAU - cut * 1.2); inner.closePath();
+      b.fill(p, col, k * 0.8, 8);
+      // the lit side of the rim
+      const rim = new Path2D(), up = Math.atan2(LY, LX) - b.rot;
+      rim.arc(0, 0, R, up - 1.1, up + 1.1); rim.arc(0, 0, R * 0.8, up + 1.1, up - 1.1, true); rim.closePath();
+      const c = b.c;
+      c.save(); c.clip(p); c.fillStyle = css(col, k * 1.4); c.fill(rim); c.restore();
+      b.tone(inner, col, k);
+      const n = R > 34 ? 9 : 7;
+      for (let i = 0; i < n; i++) {
+        const a = cut + 0.3 + ((TAU - 2 * cut - 0.6) * i) / (n - 1);
+        b.line(Math.cos(a) * R * 0.14, Math.sin(a) * R * 0.14, Math.cos(a) * R * 0.78, Math.sin(a) * R * 0.78, col, k * 1.22);
+      }
+    });
+  }
+
+  /* A small iris flower seen from above: three broad falls and three upright petals between them. */
+  function iris(b, x, y, S, turn, col) {
+    for (const [n, r, w, k, o] of [[3, 1, 0.42, 0.92, 0], [3, 0.6, 0.26, 1.25, Math.PI / 3]])
+      for (let i = 0; i < n; i++) b.at(x, y, turn + o + (i * TAU) / n, () => {
+        paintLeaf(b, S * r, S * w, col, k, 5, 0.9, 0);
+        if (r === 1) b.line(S * 0.15, 0, S * 0.45, 0, [250, 206, 84], 1, 2);
+      });
+  }
+
+  const LEAFY = {
+    spring: { fern: [128, 188, 82], reed: [104, 160, 82], broad: [86, 150, 76], vine: [122, 178, 84], pads: [[92, 156, 74], [112, 172, 84]], maple: [[134, 184, 72], [160, 200, 88], [112, 168, 66]] },
+    summer: { fern: [96, 168, 72], reed: [74, 134, 70], broad: [60, 138, 84], vine: [84, 148, 66], pads: [[64, 128, 62], [80, 146, 68], [54, 114, 62]], maple: [[72, 138, 58], [92, 158, 66], [58, 120, 56]] },
+    autumn: { fern: [206, 138, 54], reed: [172, 146, 74], broad: [134, 128, 60], vine: [178, 74, 44], pads: [[128, 132, 60], [166, 142, 62], [142, 98, 54]], maple: MAPLE_COLS },
+    winter: { fern: [206, 220, 224], reed: [204, 192, 168], broad: null, vine: null, pads: null, maple: null },
+  };
+
+  // Paint the four layers for a screen of this size. Places are fractions of the screen; the name (top left)
+  // and the clock (top right, or the foot of the screen on phones) are kept clear.
+  function paintPlants(w, h, cw, ch, cols, rows, season) {
+    const u = clamp(Math.sqrt(w * h) / 1100, 0.5, 1.25), small = w < 700, tall = h > w;
+    const pal = LEAFY[season], winter = season === "winter";
+    const brush = () => new Brush(cols, rows, cw, ch);
+
+    /* on the bottom: ribbons and rosettes of waterweed */
+    const weed = brush();
+    {
+      const d = dice(41), cols3 = [[40, 122, 88], [62, 142, 84], [34, 100, 86]];
+      const tufts = small
+        ? [[0.1, 0.4, 5, 150], [0.92, 0.52, 6, 170], [0.3, 0.86, 7, 180], [0.72, 0.2, 5, 130]]
+        : [[0.04, 0.6, 8, 230], [0.27, 0.9, 9, 230], [0.38, 0.3, 6, 150], [0.63, 0.66, 7, 170], [0.93, 0.5, 8, 230], [0.8, 0.96, 9, 240], [0.55, 0.03, 7, 190]];
+      for (const [fx, fy, n, len] of tufts) {
+        const a0 = d.in(0, TAU);
+        for (let i = 0; i < n; i++) blade(weed, fx * w + d.in(-12, 12) * u, fy * h + d.in(-12, 12) * u, a0 + (i / n) * TAU + d.in(-0.3, 0.3), len * u * d.in(0.6, 1.1), 15 * u + 3, d.in(-1.5, 1.5), d.of(cols3), d.in(0.8, 1.1), 8);
+      }
+    }
+
+    /* on the surface: lily pads, big ones by the bank and small ones straying out */
+    const pads = brush();
+    if (pal.pads) {
+      const d = dice(77);
+      const groups = small
+        ? [[0.08, 0.56, 5, 60], [0.95, 0.76, 5, 60], [0.86, 0.3, 3, 40]]
+        : [[0.13, 0.7, 8, 105], [0.86, 0.8, 8, 110], [0.7, 0.95, 4, 66], [0.42, 0.97, 3, 50]];
+      if (w > 1080) groups.push([0.43, 0.06, 5, 74]); // on narrower screens the words reach this far
+      for (const [fx, fy, n, spread] of groups) for (let i = 0; i < n; i++) {
+        // spaced on a sunflower spiral, so they crowd without hiding one another
+        const a = i * 2.4 + fx * 9, r = spread * u * (0.42 + 0.62 * Math.sqrt(i)) * (i ? 1 : 0);
+        const R = (i < 3 ? d.in(40, 54) : d.in(19, 34)) * u * (small ? 1.05 : 1);
+        lilyPad(pads, fx * w + Math.cos(a) * r * 1.1, fy * h + Math.sin(a) * r, R, d.in(0, TAU), d.of(pal.pads), d.in(0.88, 1.12));
+      }
+    }
+
+    /* on the bank: ferns, broad leaves, irises and trailing vines, rooted just off the screen */
+    const bank = brush();
+    {
+      const d = dice(13);
+      const fern = (x, y, from, to, n, len) => {
+        // outer fronds first, so the middle ones lie on top
+        const order = [...Array(n).keys()].sort((p, q) => Math.abs(q - (n - 1) / 2) - Math.abs(p - (n - 1) / 2));
+        for (const i of order) { const a = mix(from, to, n > 1 ? i / (n - 1) : 0.5) + d.in(-0.08, 0.08); frond(bank, x, y, a, len * u * d.in(0.82, 1.08), (i - (n - 1) / 2) * 0.16 + d.in(-0.2, 0.2), pal.fern, d.in(0.88, 1.12)); }
+      };
+      const reeds = (x, y, a, n, len, flowers) => {
+        const tips = [];
+        for (let i = 0; i < n; i++) {
+          const s = d.in(-0.62, 0.62), t = blade(bank, x + d.in(-26, 26) * u, y + d.in(-26, 26) * u, a + s, len * u * d.in(0.55, 1.1), 17 * u + 2, s * 0.9 + d.in(-0.3, 0.3), pal.reed, d.in(0.76, 1.14), 9);
+          tips.push(t);
+        }
+        if (flowers) for (let i = 0; i < flowers; i++) {
+          const s = -0.45 + (0.9 * (i + 0.5)) / flowers, l = len * u * d.in(0.62, 0.86);
+          const t = blade(bank, x, y, a + s, l, 7 * u + 1, s * 0.6, pal.reed, 0.9, 6);
+          iris(bank, t[0], t[1], 30 * u, d.in(0, TAU), i % 2 ? [150, 118, 216] : [116, 92, 206]);
+        }
+      };
+      const broad = (x, y, list) => { if (pal.broad) for (const [a, len, S, bend] of list) heartLeaf(bank, x, y, a, len * u, S * u, bend, pal.broad, d.in(0.86, 1.14)); };
+      const buds = season === "spring" || season === "summer";
+      if (small) {
+        if (pal.vine) { vine(bank, d, -4, 0.36 * h, 0.5, 120 * u, 0.9, u * 1.1, pal.vine); vine(bank, d, -4, 0.42 * h, 0.2, 90 * u, 0.7, u * 1.1, pal.vine); }
+        reeds(w + 14 * u, h * 0.95, -2.3, winter ? 6 : 9, 230, buds ? 2 : 0);
+        broad(-10, h * 0.74, [[-0.6, 40, 105, 0.3], [0.45, 56, 115, 0.2]]);
+        fern(-14 * u, h + 14 * u, -1.4, -0.35, 3, 300);
+      } else {
+        if (pal.vine) {
+          vine(bank, d, -6, 0.36 * h, 0.35, 250 * u, 0.5, u, pal.vine);
+          vine(bank, d, -6, 0.41 * h, 0.75, 170 * u, 0.4, u, pal.vine);
+          vine(bank, d, 0.63 * w, -6, 1.9, 150 * u, -0.7, u, pal.vine);
+        }
+        reeds(0.285 * w, h + 26 * u, -1.35, winter ? 9 : 15, 250, buds ? 3 : 0);
+        reeds(w + 24 * u, 0.6 * h, 3.05, winter ? 8 : 11, 230, buds ? 2 : 0);
+        broad(w + 6, h * 0.84, [[-2.5, 70, 125, -0.3], [3.0, 60, 115, 0.2]]);
+        fern(w + 8 * u, h + 26 * u, -3.0, -1.75, 3, 320);
+        fern(-16 * u, h + 16 * u, -1.3, -0.22, 3, 390);
+        broad(-6, h * 0.66, [[0.55, 46, 105, 0.2], [-0.35, 96, 130, 0.3]]);
+      }
+    }
+
+    /* overhead: branches reaching over the water */
+    const over = brush();
+    {
+      const d = dice(29), bare = !pal.maple;
+      if (small || tall) {
+        branch(over, d, w + 12, 0.2 * h, 2.75, 300 * u, -0.6, u * 1.15, pal.maple, bare, 1.45);
+        branch(over, d, w + 12, 0.62 * h, 2.6, 130 * u, 0.5, u * 1.1, pal.maple, bare, 1.45);
+      } else {
+        branch(over, d, w + 16, 0.33 * h, 2.8, 400 * u, -0.6, u * 1.1, pal.maple, bare);
+        branch(over, d, 0.5 * w, -16, 1.1, 190 * u, 0.7, u * 1.05, pal.maple, bare);
+      }
+    }
+    // sway: how far the leaves drift (pixels); drop: how far the shadow falls; dark: how strong it is
+    return [
+      new Leaves(weed, cols, rows, { sway: 13, pace: 0.55, drop: 0, dark: 0, still: false }),
+      new Leaves(pads, cols, rows, { sway: 5, pace: 0.4, drop: 22, dark: 0.34, still: false }),
+      new Leaves(bank, cols, rows, { sway: 10, pace: 0.8, drop: 34, dark: 0.36, still: true }),
+      new Leaves(over, cols, rows, { sway: 11, pace: 0.65, drop: 74, dark: 0.32, still: true }),
+    ];
+  }
+
+  // One painted layer, ready to be laid over the grid.
+  class Leaves {
+    constructor(b, cols, rows, how) {
+      Object.assign(this, how, { cols, rows, cw: b.cw, ch: b.ch, W: b.W });
+      const { W, H } = b, src = b.c.getImageData(0, 0, W, H).data, ln = b.g.getImageData(0, 0, W, H).data, n = W * H;
+      this.r = new Uint8Array(n); this.g = new Uint8Array(n); this.b = new Uint8Array(n); this.a = new Uint8Array(n); this.line = new Uint8Array(n);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x, o = i * 4;
+        // a cell is two dots wide and two tall: average them, so thin leaves keep their shape
+        let R = 0, G = 0, B = 0, A = 0;
+        for (const j of [o, x + 1 < W ? o + 4 : o, y + 1 < H ? o + W * 4 : o, x + 1 < W && y + 1 < H ? o + W * 4 + 4 : o]) { const a = src[j + 3]; R += src[j] * a; G += src[j + 1] * a; B += src[j + 2] * a; A += a; }
+        if (!A) continue;
+        this.r[i] = R / A; this.g[i] = G / A; this.b[i] = B / A; this.a[i] = A / 4;
+        if (ln[o + 3] > 90) { const p = ln[o] > 110, q = ln[o + 1] > 110; this.line[i] = p && q ? 4 : p ? 1 : q ? 2 : ln[o + 2] > 110 ? 3 : 0; }
+      }
+      // Rooted plants hold still at the edge of the screen and swing more the further in they reach.
+      const reach = 0.3 * Math.min(cols * b.cw, rows * b.ch), list = [], flex = [], tone = [];
+      const mx = Math.ceil((how.sway * 1.3) / b.cw) + 1, my = Math.ceil((how.sway * 1.3) / b.ch) + 1;
+      // which cells a leaf can ever reach: the rest are never looked at again
+      const near = new Uint8Array(cols * rows);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        if (this.a[y * W + x] < 40) continue;
+        const q = (x >> 1) - EDGE, r = (y >> 1) - EDGE;
+        near[clamp(r, 0, rows - 1) * cols + clamp(q, 0, cols - 1)] = 1;
+      }
+      const row = new Uint8Array(cols * rows);
+      for (let r = 0; r < rows; r++) for (let q = 0, to = -1; q < cols + mx; q++) {
+        if (q < cols && near[r * cols + q]) { for (let k = to < q ? Math.max(0, q - mx) : q; k <= q; k++) row[r * cols + k] = 1; to = q + mx; }
+        else if (q <= to && q < cols) row[r * cols + q] = 1;
+      }
+      for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
+        let on = 0;
+        for (let k = Math.max(0, r - my); k <= Math.min(rows - 1, r + my) && !on; k++) on = row[k * cols + q];
+        if (!on) continue;
+        const d = Math.min(q * b.cw, (cols - q) * b.cw, r * b.ch, (rows - r) * b.ch);
+        list.push(r * cols + q);
+        flex.push(how.still ? smooth(0, reach, d) : 1);
+        // the bank and the branches sit in their own shade toward the edge of the screen
+        tone.push(how.still ? mix(0.66, 1.04, smooth(0, reach * 0.8, d)) : 1);
+      }
+      this.list = Int32Array.from(list); this.flex = Float32Array.from(flex); this.tone = Float32Array.from(tone);
+      this.cell = new Int32Array(list.length); this.dot = new Int32Array(list.length); this.lum = new Float32Array(list.length);
+      this.n = 0;
+      this.rowX = new Float32Array(rows); this.rowY = new Float32Array(rows); this.colX = new Float32Array(cols); this.colY = new Float32Array(cols);
+    }
+    // Where the leaves are at this moment: which dot of the picture each cell shows.
+    settle(t, nudges) {
+      const { list, flex, tone, cols, rows, cw, ch, W, sway, pace, a, cell, dot, lum, rowX, rowY, colX, colY } = this, s = t * pace, kx = 2 / cw, ky = 2 / ch;
+      for (let r = 0; r < rows; r++) { const y = r * ch; rowX[r] = sway * kx * 0.6 * Math.sin(s + y * 0.011); rowY[r] = sway * ky * 0.3 * Math.sin(s * 0.83 + y * 0.013 + 2); }
+      for (let q = 0; q < cols; q++) { const x = q * cw; colX[q] = sway * kx * 0.4 * Math.sin(s * 0.61 + x * 0.009 + 1); colY[q] = sway * ky * 0.6 * Math.sin(s * 0.9 + x * 0.008); }
+      let n = 0;
+      for (let j = 0; j < list.length; j++) {
+        const i = list[j], r = (i / cols) | 0, q = i - r * cols, f = flex[j];
+        let ox = (rowX[r] + colX[q]) * f, oy = (rowY[r] + colY[q]) * f;
+        if (nudges.length && this.still) for (const p of nudges) {
+          const dx = (q + 0.5) * cw - p.x, dy = (r + 0.5) * ch - p.y, d2 = dx * dx + dy * dy;
+          if (d2 > 19600) continue;
+          const k = p.now * (1 - d2 / 19600) * (0.35 + 0.65 * f) * 0.012;
+          ox += dx * k * kx; oy += dy * k * ky;
+        }
+        const o = Math.round((r + EDGE) * 2 + oy) * W + Math.round((q + EDGE) * 2 + ox);
+        if (a[o] === undefined || a[o] < 40) continue;
+        cell[n] = i; dot[n] = o; lum[n++] = tone[j];
+      }
+      this.n = n;
+    }
+    covers(x, y) {
+      const i = Math.floor(y / this.ch) * this.cols + Math.floor(x / this.cw);
+      for (let j = 0; j < this.n; j++) if (this.cell[j] === i) return this.a[this.dot[j]] > 128;
+      return false;
+    }
+  }
+
   class Renderer {
     constructor(canvas) {
       this.canvas = canvas;
@@ -866,6 +1337,10 @@ void main() {
       this.drift = new Float32Array(n);
       this.light = new Float32Array(n); // how much of the web of light falls on each cell this frame
       this.blur = new Float32Array(n);
+      this.shade = new Float32Array(n); // shade that the branches throw on everything below them
+      this.shadeLow = new Float32Array(n); // and with the plants on the bank added, for what lies lower still
+      this.dry = new Uint8Array(n); // cells under a leaf above the water: 1 mostly covered, 2 hidden completely
+      this.leaves = null;
       buildWeb();
       const wide = Math.max(w, h) * 0.3;
       for (let r = 0; r < this.rows; r++) {
@@ -965,6 +1440,70 @@ void main() {
       }
     }
 
+    // Move the leaves to where they are now, and work out the shade they throw on what is below.
+    settleLeaves(t, nudges) {
+      const key = this.season;
+      if (!this.leaves || this.leavesFor !== key) {
+        this.leaves = paintPlants(this.w, this.h, this.cw, this.ch, this.cols, this.rows, key);
+        this.leavesFor = key;
+      }
+      const [, pads, bank, over] = this.leaves, { shade, shadeLow, shadow, cols, rows, cw, ch } = this;
+      for (const l of this.leaves) l.settle(t, nudges);
+      const dry = this.dry;
+      dry.fill(0);
+      for (const l of [bank, over]) for (let j = 0; j < l.n; j++) {
+        const v = l.a[l.dot[j]];
+        if (v > 204) dry[l.cell[j]] = 2; else if (v > 127 && !dry[l.cell[j]]) dry[l.cell[j]] = 1;
+      }
+      const cast = (l, onto, drop, k) => {
+        const dq = Math.round((drop * 0.8) / cw), dr = Math.round(drop / ch);
+        for (let j = 0; j < l.n; j++) {
+          const i = l.cell[j], r = ((i / cols) | 0) + dr, q = (i % cols) + dq;
+          if (q >= cols || r >= rows) continue;
+          const o = r * cols + q, v = (k * l.a[l.dot[j]]) / 255;
+          if (v > onto[o]) onto[o] = v;
+        }
+      };
+      const dim = 1 - 0.35 * this.night;
+      shade.fill(0);
+      cast(over, shade, over.drop * 0.55, 0.36 * dim);
+      shadeLow.set(shade);
+      cast(bank, shadeLow, bank.drop * 0.6, 0.34 * dim);
+      if (this.season !== "winter") for (const l of [pads, bank, over]) cast(l, shadow, l.drop, l.dark * dim);
+    }
+
+    // Lay one layer of leaves over the picture. `above` is what shades it; `deep` is how much water lies over it.
+    drawLeaves(l, above, deep) {
+      const { tr, tg, tb, gl, gr, gg, gb, light, night, dry } = this;
+      const { r, g, b, a, line, cell, dot, lum } = l, low = !l.still;
+      const nr = mix(1, 0.36, night), ng = mix(1, 0.42, night), nb = mix(1, 0.56, night);
+      const w0 = mix(24, 6, night) * deep, w1 = mix(104, 18, night) * deep, w2 = mix(122, 32, night) * deep, keep = 1 - deep;
+      for (let j = 0; j < l.n; j++) {
+        const i = cell[j], o = dot[j], cover = a[o] / 255;
+        if (low && dry[i] === 2) continue; // out of sight under a leaf nearer the eye
+        let k = lum[j];
+        if (above) k *= 1 - above[i];
+        if (deep) k *= 1 + 0.9 * light[i];
+        const R = r[o] * k * nr * keep + w0, G = g[o] * k * ng * keep + w1, B = b[o] * k * nb * keep + w2;
+        const m = Math.min(1, cover * 1.25) * (deep ? 0.86 : 1);
+        tr[i] += (R - tr[i]) * m; tg[i] += (G - tg[i]) * m; tb[i] += (B - tb[i]) * m;
+        if (cover < 0.5) {
+          gl[i] = cover < 0.3 ? "." : ":";
+          gr[i] = Math.min(255, R * 1.1); gg[i] = Math.min(255, G * 1.1); gb[i] = Math.min(255, B * 1.1);
+        } else {
+          // ribs are drawn with a line that follows them, a little brighter than the leaf; the rest is
+          // etched darker, with denser characters in the shade
+          const v = line[o];
+          if (v) { gl[i] = LINE_CODES[v]; gr[i] = Math.min(255, tr[i] * 1.32 + 6); gg[i] = Math.min(255, tg[i] * 1.32 + 6); gb[i] = Math.min(255, tb[i] * 1.32 + 6); }
+          else {
+            const s = (r[o] * 0.3 + g[o] * 0.59 + b[o] * 0.11) * k / 190;
+            gl[i] = RAMP[clamp(Math.floor((1 - s) * RAMP.length), 0, RAMP.length - 1)];
+            gr[i] = tr[i] * 0.72; gg[i] = tg[i] * 0.72; gb[i] = tb[i] * 0.72;
+          }
+        }
+      }
+    }
+
     // Light spreads round things in the water, so their shadows have soft edges.
     softenShadows() {
       const { cols, rows, shadow, blur } = this;
@@ -977,7 +1516,7 @@ void main() {
 
     // Sample a creature over the cells its bounding box covers.
     draw(c) {
-      const { cols, rows, cw, ch, light } = this;
+      const { cols, rows, cw, ch, light, shadeLow, dry } = this;
       const sp = c.sp, night0 = this.night;
       const L = c.L;
       const scale = 1;
@@ -1028,6 +1567,7 @@ void main() {
         for (let q = qa; q <= qb; q++) {
           // Big cells take four samples so coverage can soften the outline; fine cells need only one.
           // The first hit gives the glyph.
+          if (dry[r * cols + q] === 2) continue; // out of sight under a leaf
           let n = 0, R = 0, G = 0, B = 0, A = 0, L0 = 0, ch0 = "", glow = 0, ink0 = null, first = true;
           for (let k = 0; k < sub.length; k += 2) {
             const X = (q + sub[k]) * cw, Y = (r + sub[k + 1]) * ch;
@@ -1047,8 +1587,8 @@ void main() {
           R /= n; G /= n; B /= n;
           // Glowing creatures stay bright at night; everything else dims with the water.
           const dim = mix(1, mix(0.62, 1, glow > 0 ? 0.85 : 0), night);
-          const lit = 1 + play * light[i];
-          R = R * dim * lit + 22 * (lit - 1); G = G * dim * lit + 30 * (lit - 1); B = B * dim * lit + 26 * (lit - 1);
+          const lit = 1 + play * light[i], under = 1 - shadeLow[i];
+          R = (R * dim * lit + 22 * (lit - 1)) * under; G = (G * dim * lit + 30 * (lit - 1)) * under; B = (B * dim * lit + 26 * (lit - 1)) * under;
           R = mix(R, water[0], fog); G = mix(G, water[1], fog); B = mix(B, water[2], fog);
           const a = (A / n) * cover * (1 - c.depth * 0.15);
           this.tr[i] = mix(this.tr[i], R, a);
@@ -1118,14 +1658,14 @@ void main() {
     // Dawn and dusk: the pond mirrors the low sky, pink and orange, overhead colour at the top of the screen
     // fading to the glow of the horizon at the bottom, like Koi Valley's sky behind the island.
     sunGlow() {
-      const a = (this.warm || 0) * 0.5;
-      if (a < 0.01) return;
+      const wash = (this.warm || 0) * 0.5;
+      if (wash < 0.01) return;
       const lo = this.warmCol, hi = this.warmTop || lo;
       const { cols, rows } = this;
       for (let r = 0; r < rows; r++) {
         const c = mixc(hi, lo, smooth(0, 1, r / rows));
         for (let q = 0; q < cols; q++) {
-          const i = r * cols + q;
+          const i = r * cols + q, a = this.dry[i] ? wash * 0.5 : wash;
           // Keep shapes readable: blend towards the sky but hold on to some of each tile's own shading.
           const lum = (this.tr[i] + this.tg[i] + this.tb[i]) / 380;
           const k = 0.75 + 0.5 * lum;
@@ -1311,7 +1851,7 @@ void main() {
       }
     }
 
-    frame(creatures, t, ripples, flakes) {
+    frame(creatures, t, ripples, flakes, nudges) {
       const winter = this.season === "winter";
       // Floating things belong to their season; nothing floats on the ice.
       creatures = creatures.filter((c) => !c.sp.surface || (!winter && (!c.sp.season || c.sp.season === this.season)));
@@ -1320,26 +1860,35 @@ void main() {
       if (!winter) for (const c of creatures) {
         if (c.depth < 0.5) this.castShadow(c, 8 + (0.5 - c.depth) * 46);
       }
+      this.settleLeaves(t, nudges || []);
+      const [weed, pads, bank, over] = this.leaves;
       if (!winter) this.softenShadows();
       this.water(t);
+      this.drawLeaves(weed, this.shadeLow, 0.42);
       const order = [...creatures].sort((a, b) => b.depth - a.depth);
       if (winter) {
         // Everything swims under a sheet of ice: draw it all, frost it over, then crack and snow on top.
         for (const c of order) { if (this.night > 0.05 && c.sp.radial) this.halo(c); this.draw(c); }
         this.ice(t);
         if (ripples) this.drawCracks(ripples);
+        this.drawLeaves(bank, this.shade, 0);
+        this.drawLeaves(over, null, 0);
         if (flakes) this.snow(flakes);
         this.present();
         return;
       }
       // Ripples sit on the surface: under the floating flowers, over everything that swims.
-      let rippled = false;
+      // The lily pads float there too, with the drifting lotus among them.
+      let surfaced = false;
+      const surface = () => { if (ripples) this.drawRipples(ripples); this.drawLeaves(pads, this.shadeLow, 0); surfaced = true; };
       for (const c of order) {
-        if (!rippled && c.depth <= 0.02 && ripples) { this.drawRipples(ripples); rippled = true; }
+        if (!surfaced && c.depth <= 0.02) surface();
         if (this.night > 0.05 && c.sp.radial && !c.sp.surface) this.halo(c);
         this.draw(c);
       }
-      if (!rippled && ripples) this.drawRipples(ripples);
+      if (!surfaced) surface();
+      this.drawLeaves(bank, this.shade, 0);
+      this.drawLeaves(over, null, 0);
       this.present();
     }
   }
@@ -1381,6 +1930,7 @@ void main() {
       this.renderer = new Renderer(canvas);
       this.creatures = [];
       this.ripples = [];
+      this.nudges = []; // leaves someone has tapped, still swinging
       this.pointer = { x: -9999, y: -9999, on: false };
       this.t = 0;
       this.night = 0;
@@ -1558,6 +2108,8 @@ void main() {
       this.weather(dt);
       for (const rp of this.ripples) rp.age += dt;
       this.ripples = this.ripples.filter((rp) => rp.age < rp.life);
+      for (const p of this.nudges) { p.age += dt; p.now = 16 * Math.exp(-p.age * 1.5) * Math.sin(p.age * 6); }
+      this.nudges = this.nudges.filter((p) => p.age < 3.5);
     }
 
     ripple(x, y, strength) {
@@ -1606,6 +2158,12 @@ void main() {
     }
 
     tap(x, y) {
+      // Leaves over the water take the tap themselves: they swing, and settle again.
+      const [, , bank, over] = this.renderer.leaves || [];
+      if (over && (over.covers(x, y) || bank.covers(x, y))) {
+        if (this.nudges.length < 4) this.nudges.push({ x, y, age: 0, now: 0 });
+        return null;
+      }
       this.ripple(x, y, 1);
       const c = this.pick(x, y);
       // Everything nearby flinches a little.
@@ -1622,7 +2180,7 @@ void main() {
       this.renderer.warm = this.warm;
       this.renderer.warmCol = this.warmCol;
       this.renderer.warmTop = this.warmTop || this.warmCol;
-      this.renderer.frame(this.creatures, this.t, this.ripples, this.flakes);
+      this.renderer.frame(this.creatures, this.t, this.ripples, this.flakes, this.nudges);
     }
   }
 
