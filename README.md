@@ -107,7 +107,7 @@ public/
 ├── forest/forest.js       # the whole Forest: layered wood, spirits, motes and flowers
 ├── swing/swing.js         # the whole Swing: tree, swing, lake, visitors, painted into dots
 ├── og.png                 # share image for link previews
-└── pond-og.png, swing-og.png  # share images for the side pages
+└── pond-og.png, forest-og.png, swing-og.png  # share images for the side pages
 lib/
 ├── koiContent.ts          # lifts the card text out of koi.js at build time
 └── siteMetadata.ts        # site URL, title and description
