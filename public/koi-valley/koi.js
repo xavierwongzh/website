@@ -721,8 +721,8 @@ function adaptGL(now) {
   if (RES.off || RES.fixed || now < RES.from || gap > 120) { RES.sum = RES.n = 0; }
   else if ((RES.sum += gap, ++RES.n) >= 12 && RES.sum > 1000) {
     const avg = RES.sum / RES.n; RES.sum = RES.n = 0; RES.from = now + 300;
-    if (RES.was && avg > RES.was * 0.9) { RES.level--; RES.fixed = true; } // pixels weren't what held it back (a 30 fps power saver, say)
-    else if (avg > 21 && RES.level < 3) { RES.was = avg; RES.level++; }
+    if (RES.was && avg > RES.was * 0.8) { RES.level--; RES.fixed = true; } // pixels weren't what held it back (a 30 fps power saver, say)
+    else if (avg > (RES.base > 1 ? 21 : 28) && RES.level < 3) { RES.was = avg; RES.level++; }
     else RES.was = 0;
   }
   GL.lite = RES.level > 1;
