@@ -1421,7 +1421,7 @@ function stepKoi(dt) {
     let tx = f.tx, ty = f.ty, want = f.hover ? 0.08 : 0.32 + f.excite * 0.25;
     let best = null, bd = 1e9;
     for (const fd of food) { const d = Math.hypot(fd.x - f.x, fd.y - f.y); if (d < bd) { bd = d; best = fd; } }
-    if (best && bd < 3.5) { tx = best.x; ty = best.y; want = 0.85; if (bd < 0.18) { best.eaten = true; f.excite = 1.6; ripples.push({ x: best.x, y: best.y, r: 0, a: 0.5 }); } }
+    if (best && bd < 3.5) { tx = best.x; ty = best.y; want = 0.85; if (bd < 0.18) { best.eaten = true; f.excite = 1.6; addRipple(best.x, best.y, 0.45, 2.8); } }
     else if (Math.hypot(tx - f.x, ty - f.y) < 0.3 || (f.retarget -= dt) < 0) { newTarget(f); f.retarget = 4 + Math.random() * 5; }
     const ang = Math.atan2(ty - f.y, tx - f.x);
     let da = ((ang - f.dir + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
@@ -1434,7 +1434,28 @@ function stepKoi(dt) {
     f.excite = Math.max(0, f.excite - dt * 0.5);
   }
   for (let k = food.length - 1; k >= 0; k--) { food[k].t += dt; if (food[k].eaten || food[k].t > 12) food.splice(k, 1); }
-  for (let k = ripples.length - 1; k >= 0; k--) { const r = ripples[k]; r.r += dt * 0.9; r.a -= dt * 0.35; if (r.a <= 0) ripples.splice(k, 1); }
+  for (let k = ripples.length - 1; k >= 0; k--) { if ((ripples[k].t += dt) >= ripples[k].life) ripples.splice(k, 1); }
+}
+function addRipple(x, y, a, life) { if (ripples.length >= 14) ripples.shift(); ripples.push({ x, y, a, life, t: 0 }); }
+// Every ring on the pond right now, as a small train of waves: its middle, how far the main crest has travelled,
+// how high it stands and its wavelength. The heights of all trains are added up wherever they overlap, so rings
+// pass through one another: two crests make a taller one, a crest and a trough leave the water flat.
+const RINGS_MAX = 32;
+function pondWaves(t) {
+  const out = [], add = (x, y, q, R, A, L) => { if (q > 0 && q < 1 && out.length < RINGS_MAX) out.push({ x, y, R, A: A * Math.pow(1 - q, 1.6) * Math.min(1, q * 9), L }); };
+  if (SEASON === "winter") return out;
+  for (const r of ripples) add(r.x, r.y, r.t / r.life, r.t * 0.36, r.a, 0.17);
+  // calm water: just a few slow, faint rings where a koi has touched the surface
+  if (koi.length) for (let k = 0; k < 4; k++) {
+    const per = 9000 + k * 1700, c = Math.floor((t + k * 2300) / per), ph = ((t + k * 2300) % per) / per;
+    // each ring starts where a koi is at that moment, then stays put as the fish swims on
+    const cr = calmRings[k] || (calmRings[k] = { c: -1, x: 0, y: 0 });
+    if (cr.c !== c) { const f = koi[(c + k * 3) % koi.length]; cr.c = c; cr.x = f.x; cr.y = f.y; }
+    add(cr.x, cr.y, ph * 2.2, 0.04 + ph * 1.2, 0.34, 0.13);
+  }
+  // spring rain: small soft rings where the drops land
+  for (const r of rainRings) add(r.x, r.y, r.q, 0.02 + r.q * 0.34, 0.34, 0.11);
+  return out;
 }
 function koiLook(f) {
   if (f.look) return f.look;
@@ -1519,24 +1540,30 @@ function drawKoi(f) {
   f.sx = S0[2][0]; f.sy = S0[2][1];
 }
 const calmRings = [];
-function ringW(x, y, r) { ctx.beginPath(); for (let k = 0; k <= 24; k++) { const a = k / 24 * Math.PI * 2, p = P(x + Math.cos(a) * r, y + Math.sin(a) * r, WATER_H); k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); } }
-function drawWater(t) {
-  ctx.save();
-  // calm water: just a few slow, faint rings where a koi has touched the surface
-  ctx.strokeStyle = rgb(mix([255, 255, 255], S.bot, 0.3)); ctx.lineWidth = 1;
-  if (SEASON !== "winter") for (let k = 0; k < 4; k++) {
-    const per = 9000 + k * 1700, c = Math.floor((t + k * 2300) / per), ph = ((t + k * 2300) % per) / per;
-    // each ring starts where a koi is at that moment, then stays put as the fish swims on
-    if (!koi.length) break;
-    const cr = calmRings[k] || (calmRings[k] = { c: -1, x: 0, y: 0 });
-    if (cr.c !== c) { const f = koi[(c + k * 3) % koi.length]; cr.c = c; cr.x = f.x; cr.y = f.y; }
-    const x = cr.x, y = cr.y;
-    for (const lag of [0, 0.18]) { const q = ph * 2.5 - lag; if (q <= 0 || q >= 1) continue; ctx.globalAlpha = (1 - q) * (1 - q) * (0.22 + 0.14 * S.light); ringW(x, y, 0.06 + q * 0.36); ctx.stroke(); }
+// the 2D painter follows each crest around in short strokes and draws it as bright as the water stands high there
+// (with WebGL the water's own shader does this for every pixel instead)
+function drawRings(waves) {
+  const STEPS = 6, strokes = Array.from({ length: STEPS }, () => []);
+  for (const r of waves) {
+    const near = waves.filter(o => Math.hypot(o.x - r.x, o.y - r.y) < o.R + r.R + 2 * (o.L + r.L)), n = 28 + Math.round(r.R * 30);
+    for (const back of [-1, 0, 1]) {
+      const R = r.R - back * r.L; if (R <= 0.02) continue;
+      let was = null;
+      for (let k = 0; k <= n; k++) {
+        const a = k / n * Math.PI * 2, x = r.x + Math.cos(a) * R, y = r.y + Math.sin(a) * R; let h = 0;
+        for (const o of near) { const s = Math.hypot(x - o.x, y - o.y) - o.R, e = s / (o.L * 1.15); if (Math.abs(e) < 2.5) h += o.A * Math.exp(-e * e) * Math.cos(s / o.L * Math.PI * 2); }
+        const p = P(x, y, WATER_H), b = inPond(x, y, 0.97) ? Math.min(STEPS, Math.round(h * 1.6 * STEPS)) : 0;
+        if (was && b > 0) strokes[b - 1].push(was, p);
+        was = p;
+      }
+    }
   }
-  // spring rain: small soft rings where the drops land
-  for (const r of rainRings) for (const lag of [0, 0.3]) { const q = r.q - lag; if (q <= 0) continue; ctx.globalAlpha = (1 - q) * (1 - q) * (0.2 + 0.14 * S.light); ringW(r.x, r.y, 0.03 + q * 0.2); ctx.stroke(); }
+  ctx.save(); ctx.strokeStyle = rgb(mix([255, 255, 255], S.bot, 0.25)); ctx.lineWidth = 1.2;
+  strokes.forEach((s, k) => { if (!s.length) return; ctx.globalAlpha = (k + 1) / STEPS * (0.36 + 0.22 * S.light); ctx.beginPath(); for (let q = 0; q < s.length; q += 2) { ctx.moveTo(s[q][0], s[q][1]); ctx.lineTo(s[q + 1][0], s[q + 1][1]); } ctx.stroke(); });
   ctx.restore();
-  for (const r of ripples) { ctx.strokeStyle = `rgba(255,255,255,${r.a})`; ctx.lineWidth = 1.2; ringW(r.x, r.y, r.r * 0.5); ctx.stroke(); }
+}
+function drawWater(t) {
+  if (!GL.on) drawRings(pondWaves(t));
   for (const fd of food) { const c = P(fd.x, fd.y, WATER_H); ctx.fillStyle = `rgba(214,170,98,${clamp(1 - fd.t / 12, 0, 1)})`; ctx.beginPath(); ctx.arc(c[0], c[1], Math.max(1.5, TW * 0.03), 0, Math.PI * 2); ctx.fill(); }
 }
 
@@ -2016,7 +2043,16 @@ const GL_SRC = {
   `in vec2 vU; uniform sampler2D uPlant; void main() { if (texture(uPlant, vU).a < 0.4) discard; }`],
   // the pond. Layer 0 is the water's body, under the koi; layer 1 its surface, over them: mirror image, glints, foam
   water: [`layout(location=0) in vec2 pos; out vec2 vP; out vec2 vS; void main() { vP = lake.xy + pos * lake.zw * 1.24; vec4 q = proj(vec3(vP, lake2.x)); vS = q.xy / scr.zw; gl_Position = clip(q.xy, q.w); }`,
-  `in vec2 vP; in vec2 vS; out vec4 o; uniform float uLayer; uniform vec4 uDeep, uShallow; uniform sampler2D uFlow, uRefl; ${GLSL_LIGHT}
+  `in vec2 vP; in vec2 vS; out vec4 o; uniform float uLayer; uniform vec4 uDeep, uShallow; uniform sampler2D uFlow, uRefl; uniform int uRings; uniform vec4 uRing[32]; uniform float uRingL[32]; ${GLSL_LIGHT}
+    // rings on the water (see pondWaves): the summed height in z, the summed slope in xy
+    vec3 rings(vec2 p) {
+      vec3 s = vec3(0.0);
+      for (int i = 0; i < uRings; i++) {
+        vec4 r = uRing[i]; vec2 d = p - r.xy; float q = length(d), x = q - r.z, L = uRingL[i], e = x / (L * 1.15);
+        if (abs(e) < 2.5) { float a = r.w * exp(-e * e), f = x / L * 6.2832; s += vec3(-d / max(q, 0.001) * a * sin(f), a * cos(f)); }
+      }
+      return s;
+    }
     void main() {
       float dep = lake2.x - groundH(vP), ice = lit.w, T = ctr.w; vec2 lp = (vP - lake.xy) / lake.zw;
       if (dep < -0.06) discard;
@@ -2038,6 +2074,7 @@ const GL_SRC = {
         }
         c.a *= smoothstep(-0.02, 0.03, dep); o = vec4(c.rgb * c.a, c.a); return;
       }
+      vec3 wv = ice < 0.5 ? rings(vP) * shore : vec3(0.0); N += wv.xy * 0.45; // rings bend the mirror image too
       float vz = max(view.z, 0.05), fr = (0.18 + 0.6 * pow(1.0 - vz, 2.0)) * lake2.w;
       vec4 r = texture(uRefl, vec2(vS.x, 1.0 - vS.y) + N * vec2(0.022, 0.05));
       vec3 sky = mix(skyAt(0.55 + N.y * 0.8), skyAt(0.1), vz * 0.6);
@@ -2048,6 +2085,9 @@ const GL_SRC = {
       if (ice < 0.5) {
         vec3 H = normalize(sun.xyz + view.xyz), Nn = normalize(vec3(N * 0.9, 1.0));
         float gl = pow(max(0.0, dot(Nn, H)), 90.0) * sh * sun.w * lit.x * 0.32; c.rgb += sunCol() * tint.rgb * gl;
+        // crests catch the sky, more so on the side that faces the light; troughs sink a little darker
+        float up = max(0.0, wv.z + 0.3 * dot(wv.xy, normalize(sun.xy + 0.001))), dn = max(0.0, -wv.z), wa = min(0.75, up * 0.7), da = min(0.3, dn * 0.4);
+        c = vec4(uDeep.rgb * 0.45 * da, da) + c * (1.0 - da); c = vec4(mix(vec3(1.0), skyAt(0.75), 0.35) * (0.3 + 0.7 * min(lit.x, 1.0)) * wa, wa) + c * (1.0 - wa);
         // foam: a thin broken line at the bank and a soft patch where the stream lands
         float mouth = length((vP - lake2.yz) * vec2(1.0, 1.0)), fm = smoothstep(0.075, 0.015, dep + (n2.r - 0.5) * 0.09) * 0.5 + smoothstep(0.75, 0.1, mouth) * smoothstep(0.36, 0.6, texture(uNoise, vP * 1.9 - normalize(vP - lake2.yz + 0.001) * T * 0.1).a * 0.6 + n2.r * 0.4 + 0.16 * smoothstep(0.35, 0.0, mouth)) * 0.85;
         fm *= smoothstep(-0.05, 0.0, dep); vec3 fc = uShallow.rgb * 0.35 + vec3(0.72, 0.78, 0.8) * lit.x * tint.rgb * mix(0.75, 1.0, sh);
@@ -3889,7 +3929,10 @@ function glRender(t) {
   { const ice = SEASON === "winter", n3 = v => v.map(q => q / 255), deep = n3(lit(mix(ice ? [146, 186, 210] : [34, 92, 122], S.top, 0.2))), shal = n3(lit(mix(ice ? [206, 226, 236] : [86, 152, 162], S.bot, 0.22)));
     g.useProgram(p.water.prog); g.uniform4f(p.water.u.uDeep, ...deep, ice ? 0.93 : 0.92); g.uniform4f(p.water.u.uShallow, ...shal, ice ? 0.93 : 0.6); g.uniform1f(p.water.u.uLayer, 0); g.bindVertexArray(GL.pond); g.drawArrays(g.TRIANGLE_FAN, 0, GL.pondN);
     ink(cuts[0], cuts[1]);
-    g.useProgram(p.water.prog); g.uniform1f(p.water.u.uLayer, 1); g.bindVertexArray(GL.pond); g.drawArrays(g.TRIANGLE_FAN, 0, GL.pondN); }
+    const waves = pondWaves(t), at = new Float32Array(waves.length * 4), len = new Float32Array(waves.length);
+    waves.forEach((r, k) => { at.set([r.x, r.y, r.R, r.A], k * 4); len[k] = r.L; });
+    g.useProgram(p.water.prog); g.uniform1i(p.water.u.uRings, waves.length); if (waves.length) { g.uniform4fv(p.water.u["uRing[0]"], at); g.uniform1fv(p.water.u["uRingL[0]"], len); }
+    g.uniform1f(p.water.u.uLayer, 1); g.bindVertexArray(GL.pond); g.drawArrays(g.TRIANGLE_FAN, 0, GL.pondN); }
   g.useProgram(p.river.prog); g.bindVertexArray(GL.river); g.drawArrays(g.TRIANGLES, 0, GL.riverN);
   ink(cuts[1], cuts[2]);
   { const h = hourNow, dawn = Math.max(Math.exp(-(((h - 6.4) / 1.3) ** 2)), 0.7 * Math.exp(-(((h - 18.9) / 1.2) ** 2))); g.useProgram(p.mist.prog); g.uniform3f(p.mist.u.uAmt, 0.42 + 0.3 * dawn, 0.05 + 0.24 * dawn + 0.14 * GLOW.bloom + (rainOn ? 0.15 : 0), SEASON === "winter" ? 0 : 0.6 + 0.55 * clamp(S.light, 0, 1)); g.bindVertexArray(GL.mist); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, GL.mistN); }
@@ -4111,7 +4154,7 @@ function tap(x, y) {
   const m = markAt(x, y); if (m) return openPlace(m.key);
   const [wi, wj] = unproject(x, y, WATER_H);
   if (inPond(wi, wj, 0.95) && SEASON !== "winter") {
-    ripples.push({ x: wi, y: wj, r: 0, a: 0.8 });
+    addRipple(wi, wj, 0.95, 4.8);
     for (let k = 0; k < 4; k++) food.push({ x: wi + (Math.random() - 0.5) * 0.35, y: wj + (Math.random() - 0.5) * 0.35, t: 0 });
     return;
   }

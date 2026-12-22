@@ -825,6 +825,10 @@ void main() {
     return mix(mix(hash2(i + seed, j), hash2(i + 1 + seed, j), u), mix(hash2(i + seed, j + 1), hash2(i + 1 + seed, j + 1), u), v);
   }
 
+  // One ring seen from the side: a tall crest with lower ones before and behind it, dying away to nothing.
+  // Heights at every 64th of a wavelength from the main crest, worked out once.
+  const WAVE = Float32Array.from({ length: 152 }, (_, k) => Math.exp(-((k / 64 / 1.1) ** 2)) * Math.cos((k / 64) * TAU));
+
   /* ── plants ───────────────────────────────────────────────────────── */
 
   // Leaves in four layers, one above another, with the creatures swimming between them: waterweed on the
@@ -1330,6 +1334,10 @@ void main() {
       this.gg = new Float32Array(n);
       this.gb = new Float32Array(n);
       this.shadow = new Float32Array(n);
+      this.high = new Float32Array(n); // how high the ripples lift the water in each cell, all rings together
+      this.tallest = new Float32Array(n); // the tallest single ring there, and which way it is heading
+      this.acrossX = new Float32Array(n);
+      this.acrossY = new Float32Array(n);
       this.crackMap = this.buildCracks();
       // Parts of the water and ice that never change: worked out once per size, not every frame.
       this.deep = new Float32Array(n);
@@ -1718,31 +1726,52 @@ void main() {
       }
     }
 
-    // Rings spreading on the surface: a thin line of glyphs that fades as it widens.
+    // Rings spreading on the surface. Each is a small train of waves, and the heights of all of them are added
+    // up first, so where two rings meet they pass through one another like real ones: crest on crest stands
+    // taller, crest on trough goes flat. Only then is the water lit: crests catch the light, troughs sink darker.
     drawRipples(ripples) {
-      const { cols, rows, cw, ch } = this;
+      if (!ripples.length) return;
+      const { cols, rows, cw, ch, high, tallest, acrossX, acrossY } = this;
+      high.fill(0); tallest.fill(0);
+      let top = rows, bottom = -1;
       for (const rp of ripples) {
         const life = rp.age / rp.life;
         if (life >= 1) continue;
-        const R = rp.r0 + rp.speed * rp.age;
-        const fade = (1 - life) * (1 - life) * rp.strength;
-        const c0 = Math.max(0, Math.floor((rp.x - R - cw) / cw)), c1 = Math.min(cols - 1, Math.floor((rp.x + R + cw) / cw));
-        const r0 = Math.max(0, Math.floor((rp.y - R - ch) / ch)), r1 = Math.min(rows - 1, Math.floor((rp.y + R + ch) / ch));
+        const L = rp.wave, R = rp.speed * rp.age, reach = R + L * 2.3;
+        const inner = Math.max(0, R - L * 2.3), near = inner * inner, far = reach * reach, step = 64 / L;
+        const A = Math.pow(1 - life, 1.5) * Math.min(1, life * 9) * rp.strength;
+        const c0 = Math.max(0, Math.floor((rp.x - reach) / cw)), c1 = Math.min(cols - 1, Math.floor((rp.x + reach) / cw));
+        const r0 = Math.max(0, Math.floor((rp.y - reach) / ch)), r1 = Math.min(rows - 1, Math.floor((rp.y + reach) / ch));
+        if (r0 < top) top = r0;
+        if (r1 > bottom) bottom = r1;
         for (let r = r0; r <= r1; r++) {
           for (let q = c0; q <= c1; q++) {
-            const dx = (q + 0.5) * cw - rp.x, dy = ((r + 0.5) * ch - rp.y) * 1.0;
-            const d = Math.hypot(dx, dy);
-            if (Math.abs(d - R) > cw * 0.75) continue;
-            const i = r * cols + q;
-            const k = 0.35 * fade;
-            this.tr[i] = mix(this.tr[i], 210, k);
-            this.tg[i] = mix(this.tg[i], 240, k);
-            this.tb[i] = mix(this.tb[i], 245, k);
-            this.gl[i] = lineGlyph(-dy, dx);
-            const g = mix(this.gg[i], 255, fade);
-            this.gr[i] = mix(this.gr[i], 220, fade); this.gg[i] = g; this.gb[i] = mix(this.gb[i], 255, fade);
+            const dx = (q + 0.5) * cw - rp.x, dy = (r + 0.5) * ch - rp.y;
+            const d2 = dx * dx + dy * dy;
+            if (d2 > far || d2 < near) continue;
+            const h = A * WAVE[(Math.abs(Math.sqrt(d2) - R) * step) | 0], i = r * cols + q;
+            high[i] += h;
+            if (h > tallest[i]) { tallest[i] = h; acrossX[i] = dx; acrossY[i] = dy; }
           }
         }
+      }
+      for (let i = top * cols, end = (bottom + 1) * cols; i < end; i++) {
+        const h = high[i];
+        if (h > -0.03 && h < 0.03) continue;
+        if (h < 0) {
+          const k = Math.min(0.36, -h * 0.44);
+          this.tr[i] *= 1 - k; this.tg[i] *= 1 - k * 0.8; this.tb[i] *= 1 - k * 0.7;
+          continue;
+        }
+        const k = Math.min(0.6, h * 0.46), f = Math.min(1, h * 1.4);
+        this.tr[i] = mix(this.tr[i], 210, k); this.tg[i] = mix(this.tg[i], 240, k); this.tb[i] = mix(this.tb[i], 245, k);
+        if (h < 0.12) continue;
+        // Open water has no character to start from, so the line fades out into the water's own colour.
+        if (!this.gl[i]) { this.gr[i] = this.tr[i]; this.gg[i] = this.tg[i]; this.gb[i] = this.tb[i]; }
+        // The line runs along the tallest ring's crest; where crests cross and pile up there is a small peak instead.
+        if (h > tallest[i] * 1.45) this.gl[i] = "+";
+        else if (h > tallest[i] * 0.5) this.gl[i] = lineGlyph(-acrossY[i], acrossX[i]);
+        this.gr[i] = mix(this.gr[i], 220, f); this.gg[i] = mix(this.gg[i], 255, f); this.gb[i] = mix(this.gb[i], 255, f);
       }
     }
 
@@ -2113,10 +2142,12 @@ void main() {
     }
 
     ripple(x, y, strength) {
-      if (this.ripples.length > 24) return;
+      // Never so many that they cost much: the oldest makes room, so a tap always shows.
+      if (this.ripples.length >= 24) this.ripples.shift();
+      strength = strength || 1;
       // On ice a tap leaves cracks that take a while to heal, rather than a ring that spreads.
       const winter = this.season === "winter";
-      this.ripples.push({ x, y, r0: 4, speed: 34, age: 0, life: winter ? 6 : 3.2, strength: strength || 1, seed: Math.random() * 10 });
+      this.ripples.push({ x, y, speed: 32, wave: 18 + 9 * strength, age: 0, life: winter ? 6 : 2.4 + 2.6 * strength, strength, seed: Math.random() * 10 });
     }
 
     // Seasonal weather: snow in winter, and in spring a shower of rain every so often, like Koi Valley.
