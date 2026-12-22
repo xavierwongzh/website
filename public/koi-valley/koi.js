@@ -499,6 +499,10 @@ const CLIMB = (() => {
 // under the gate, is level again
 const climbH = s => s < CLIMB.knee ? lerp(CLIMB.h0, CLIMB.hk, clamp(s / CLIMB.knee, 0, 1)) : lerp(CLIMB.hk, CLIMB.h1, clamp((s - CLIMB.knee) / (CLIMB.len - CLIMB.top - CLIMB.knee), 0, 1));
 function climbAt(x, y) { let d = 1e9, s = 0; if (x < 10.6 || x > 15.8 || y < 5.8 || y > 10.8) return [9, 0]; for (const p of CLIMB.pts) { const q = Math.hypot(p[0] - x, p[1] - y); if (q < d) { d = q; s = p[2]; } } return [d, s]; }
+// beside the pavilion the ground drops away from the trail, so a dry stone wall holds that side up. wallK says how much
+// of the wall there is s along the trail, sideOf which side of the trail a point is on (below 0: the pavilion's)
+const WALL = [1.22, 2.95], WALL_D = 0.345, wallK = s => smooth(WALL[0] - 0.12, WALL[0] + 0.1, s) * smooth(WALL[1] + 0.25, WALL[1] - 0.05, s);
+const sideOf = (x, y, s) => { const [tx, ty, a] = trailAt(s); return (ty - y) * -Math.cos(a) - (x - tx) * Math.sin(a); };
 // the fork to the pavilion: a short earth path off the trail, easing down to the foot of the pavilion's steps
 const SPUR = sampleBez([14.3, 9.42], [13.72, 9.68], [13.14, 9.5], 24);
 function spurAt(x, y) { let d = 1e9, u = 0; if (x < 12.4 || x > 15 || y < 8.8 || y > 10.3) return [9, 0]; SPUR.forEach((p, k) => { const q = Math.hypot(p[0] - x, p[1] - y); if (q < d) { d = q; u = k / 24; } }); return [d, u]; }
@@ -512,7 +516,8 @@ function hf(x, y) {
   for (const m of MARKS) { const d = Math.hypot(x - m.i - 0.5, y - m.j - 0.5); if (d < 1.05) h = lerp(h, m.flat, smooth(1.05, 0.6, d)); }
   if (NEWLAND) {
     const [d, s] = climbAt(x, y), [e, u] = spurAt(x, y);
-    if (d < 0.78) h = lerp(h, climbH(s) - 0.1, smooth(0.78, 0.34, d));
+    const w = d < 0.78 && wallK(s) > 0 && sideOf(x, y, s) < 0 ? wallK(s) : 0; // behind the wall the bank falls at once
+    if (d < 0.78) h = lerp(h, climbH(s) - 0.1, smooth(lerp(0.78, 0.3, w), lerp(0.34, 0.08, w), d));
     if (e < 0.5) h = lerp(h, spurH(u), smooth(0.5, 0.2, e));
   }
   return h;
@@ -1181,11 +1186,7 @@ const MINI_RIM = miniRing(MINI.r, 0.7), MINI_WATER = miniRing(MINI.r * 0.8, 0.7)
 const MINI_STONES = miniRing(MINI.r * 0.9, 0.7).filter((_, k) => k % 2 === 0).map(([x, y], k) => ({ x, y, s: 0.045 + hash(k, 41) * 0.025, z: 0.035 + hash(k, 42) * 0.03, a: hash(k, 43) * 3 }));
 function drawMiniPond(t) {
   const ice = SEASON === "winter";
-  if (CAP) {
-    flat3(MINI_RIM.map(([x, y]) => [x, y, MINI.h]), ice ? [206, 212, 220] : [150, 146, 136]); flat3(MINI_WATER.map(([x, y]) => [x, y, MINI.h + 0.015]), ice ? [168, 204, 224] : [64, 128, 150]);
-    if (!ice) flat3(Array.from({ length: 10 }, (_, k) => { const a = 0.4 + k / 10 * 5.6; return [MINI.x - 0.12 + Math.cos(a) * 0.08, MINI.y + 0.05 + Math.sin(a) * 0.07, MINI.h + 0.03]; }), SEASON === "autumn" ? [150, 132, 60] : [86, 140, 70]);
-    return miniStones(ice);
-  }
+  if (CAP) return drawMini3();
   poly(MINI_RIM.map(([x, y]) => P(x, y, MINI.h)), rgb(lit(ice ? [176, 182, 190] : [150, 146, 136])));
   // frozen over in winter, like the koi pond
   poly(MINI_WATER.map(([x, y]) => P(x, y, MINI.h + 0.01)), rgb(lit(ice ? [160, 196, 218] : [64, 128, 150])));
@@ -1198,11 +1199,11 @@ function drawMiniPond(t) {
 function drawMiniFish(t) {
   const ice = SEASON === "winter";
   // one small fish circling slowly, a faint shape under the ice in winter
-  const a = t * (ice ? 0.0002 : 0.0005), fx = MINI.x + Math.cos(a) * 0.17, fy = MINI.y + Math.sin(a) * 0.13;
-  const f0 = P(fx, fy, MINI.h + 0.015), f1 = P(fx - Math.sin(a) * -0.07, fy + Math.cos(a) * 0.055, MINI.h + 0.015);
+  const w = t * (ice ? 0.0002 : 0.0005), at = (back, side) => { const a = w - back / 0.15, wag = side + Math.sin(t * 0.006 - back * 40) * back * 0.12; return P(MINI.x + 0.04 + Math.cos(a) * (0.17 + wag), MINI.y + Math.sin(a) * (0.13 + wag), MINI.h + 0.02); };
+  const shape = (pts, c) => { ctx.fillStyle = c; ctx.beginPath(); pts.forEach((q, k) => k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.fill(); }, body = [[0, 0.007], [0.012, 0.016], [0.035, 0.021], [0.06, 0.016], [0.085, 0.007]], both = m => [...body.map(([b, s]) => at(b, s * m)), ...[...body].reverse().map(([b, s]) => at(b, -s * m))];
   ctx.globalAlpha = ice ? 0.35 : 1;
-  ctx.strokeStyle = rgb(lit([236, 120, 52])); ctx.lineWidth = Math.max(1.5, TW * cam.zoom * 0.035); ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(f0[0], f0[1]); ctx.lineTo(f1[0], f1[1]); ctx.stroke();
+  shape([at(0.08, 0), at(0.125, 0.026), at(0.108, 0), at(0.125, -0.026)], rgba(lit([250, 176, 110]), 0.85)); for (const s of [1, -1]) shape([at(0.024, s * 0.016), at(0.05, s * 0.04), at(0.046, s * 0.014)], rgba(lit([250, 176, 110]), 0.8));
+  shape(both(1), rgb(lit([236, 120, 52]))); shape([at(0.018, 0.012), at(0.034, 0.017), at(0.05, 0.004), at(0.034, -0.01)], rgb(lit([250, 240, 228])));
   ctx.globalAlpha = 1;
   if (ice) { // a couple of hairline cracks in the ice
     ctx.strokeStyle = rgba(lit([250, 252, 255]), 0.8); ctx.lineWidth = Math.max(0.8, TW * cam.zoom * 0.008);
@@ -1267,15 +1268,7 @@ const DOCK = (() => {
 const ZEN_ROCKS = [[14.9, 6.0, 0.22, 0.28], [15.75, 5.8, 0.15, 0.2], [15.55, 6.5, 0.12, 0.14]];
 function drawZen(t) {
   const h = ZEN.h + 0.12, G = (x, y) => P(x, y, h);
-  if (CAP) {
-    const sand = SEASON === "winter" ? [236, 238, 242] : [228, 222, 206], rake = SEASON === "winter" ? [206, 212, 222] : [194, 186, 168], w2 = 0.011;
-    flat3([[ZEN.x0, ZEN.y0, h], [ZEN.x1, ZEN.y0, h], [ZEN.x1, ZEN.y1, h], [ZEN.x0, ZEN.y1, h]], sand);
-    // raked lines that bend around the rocks, each a thin ribbon a hair above the sand
-    const near = (x, y) => Math.min(...ZEN_ROCKS.map(([rx, ry, rr]) => Math.hypot(x - rx, y - ry) - rr - 0.33));
-    for (let y = ZEN.y0 + 0.1; y < ZEN.y1 - 0.05; y += 0.1) for (let x = ZEN.x0 + 0.05; x < ZEN.x1 - 0.06; x += 0.05) { if (near(x, y) < 0 || near(x + 0.05, y) < 0) continue; const f = u => y + Math.sin(u * 3 + y) * 0.015; flat3([[x, f(x) - w2, h + 0.004], [x + 0.05, f(x + 0.05) - w2, h + 0.004], [x + 0.05, f(x + 0.05) + w2, h + 0.004], [x, f(x) + w2, h + 0.004]], rake); }
-    for (const [rx, ry, rr] of ZEN_ROCKS) for (const R of [rr + 0.1, rr + 0.2, rr + 0.3]) for (let q = 0; q < 28; q++) { const p = [q, q + 1].map(v => v / 28 * Math.PI * 2), at = (a, r) => [clamp(rx + Math.cos(a) * r, ZEN.x0, ZEN.x1), clamp(ry + Math.sin(a) * r, ZEN.y0, ZEN.y1), h + 0.004]; flat3([at(p[0], R - w2), at(p[1], R - w2), at(p[1], R + w2), at(p[0], R + w2)], rake); }
-  }
-  if (!CAP) {
+  if (CAP) return void place3(model("zen" + SEASON, S2 => makeZen(S2, SEASON)), ZEN.cx, ZEN.cy, ZEN.h);
   poly([G(ZEN.x0, ZEN.y0), G(ZEN.x1, ZEN.y0), G(ZEN.x1, ZEN.y1), G(ZEN.x0, ZEN.y1)], rgb(lit([228, 222, 206])));
   ctx.lineWidth = 1; ctx.strokeStyle = rgba(lit([186, 178, 160]), 0.9);
   for (let y = ZEN.y0 + 0.1; y < ZEN.y1 - 0.05; y += 0.1) { ctx.beginPath(); for (let x = ZEN.x0 + 0.05; x <= ZEN.x1 - 0.04; x += 0.1) { const w = y + Math.sin(x * 3 + y) * 0.015; const [X, Y] = G(x, w); x === ZEN.x0 + 0.05 ? ctx.moveTo(X, Y) : ctx.lineTo(X, Y); } ctx.stroke(); }
@@ -1283,7 +1276,6 @@ function drawZen(t) {
     const ring = R => { ctx.beginPath(); for (let q = 0; q <= 28; q++) { const a = q / 28 * Math.PI * 2, [X, Y] = G(rx + Math.cos(a) * R, ry + Math.sin(a) * R); q ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); } };
     ring(rr + 0.32); ctx.fillStyle = rgb(lit([228, 222, 206])); ctx.fill();
     for (const R of [rr + 0.1, rr + 0.2, rr + 0.3]) { ring(R); ctx.stroke(); }
-  }
   }
   const W = [124, 92, 62];
   box(ZEN.x0 - 0.06, ZEN.y0 - 0.06, ZEN.x1 + 0.06, ZEN.y0, ZEN.h - 0.1, h + 0.06, W);
@@ -1481,43 +1473,53 @@ function drawKoi(f) {
     for (let k = 1; k < pts.length - 1; k++) { const a = pts[k], b = pts[k + 1]; ctx.quadraticCurveTo(a[0] + dx, a[1] + dy, (a[0] + b[0]) / 2 + dx, (a[1] + b[1]) / 2 + dy); }
     const last = pts[pts.length - 1]; ctx.quadraticCurveTo(last[0] + dx, last[1] + dy, nose[0] + dx, nose[1] + dy); ctx.closePath();
   };
-  // tail: two soft lobes that trail and swish
-  const tk = N - 1, tw = Math.sin(f.phase - N * 0.55) * 0.05, tc = [sp[tk][0] - cs * 0.02, sp[tk][1] - sn * 0.02];
-  const lobe = (side) => [P(tc[0] - cs * 0.17 - sn * (tw + 0.1 * side), tc[1] - sn * 0.17 + cs * (tw + 0.1 * side), WATER_H), P(tc[0] - cs * 0.09 - sn * (tw * 0.6 + 0.02 * side), tc[1] - sn * 0.09 + cs * (tw * 0.6 + 0.02 * side), WATER_H)];
-  const root = P(tc[0], tc[1], WATER_H), tip = P(tc[0] - cs * 0.1 - sn * tw * 0.8, tc[1] - sn * 0.1 + cs * tw * 0.8, WATER_H);
-  const finCol = look.patches.length && !look.solid ? hex(f.p.koi[N - 2] || f.p.koi[7]) : look.base;
+  // u along the spine (0 the head, N - 1 the tail root), v across it (1 is the edge of the body)
+  const on = (u, v, w = 0) => { const k = clamp(Math.floor(u), 0, N - 2), e = u - k, a = sp[k], b = sp[k + 1], n = nrm[k], o = nrm[k + 1], r = lerp(KOI_W[k], KOI_W[k + 1], e) * v + w; return P(lerp(a[0], b[0], e) + lerp(n[0], o[0], e) * r, lerp(a[1], b[1], e) + lerp(n[1], o[1], e) * r, WATER_H); };
+  const curve = (pts, c, w) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); pts.forEach((q, k) => k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.stroke(); };
+  const day = 0.4 + 0.6 * S.light, fine = zoomU > 150, pale = mix(look.base, [255, 255, 255], 0.22); // the finest marks are left out from afar
   // shadow on the pond floor
-  ctx.fillStyle = rgba(lit([10, 30, 50]), 0.2); bodyPath(zoomU * 0.03, zoomU * 0.05); ctx.fill();
-  // pectoral fins, fanning slowly
+  ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.fillStyle = rgba(lit([10, 30, 50]), 0.2); bodyPath(zoomU * 0.03, zoomU * 0.05); ctx.fill();
+  // a fin: a soft fan from the body out to the tips, with rays
+  const fan = (root, tips, c, a) => {
+    ctx.fillStyle = rgba(lit(c), a); ctx.beginPath(); ctx.moveTo(root[0][0], root[0][1]); ctx.quadraticCurveTo((root[0][0] + tips[0][0]) / 2 + (tips[0][0] - tips[1][0]) * 0.18, (root[0][1] + tips[0][1]) / 2 + (tips[0][1] - tips[1][1]) * 0.18, tips[0][0], tips[0][1]);
+    for (let k = 1; k < tips.length; k++) { const p = tips[k - 1], q = tips[k]; ctx.quadraticCurveTo((p[0] + q[0]) / 2 + (p[0] + q[0] - 2 * root[0][0]) * 0.035, (p[1] + q[1]) / 2 + (p[1] + q[1] - 2 * root[0][1]) * 0.035, q[0], q[1]); }
+    ctx.lineTo(root[1][0], root[1][1]); ctx.closePath(); ctx.fill();
+    if (fine) tips.forEach((q, k) => { const o = [lerp(root[0][0], root[1][0], k / (tips.length - 1)), lerp(root[0][1], root[1][1], k / (tips.length - 1))]; curve([o, [lerp(o[0], q[0], 0.88), lerp(o[1], q[1], 0.88)]], rgba(lit(mix(c, [40, 30, 40], 0.35)), 0.3), Math.max(0.6, zoomU * 0.0032)); });
+  };
+  // the fins at the chest row slowly; a smaller pair sits further back
   const flap = Math.sin(f.phase * 0.8) * 0.25;
-  ctx.fillStyle = rgba(lit(mix(look.base, [255, 255, 255], 0.3)), 0.8);
   for (const side of [1, -1]) {
-    const a = W(2, side, 0.8), b = P(sp[3][0] + nrm[3][0] * side * (0.17 + flap * 0.04) - cs * 0.03, sp[3][1] + nrm[3][1] * side * (0.17 + flap * 0.04) - sn * 0.03, WATER_H), c = W(3, side, 0.9);
-    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(b[0], b[1], c[0], c[1]); ctx.closePath(); ctx.fill();
+    fan([on(1.7, side * 0.8), on(2.7, side * 0.85)], [on(2.7 - flap * 1.2, side, 0.105 * side), on(3.4 - flap, side, 0.115 * side), on(4.0 - flap * 0.8, side, 0.085 * side), on(4.0 - flap * 0.4, side, 0.04 * side)], pale, 0.72);
+    fan([on(4.7, side * 0.8), on(5.4, side * 0.8)], [on(5.6, side, 0.05 * side), on(6.1, side, 0.046 * side), on(6.2, side, 0.02 * side)], pale, 0.62);
   }
-  // tail
-  ctx.fillStyle = rgba(lit(mix(finCol, [255, 255, 255], 0.15)), 0.72);
-  ctx.beginPath(); ctx.moveTo(root[0], root[1]);
-  const [lA, lAm] = lobe(1), [lB, lBm] = lobe(-1);
-  ctx.quadraticCurveTo(lAm[0], lAm[1], lA[0], lA[1]); ctx.quadraticCurveTo(tip[0], tip[1], lB[0], lB[1]); ctx.quadraticCurveTo(lBm[0], lBm[1], root[0], root[1]); ctx.fill();
-  ctx.strokeStyle = rgba(lit(mix(finCol, [0, 0, 0], 0.15)), 0.35); ctx.lineWidth = 0.7;
-  for (const q of [lA, tip, lB]) { ctx.beginPath(); ctx.moveTo(root[0], root[1]); ctx.lineTo((root[0] * 0.3 + q[0] * 0.7), (root[1] * 0.3 + q[1] * 0.7)); ctx.stroke(); }
+  // the tail: a long forked veil that swishes a beat behind the body
+  const tk = N - 1, finCol = look.patches.length && !look.solid ? hex(f.p.koi[N - 2] || f.p.koi[7]) : look.base, tail = (l, w) => { const lag = Math.sin(f.phase - N * 0.55 - l * 5) * (0.02 + l * 0.32); return P(sp[tk][0] - cs * l - sn * (w + lag), sp[tk][1] - sn * l + cs * (w + lag), WATER_H); };
+  fan([on(tk - 0.4, 0.9), on(tk - 0.4, -0.9)], [tail(0.12, 0.066), tail(0.2, 0.105), tail(0.165, 0.055), tail(0.115, 0), tail(0.165, -0.055), tail(0.2, -0.105), tail(0.12, -0.066)], mix(finCol, [255, 255, 255], 0.18), 0.74);
   // body with its colour patches clipped inside
   ctx.save(); bodyPath(); ctx.fillStyle = rgb(lit(look.base, 1.02)); ctx.fill(); ctx.clip();
   for (const q of look.patches) {
-    const k = Math.min(N - 1, q.k + 0.5) | 0, c = P(sp[k][0] + nrm[k][0] * q.dx * 0.1, sp[k][1] + nrm[k][1] * q.dx * 0.1, WATER_H), r = zoomU * KOI_W[k] * 0.85 * q.s;
-    ctx.fillStyle = rgb(lit(hex(q.c), 1.02)); ctx.beginPath(); ctx.ellipse(c[0], c[1], r * 1.1, r * 0.85, Math.atan2(S0[0][1] - S0[N - 1][1], S0[0][0] - S0[N - 1][0]), 0, Math.PI * 2); ctx.fill();
+    const k = Math.min(N - 1, q.k + 0.5) | 0, r = zoomU * KOI_W[k] * 0.85 * q.s, turn = Math.atan2(S0[0][1] - S0[N - 1][1], S0[0][0] - S0[N - 1][0]);
+    ctx.fillStyle = rgb(lit(hex(q.c), 1.02)); for (const [du, dv, m] of [[0, q.dx, 1], [0.55, -q.dx - 0.35, 0.62], [-0.5, q.dx + 0.4, 0.5]]) { const c = on(clamp(k + du, 0, N - 1.01), dv); ctx.beginPath(); ctx.ellipse(c[0], c[1], r * 1.1 * m, r * 0.85 * m, turn, 0, Math.PI * 2); ctx.fill(); }
   }
-  // soft shading along the flanks and a sheen down the back
-  ctx.lineCap = "round"; ctx.lineJoin = "round";
-  ctx.strokeStyle = rgba([255, 255, 255], 0.28 * (0.4 + 0.6 * S.light)); ctx.lineWidth = Math.max(1, zoomU * 0.018);
-  ctx.beginPath(); for (let k = 1; k < N - 2; k++) { const q = W(k, 0.35); k > 1 ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); } ctx.stroke();
-  ctx.strokeStyle = rgba([0, 0, 0], 0.12); ctx.lineWidth = Math.max(1, zoomU * 0.03);
-  ctx.beginPath(); for (let k = 1; k < N; k++) { const q = W(k, -1); k > 1 ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); } ctx.stroke();
+  // rounded: darker down both flanks, more so on the side away from the light, and lighter along the back
+  const line = (v, u0, u1) => Array.from({ length: 13 }, (_, k) => on(lerp(u0, u1, k / 12), v)), far = on(3, 1)[1] > on(3, -1)[1] ? 1 : -1;
+  for (const [v, w, a] of [[1, 0.05, 0.1], [1.02, 0.026, 0.12]]) { curve(line(far * v, 0.1, N - 1), rgba([20, 20, 50], a * 1.35), zoomU * w); curve(line(-far * v, 0.1, N - 1), rgba([20, 20, 50], a * 0.7), zoomU * w); }
+  for (const [w, a] of [[0.075, 0.09], [0.04, 0.12]]) curve(line(-far * 0.22, 0.7, N - 2.4), rgba([255, 255, 255], a * day), zoomU * w);
+  // scales, row behind row, and the edge of the gills
+  if (fine) {
+    const c = rgba([30, 24, 50], 0.17), w = Math.max(0.6, zoomU * 0.0034);
+    for (let k = 0; k < 15; k++) { const u = 1.75 + k * 0.36; for (let e = 0; e < 5; e++) { const v = (e - 2 + (k % 2) * 0.5) * 0.38; if (Math.abs(v) < 0.95) curve([on(u - 0.1, v - 0.19), on(u + 0.13, v - 0.1), on(u + 0.19, v), on(u + 0.13, v + 0.1), on(u - 0.1, v + 0.19)], c, w); } }
+    for (const s of [1, -1]) curve([on(0.95, s * 0.92), on(1.38, s * 0.72), on(1.42, s * 0.42)], rgba([30, 24, 50], 0.28), Math.max(0.7, zoomU * 0.0055));
+  }
   ctx.restore();
-  // eyes
-  ctx.fillStyle = "rgba(30,30,36,0.7)";
-  for (const side of [1, -1]) { const e = P(sp[0][0] + nrm[0][0] * side * 0.036 + cs * 0.012, sp[0][1] + nrm[0][1] * side * 0.036 + sn * 0.012, WATER_H); ctx.beginPath(); ctx.arc(e[0], e[1], Math.max(0.6, zoomU * 0.0055), 0, Math.PI * 2); ctx.fill(); }
+  // the fin along the back leans over as the fish turns
+  { const lean = Math.sin(f.phase - 1.6) * 0.022; ctx.fillStyle = rgba(lit(mix(look.base, [30, 30, 50], 0.12)), 0.62); const a = on(2.3, 0), b = on(3.1, 0, lean + 0.022 * -far), c = on(5.2, 0, lean * 1.6 + 0.03 * -far), d = on(4.9, 0); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(b[0], b[1], c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); ctx.fill(); curve([a, on(3.6, 0), d], rgba([20, 20, 50], 0.22), Math.max(0.7, zoomU * 0.006)); }
+  // eyes with a glint, and the whiskers at the mouth
+  for (const side of [1, -1]) {
+    const e = P(sp[0][0] + nrm[0][0] * side * 0.038 + cs * 0.008, sp[0][1] + nrm[0][1] * side * 0.038 + sn * 0.008, WATER_H), r = Math.max(0.7, zoomU * 0.0075); ctx.fillStyle = "rgba(24,24,30,0.88)"; ctx.beginPath(); ctx.arc(e[0], e[1], r, 0, Math.PI * 2); ctx.fill();
+    if (!fine) continue; ctx.fillStyle = "rgba(255,255,255,0.8)"; ctx.beginPath(); ctx.arc(e[0] - r * 0.3, e[1] - r * 0.35, r * 0.32, 0, Math.PI * 2); ctx.fill();
+    const w = (l, o) => P(sp[0][0] + cs * l - sn * o * side, sp[0][1] + sn * l + cs * o * side, WATER_H); curve([w(0.036, 0.016), w(0.052, 0.032), w(0.05, 0.05 + 0.006 * flap)], rgba(lit(pale), 0.75), Math.max(0.6, zoomU * 0.0045));
+  }
   if (f.hover || f.excite > 1.5) {
     ctx.strokeStyle = `rgba(255,236,190,${f.hover ? 0.9 : 0.4})`; ctx.lineWidth = 1.5; ctx.beginPath();
     for (let k = 0; k <= 20; k++) { const a = k / 20 * Math.PI * 2, p = P(sp[3][0] + Math.cos(a) * 0.32, sp[3][1] + Math.sin(a) * 0.32, WATER_H); k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
@@ -1648,6 +1650,7 @@ function renderScene(t) {
   for (const tr of trees) if (!hidden(tr)) items.push([depthKey(tr.i, tr.j, tr.h) + bias, () => drawTreeCached(tr), tr]);
   for (const m of MARKS) items.push([depthKey(m.i + 0.5, m.j + 0.5, m.h) + bias + 0.1, () => drawMark(m), m]);
   for (const q of TRAIL_PARTS) { const s = q[0] < TRAIL_LEAD ? Math.max(0, q[0]) / TRAIL_LEAD * CLIMB.knee : lerp(CLIMB.knee, TRAIL_END, (q[0] - TRAIL_LEAD) / (TRAIL_LOGS - TRAIL_LEAD)), [x, y] = trailAt(s); items.push([depthKey(x, y, climbH(s)) + 0.5, () => drawSteps(q), q]); }
+  { const [x, y] = trailAt(1.7); items.push([depthKey(x, y, climbH(1.7)) + 0.52, drawTrailWall, WALL]); }
   items.push([depthKey(...SPUR[12], spurH(0.5)) + 0.3, drawSpur, SPUR]);
   for (const q of POND_EDGE.rocks) items.push([depthKey(q.x, q.y, q.h) + bias * 0.6, () => drawRock(q), q]);
   for (const q of POND_EDGE.tufts) items.push([depthKey(q.x, q.y, q.h) + bias, () => drawReeds(q), q]);
@@ -1997,16 +2000,6 @@ const GL_SRC = {
       float sh = shadowAt(at.xyz + vec3(0.0, 0.0, 0.12), 0.002, 2.0) * cloudShade(at.xy), ao = textureLod(uAO, mapUV(at.xy), 0.0).r;
       vc = fog(shade(col.rgb * mix(0.86, 1.14, t), vec3(0.0, 0.0, 1.0), at.xyz, 0.62 * ao, 0.52 * sun.z * sh), p, q.y / scr.w);
     }`, `in vec3 vc; out vec4 o; void main() { o = vec4(vc, 1.0); }`],
-  // small flat things on the ground: fallen leaves (mode 0), mushroom and flower parts (mode 1)
-  sprite: [`layout(location=0) in vec2 tpl; layout(location=1) in vec4 at; layout(location=2) in vec4 sz; layout(location=3) in vec4 col; uniform float uUnit; ${GLSL_LIGHT_V} out vec3 vc;
-    void main() {
-      vec4 q = proj(at.xyz); vec2 o;
-      if (at.w < 0.5) { float c = cos(sz.x), s = sin(sz.x); vec2 e = tpl * vec2(1.0, 0.36) * uUnit * sz.y; o = vec2(e.x * c - e.y * s, e.x * s + e.y * c); }
-      else o = (tpl * sz.xy + sz.zw) * uUnit * vec2(1.0, at.w > 1.5 ? 1.0 : 1.0);
-      gl_Position = clip(q.xy + o * q.z, q.w + 0.12 + at.w * 0.02);
-      float sh = shadowAt(at.xyz + vec3(0.0, 0.0, 0.1), 0.002, 1.6) * cloudShade(at.xy);
-      vc = fog(shade(col.rgb, vec3(0.0, 0.0, 1.0), at.xyz, 0.62 * textureLod(uAO, mapUV(at.xy), 0.0).r, 0.52 * sun.z * sh), at.xyz, q.y / scr.w);
-    }`, `in vec3 vc; out vec4 o; void main() { o = vec4(vc, 1.0); }`],
   // the pond. Layer 0 is the water's body, under the koi; layer 1 its surface, over them: mirror image, glints, foam
   water: [`layout(location=0) in vec2 pos; out vec2 vP; out vec2 vS; void main() { vP = lake.xy + pos * lake.zw * 1.24; vec4 q = proj(vec3(vP, lake2.x)); vS = q.xy / scr.zw; gl_Position = clip(q.xy, q.w); }`,
   `in vec2 vP; in vec2 vS; out vec4 o; uniform float uLayer; uniform vec4 uDeep, uShallow; uniform sampler2D uFlow, uRefl; ${GLSL_LIGHT}
@@ -2286,7 +2279,6 @@ class MeshBuilder {
   bytes() { return this.u.subarray(0, this.n * 28); }
 }
 // flat shapes and thin bars in world space, for the parts the 2D painter draws as plain polygons and strokes
-const flat3 = (pts, col, glow) => { const a = pts[0], b = pts[1], c = pts[2], up = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) >= 0; CAP.face(up ? pts : [...pts].reverse(), col, glow ? 2 : 1); };
 const both3 = (pts, col, glow) => { CAP.face(pts, col, glow ? 2 : 1); CAP.face([...pts].reverse(), col, glow ? 2 : 1); };
 function bar3(a, b, w, col, glow, wb = w) {
   const d = [b[0] - a[0], b[1] - a[1], (b[2] - a[2]) * ZU], l = Math.hypot(...d) || 1, t = d.map(v => v / l), s = Math.abs(t[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1];
@@ -2947,9 +2939,9 @@ function drawSteps([from, to]) {
     for (let k = from; k < to; k++) {
       const A = k < 0 ? null : logs[k], B = logs[k + 1], s0 = A ? A.s : 0, foot = B.top - B.up * 1.25, W2 = [-1.62, -1.24, -0.95, -0.48, 0, 0.48, 0.95, 1.24, 1.62], U = [0, 0.14, 0.42, 0.72, 0.9, 1], V2 = [0, 0.02, 0.13, 0.4, 0.8, 1], P2 = [];
       for (let i = 0; i <= 5; i++) P2.push(W2.map((w, j) => {
-        const s = lerp(s0, B.s, U[i]), p = at(s, w * half(s) * (1 + 0.12 * (hash(k * 3 + i, j) - 0.5))), g = land(p), a = Math.abs(w), rough = (hash(k + 40, i * 9 + j) - 0.5) * (i && i < 5 ? 0.012 : 0);
+        const s = lerp(s0, B.s, U[i]), held = j < 2 && wallK(s) > 0.5, p = at(s, held ? (j ? -0.3 : -WALL_D - 0.01) : w * half(s) * (1 + 0.12 * (hash(k * 3 + i, j) - 0.5))), g = land(p), a = Math.abs(w), rough = (hash(k + 40, i * 9 + j) - 0.5) * (i && i < 5 ? 0.012 : 0);
         const t = k === n - 1 ? lerp(A.top - 0.007, g + (i === 5 ? -0.012 : 0.006), smooth(0, 0.9, U[i])) : A ? lerp(A.top - (A.bare ? 0 : 0.007), foot, V2[i]) : lerp(g + 0.004, Math.max(g + 0.01, foot), V2[i]);
-        return [p[0], p[1], a > 1.5 || (!A && !i) ? g - 0.014 : (a > 1 ? lerp(t, g, 0.38) : t + 0.008 * w * w - 0.004) + rough];
+        return [p[0], p[1], held ? t : a > 1.5 || (!A && !i) ? g - 0.014 : (a > 1 ? lerp(t, g, 0.38) : t + 0.008 * w * w - 0.004) + rough];
       }));
       S2.net(5, 8, (i, j) => P2[i][j], (i, j) => { const w = Math.abs(W2[j]), c = mixC(PALE, EARTH, w * 0.9); return shadeC(w > 1 && snow ? SNOW : w > 1 ? mixC(c, EARTH, 0.5) : c, (0.92 + 0.15 * hash(k * 5 + i, j)) * (snow ? (B.bare ? 0.85 : 1) : (i < 2 ? !A || A.bare : i > 3 && (B.bare || k === n - 1)) ? 0.99 : [0.8, 0.98, 1.02, 0.97, 0.84, 0.7][i])); }, (i, j) => [P2[i][j][0], P2[i][j][1], P2[i][j][2] - 1], false, false);
     }
@@ -2989,7 +2981,7 @@ function drawSteps([from, to]) {
     // tufts of grass leaning over the edges, a few pebbles, and in autumn some fallen leaves
     const blade = { spring: [126, 172, 82], summer: [104, 154, 70], autumn: [196, 166, 74], winter: [190, 176, 144] }[season];
     for (let k = 0; k < 58; k++) {
-      const s = hash(k, 61) * end; if (s < (from < 0 ? 0 : logs[from].s) || s >= logs[to].s) continue; const sg = k % 2 ? 1 : -1, p = at(s, sg * half(s) * (1.28 + 0.5 * hash(k, 62))), g = land(p) - 0.015, big = 0.75 + 0.6 * hash(k, 63); if (snow && k % 3 || spurAt(p[0] + ox, p[1] + oy)[0] < (s < CLIMB.knee ? 0.55 : 0.27)) continue;
+      const s = hash(k, 61) * end; if (s < (from < 0 ? 0 : logs[from].s) || s >= logs[to].s) continue; const sg = k % 2 ? 1 : -1, p = at(s, sg * half(s) * (1.28 + 0.5 * hash(k, 62))), g = land(p) - 0.015, big = 0.75 + 0.6 * hash(k, 63); if (snow && k % 3 || (sg < 0 && wallK(s) > 0) || spurAt(p[0] + ox, p[1] + oy)[0] < (s < CLIMB.knee ? 0.55 : 0.27)) continue;
       for (let q = 0; q < 6; q++) { const a = hash(q, k + 70) * 6.283, b = (0.03 + 0.05 * hash(k, q)) * big, l = (0.07 + 0.07 * hash(q + 4, k)) * big, x = p[0] + Math.cos(a) * 0.018, y = p[1] + Math.sin(a) * 0.018; S2.tube([[x, y, g], [x + Math.cos(a) * b * 0.4, y + Math.sin(a) * b * 0.4, g + l * 0.7], [x + Math.cos(a) * b, y + Math.sin(a) * b, g + l]], [[0.0085, 0.004], [0.007, 0.0035], [0.001, 0.001]], shadeC(blade, 0.84 + 0.32 * hash(q, k + 3)), 4, { ends: false }); }
     }
     if (!snow) for (let k = 0; k < 30; k++) {
@@ -2997,6 +2989,29 @@ function drawSteps([from, to]) {
       if (season === "autumn" && k > 7) { const a = hash(k, 84) * 6.283, l = 0.02 + 0.012 * hash(k, 85), c = [[222, 150, 48], [206, 92, 40], [236, 188, 74]][k % 3], u = [Math.cos(a) * l, Math.sin(a) * l], v = [-u[1] * 0.55, u[0] * 0.55]; S2.poly2([[p[0] + u[0], p[1] + u[1], g + 0.002], [p[0] + v[0], p[1] + v[1], g + 0.007], [p[0] - u[0], p[1] - u[1], g + 0.002], [p[0] - v[0], p[1] - v[1], g + 0.005]], c); }
       else if (k <= 7) S2.ball(p[0], p[1], g - 0.002, 0.014, 0.011, 0.008, [156, 146, 134], 7, 5);
     }
+  }), ox, oy, oz);
+}
+// the wall: rough stones laid dry in level courses, leaning back a little, with flat ones along the top
+function drawTrailWall() {
+  const snow = SEASON === "winter", [ox, oy] = trailAt(2), oz = MARKS[1].h;
+  place3(model("wall" + SEASON, S2 => {
+    const z = h => (h - oz) * ZU, top = s => z(climbH(s - 0.08)) + 0.03, [a0, a1] = WALL, moss = SEASON === "autumn" ? [128, 122, 78] : [116, 132, 82];
+    const at = (s, h, out) => { const [x, y, a] = trailAt(s), d = -(WALL_D + 0.15 * Math.max(0, top(s) - h) + out); return [x - Math.sin(a) * d - ox, y + Math.cos(a) * d - oy, h]; };
+    const foot = s => { const p = at(s, top(s) - 0.4, 0.12); return z(hf(p[0] + ox, p[1] + oy)) - 0.12; };
+    // a face turned toward the pavilion, whichever way round its corners come
+    const out = (pts, c, s) => { const n = v3.cross(v3.sub(pts[1], pts[0]), v3.sub(pts[2], pts[0])), a = trailAt(s)[2]; S2.poly(n[0] * Math.sin(a) - n[1] * Math.cos(a) + n[2] * 0.3 >= 0 ? pts : [...pts].reverse(), c); };
+    for (let k = 0; k < 16; k++) { const s = lerp(a0, a1, k / 16), e = lerp(a0, a1, (k + 1) / 16); out([at(s, foot(s), -0.012), at(e, foot(e), -0.012), at(e, top(e), -0.012), at(s, top(s), -0.012)], snow ? [118, 118, 124] : [84, 78, 70], s); }
+    const H = 0.088, lo = Math.floor(Math.min(foot(a0), foot((a0 + a1) / 2)) / H), hi = Math.ceil(top(a1) / H);
+    for (let q = lo; q < hi; q++) for (let s = a0 - 0.1 * hash(q, 3), k = 0; s < a1; k++) {
+      const len = 0.1 + 0.09 * hash(q, k + 11), s0 = Math.max(a0, s) + 0.004, s1 = Math.min(a1, s + len) - 0.004, m = (s0 + s1) / 2, z0 = q * H + 0.003; s += len;
+      if (s1 - s0 < 0.03 || z0 + H < foot(m) || z0 > Math.max(top(s0), top(s1)) - 0.012) continue;
+      const c4 = [[s0, z0], [s1, z0], [s1, Math.max(z0 + 0.008, Math.min(z0 + H - 0.006, top(s1)))], [s0, Math.max(z0 + 0.008, Math.min(z0 + H - 0.006, top(s0)))]], cz = c4.reduce((a, p) => a + p[1] / 4, 0), bulge = 0.012 + 0.016 * hash(k, q);
+      const g = hash(q * 3 + 1, k), col = shadeC(mixC(mixC([156, 150, 142], [140, 126, 110], hash(k, q + 5)), moss, !snow && hash(k + 2, q) > 0.72 ? 0.45 : 0), 0.82 + 0.32 * g), rim = c4.map(([a, h]) => at(a, h, 0)), face = c4.map(([a, h], e) => at(lerp(a, m, 0.2), lerp(h, cz, 0.22), bulge + 0.008 * (hash(e, k + q) - 0.5)));
+      out(face, col, m); for (let e = 0; e < 4; e++) { const n = (e + 1) % 4; out([rim[e], rim[n], face[n], face[e]], snow && e === 2 ? SNOW : shadeC(col, [0.72, 0.92, 1.1, 0.92][e]), m); }
+    }
+    // flat slabs laid end to end on top, and a boulder at the near end
+    for (let e = a0, k = 0; e < a1 - 0.03; k++) { const l = Math.min(0.13 + 0.09 * hash(k, 21), a1 - e), m = e + l / 2, [x, y, a] = trailAt(m), w = 0.05 + 0.014 * hash(k, 22), c = shadeC(mixC([150, 144, 134], [136, 126, 112], hash(k, 7)), 0.86 + 0.2 * hash(k, 6)), z1 = top(m) + 0.004 + 0.01 * hash(k, 23); S2.at(x + Math.sin(a) * WALL_D - ox, y - Math.cos(a) * WALL_D - oy, 0, () => { S2.box(-l / 2 - 0.012, l / 2 + 0.004, -w, w + 0.012, z1 - 0.085, z1, c, 0.012); if (snow) S2.box(-l / 2 + 0.004, l / 2 - 0.012, -w + 0.012, w, z1 - 0.002, z1 + 0.013, SNOW, 0.006); else if (hash(k, 26) > 0.7) S2.ball((hash(k, 27) - 0.5) * l * 0.5, -w * 0.5, z1 - 0.002, l * 0.24, 0.03, 0.01, moss, 9, 5); }, { rz: a + 0.12 * (hash(k, 25) - 0.5) }); e += l; }
+    { const [x, y, a] = trailAt(a0 - 0.02), d = -WALL_D - 0.03; boulder(S2, x - Math.sin(a) * d - ox, y + Math.cos(a) * d - oy, foot(a0) + 0.15, 0.085, 0.095, 0.12, 71, [156, 150, 142], { turn: a, snow }); }
   }), ox, oy, oz);
 }
 // the fork: trodden earth from the trail to the pavilion's steps, with grass along both sides
@@ -3013,6 +3028,100 @@ function drawSpur() {
       for (let q = 0; q < 6; q++) { const a = hash(q, k + 170) * 6.283, b = (0.03 + 0.05 * hash(k, q)) * big, l = (0.07 + 0.07 * hash(q + 4, k)) * big, x = p[0] - ox + Math.cos(a) * 0.018, y = p[1] - oy + Math.sin(a) * 0.018; S2.tube([[x, y, g], [x + Math.cos(a) * b * 0.4, y + Math.sin(a) * b * 0.4, g + l * 0.7], [x + Math.cos(a) * b, y + Math.sin(a) * b, g + l]], [[0.0085, 0.004], [0.007, 0.0035], [0.001, 0.001]], shadeC(blade, 0.84 + 0.32 * hash(q, k + 3)), 4, { ends: false }); }
     }
   }), ox, oy, oz);
+}
+// A natural stone: a ball cut by a dozen planes, which leaves broad faces meeting at blunt edges. top (0 to 1) levels
+// it off at that height; snow or moss lies on the upper side.
+function boulder(S2, x, y, z, rx, ry, rz, seed, col, { turn = 0, snow = false, moss = false, top = 9, rings = 9, seg = 13 } = {}) {
+  const cuts = Array.from({ length: 15 }, (_, k) => { const u = 1 - 2 * (k + 0.5) / 15, a = k * 2.4 + seed * 1.7 + hash(k, seed) * 0.7, q = Math.sqrt(1 - u * u); return [q * Math.cos(a), q * Math.sin(a), u, 0.76 + 0.22 * hash(seed, k + 3)]; }); cuts.push([0, 0, 1, top]);
+  const reach = d => { let m = 1.06; for (const c of cuts) { const q = d[0] * c[0] + d[1] * c[1] + d[2] * c[2]; if (q > 0.05) m = Math.min(m, c[3] / q); } return m; }, green = SEASON === "autumn" ? [134, 134, 78] : [104, 138, 74];
+  S2.at(x, y, z, () => S2.net(rings, seg, (i, j) => { const a = i / rings * Math.PI, b = (j + (i % 2) * 0.5) / seg * 6.2832, d = [Math.sin(a) * Math.cos(b), Math.sin(a) * Math.sin(b), Math.cos(a)], m = reach(d); return [d[0] * m * rx, d[1] * m * ry, d[2] * m * rz]; },
+    (i, j) => { const u = i / rings + 0.12 * (hash(j, seed) - 0.5); return snow && u < 0.36 ? SNOW : moss && !snow && u < 0.34 ? shadeC(green, 0.88 + 0.24 * hash(i, j + seed)) : shadeC(col, 0.94 + 0.12 * hash(i * 3, j + seed)); }, () => [0, 0, 0], true), { rz: turn });
+}
+// ---------- the zen garden ----------
+// raked gravel whose ridges run straight and circle the rocks, in a jointed timber frame, with the rake laid across it
+function makeZen(S2, season) {
+  const snow = season === "winter", W2 = (ZEN.x1 - ZEN.x0) / 2, D2 = (ZEN.y1 - ZEN.y0) / 2, zs = 0.12 * ZU, wood = [136, 100, 66], dark = [104, 74, 50], SAND = snow ? [234, 237, 243] : [232, 225, 208], LOW = snow ? [198, 206, 220] : [196, 186, 164], rocks = ZEN_ROCKS.map(([x, y, q, h]) => [x - ZEN.cx, y - ZEN.cy, q, h]);
+  // how far a spot is up a ridge, 0 to 1
+  const ridge = (x, y) => { let e = 9; for (const [rx, ry, q] of rocks) e = Math.min(e, Math.hypot(x - rx, y - ry) - q); const u = e < 0.31 ? e / 0.078 : (y + Math.sin(x * 3 + y) * 0.012) / 0.078; return 0.5 + 0.5 * Math.cos(u * 6.2832); };
+  const nx = Math.round(W2 * 2 / 0.026), ny = Math.round(D2 * 2 / 0.0195), P2 = (i, j) => [lerp(-W2, W2, i / nx), lerp(-D2, D2, j / ny)];
+  S2.net(nx, ny, (i, j) => { const [x, y] = P2(i, j); return [x, y, zs + 0.011 * ridge(x, y)]; }, (i, j) => { const [x, y] = P2(i, j); return shadeC(mixC(LOW, SAND, smooth(0, 0.75, ridge(x, y))), 0.97 + 0.06 * hash(i, j)); }, (i, j) => { const [x, y] = P2(i, j); return [x, y, 0]; }, false, false);
+  // the frame: two beams a side, one on the other, pegged posts at the corners
+  const t = 0.075, zt = 0.115;
+  for (const s of [-1, 1]) for (const [z0, z1, k] of [[-0.12, 0.052, 0], [0.056, zt, 1]]) {
+    const c = q => shadeC(k ? wood : dark, 0.92 + 0.18 * hash(q + k * 3, s + 5));
+    for (const [a, b, q] of [[-1, -0.1, 1], [-0.1, 1, 2]]) { S2.box(a * W2 + 0.002, b * W2 - 0.002, s > 0 ? D2 : -D2 - t, s > 0 ? D2 + t : -D2, z0, z1, c(q), 0.007); S2.box(s > 0 ? W2 : -W2 - t, s > 0 ? W2 + t : -W2, a * D2 + 0.002, b * D2 - 0.002, z0, z1, c(q + 4), 0.007); }
+  }
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) { const x = sx * (W2 + t / 2), y = sy * (D2 + t / 2); S2.box(x - 0.052, x + 0.052, y - 0.052, y + 0.052, -0.14, zt + 0.03, shadeC(wood, 0.9), 0.009); S2.box(x - 0.036, x + 0.036, y - 0.036, y + 0.036, zt + 0.03, zt + 0.042, snow ? SNOW : shadeC(wood, 1.12), 0.006); }
+  if (snow) for (const s of [-1, 1]) { S2.box(-W2 + 0.03, W2 - 0.03, s * (D2 + t / 2) - 0.03, s * (D2 + t / 2) + 0.03, zt - 0.002, zt + 0.014, SNOW, 0.007); S2.box(s * (W2 + t / 2) - 0.03, s * (W2 + t / 2) + 0.03, -D2 + 0.03, D2 - 0.03, zt - 0.002, zt + 0.014, SNOW, 0.007); }
+  // each rock stands with a smaller one at its foot, in a collar of moss
+  rocks.forEach(([x, y, q, h], k) => {
+    const c = [[126, 122, 120], [140, 132, 122], [116, 116, 122]][k], g = season === "autumn" ? [138, 136, 76] : [104, 142, 74];
+    if (!snow) S2.lathe(x, y, [[q * 1.22, zs + 0.004], [q * 1.14, zs + 0.02], [q * 0.8, zs + 0.032], [0, zs + 0.034]], (i, j) => shadeC(g, 0.84 + 0.3 * hash(i, j + k)), 18);
+    boulder(S2, x, y, zs + h * ZU * 0.3, q * 0.92, q * 0.8, h * ZU * 1.12, k + 5, c, { turn: k * 1.3 + 0.4, snow, rings: 12, seg: 18 }); boulder(S2, x + q * 0.74, y + q * 0.5 * (k % 2 ? -1 : 1), zs + 0.012, q * 0.4, q * 0.34, q * 0.36, k + 15, shadeC(c, 1.08), { turn: k, snow });
+  });
+  // the rake
+  const rx = W2 + t / 2, rz = zt + (snow ? 0.024 : 0.011), bam = [206, 176, 112]; S2.tube([[rx, -0.52, rz], [rx + 0.004, -0.1, rz + 0.002], [rx - 0.004, 0.32, rz]], 0.0105, (u, v) => shadeC(bam, 0.8 + 0.25 * hash(Math.round(u * 14), 2) + 0.1 * v), 8);
+  S2.box(rx - 0.1, rx + 0.1, 0.315, 0.338, rz - 0.01, rz + 0.012, [150, 108, 70], 0.004); for (let q = 0; q < 7; q++) S2.box(rx - 0.093 + q * 0.0285, rx - 0.079 + q * 0.0285, 0.336, 0.386, rz - 0.006, rz + 0.006, [168, 124, 82], 0.002);
+}
+// ---------- the little pond by the desk ----------
+function makeMini(S2, season) {
+  const snow = season === "winter", ring = (q, k, n) => { const a = k / n * 6.2832, w = MINI.r * q * (1 + 0.1 * Math.sin(a * 3 + 0.7) + 0.05 * Math.cos(a * 5)); return [Math.cos(a) * w, Math.sin(a) * w * 0.85]; };
+  const EARTH = snow ? [222, 226, 234] : { spring: [128, 134, 88], summer: [122, 132, 82], autumn: [156, 132, 86] }[season], DEEP = snow ? [150, 188, 214] : [34, 84, 112], EDGE = snow ? [196, 220, 234] : [92, 158, 166];
+  S2.net(2, 28, (i, j) => { const p = ring([1.6, 1.12, 0.86][i], j, 28); return [...p, i ? [0, 0.012, 0][i] : (hf(MINI.x + p[0], MINI.y + p[1]) - MINI.h) * ZU - 0.03]; }, (i, j) => { const p = ring(1.6, j, 28); return i ? shadeC(EARTH, 0.9 + 0.2 * hash(i, j)) : GRID(MINI.x + p[0], MINI.y + p[1])?.t.col || EARTH; }, () => [0, 0, -1]); // the outer edge takes the colour of the ground
+  S2.net(4, 28, (i, j) => [...ring([0.9, 0.74, 0.5, 0.25, 0.001][i], j, 28), 0.009], i => mixC(EDGE, DEEP, [0, 0.4, 0.8, 1, 1][i]), () => [0, 0, -1]);
+  // stones of all sizes set shoulder to shoulder, a few pebbles behind them
+  const n = 15; for (let k = 0; k < n; k++) { const [x, y] = ring(0.93 + 0.05 * hash(k, 41), k + 0.3 * hash(k, 44), n), q = 0.052 + 0.03 * hash(k, 42); boulder(S2, x, y, q * 0.22, q * 1.15, q * 0.9, q * (0.62 + 0.4 * hash(k, 43)), k + 50, shadeC(mixC([150, 146, 140], [138, 124, 108], hash(k, 46)), 0.88 + 0.24 * hash(k, 45)), { turn: k / n * 6.2832 + 1.57, snow, moss: hash(k, 47) > 0.62, rings: 7, seg: 11 }); }
+  if (!snow) for (let k = 0; k < 9; k++) { const [x, y] = ring(1.12 + 0.06 * hash(k, 48), k * 1.7, 15), q = 0.014 + 0.012 * hash(k, 49); boulder(S2, x, y, 0.006, q, q, q * 0.7, k + 80, [168, 160, 148], { rings: 5, seg: 7 }); }
+}
+function drawMini3() {
+  place3(model("mini" + SEASON, S2 => makeMini(S2, SEASON)), MINI.x, MINI.y, MINI.h); if (SEASON !== "winter") place3(lily(1, SEASON), MINI.x - 0.1, MINI.y + 0.06, MINI.h + 0.022, 0.6, 0.5);
+  place3(reeds(2, SEASON), MINI.x - 0.33, MINI.y - 0.2, MINI.h, 1, 0.42);
+}
+// ---------- the snowman ----------
+function makeSnowman(S2) {
+  const ink = [40, 40, 46], red = [204, 52, 48], twig = [104, 74, 52], lump = (z, q, seed) => S2.net(14, 22, (i, j) => { const a = i / 14 * Math.PI, b = j / 22 * 6.2832, m = q * (1 + 0.018 * Math.sin(b * 3 + seed) * Math.sin(a * 2) + 0.012 * Math.sin(b * 5 + a * 4 + seed)); return [Math.sin(a) * Math.cos(b) * m, Math.sin(a) * Math.sin(b) * m, z + Math.cos(a) * m * 0.96]; }, (i, j) => shadeC([246, 248, 252], 0.985 + 0.03 * hash(i, j + seed)), () => [0, 0, z]);
+  S2.lathe(0, 0, [[0.29, -0.02], [0.25, 0.014], [0.15, 0.03], [0, 0.03]], [242, 245, 250], 20); lump(0.185, 0.225, 1); lump(0.475, 0.168, 4); lump(0.708, 0.124, 7);
+  const coal = (z, q, b, r2, s) => boulder(S2, Math.cos(b) * q, Math.sin(b) * q, z, r2, r2, r2, s, ink, { rings: 6, seg: 8 });
+  for (const s of [-1, 1]) coal(0.738, 0.117, s * 0.38, 0.0175, 3 + s); for (let k = -2; k <= 2; k++) coal(0.664 + 0.0055 * k * k, 0.117, k * 0.2, 0.0105, k + 9); for (const [z, q, s] of [[0.4, 0.152, 1], [0.478, 0.169, 2], [0.548, 0.155, 3]]) coal(z, q, 0, 0.0185, s + 20);
+  S2.tube([[0.105, 0, 0.706], [0.16, 0.003, 0.704], [0.215, 0.009, 0.697], [0.262, 0.014, 0.686]], [0.022, 0.0175, 0.011, 0.003], u => shadeC([238, 128, 42], 0.86 + 0.22 * hash(Math.round(u * 9), 4)), 10);
+  // twigs for arms, forked at the ends
+  for (const s of [-1, 1]) { const E = [0.03, s * 0.36, 0.63]; S2.tube([[0, s * 0.13, 0.5], [0.012, s * 0.24, 0.545], [0.02, s * 0.3, 0.6], E], [0.0145, 0.0125, 0.011, 0.009], twig, 7); for (const [y, z, x] of [[0.05, 0.075, 0.01], [0.085, 0.02, 0.05], [0.0, 0.07, -0.04]]) S2.tube([E, [E[0] + x * 0.6, E[1] + s * y * 0.5, E[2] + z * 0.6], [E[0] + x, E[1] + s * y, E[2] + z]], [0.0085, 0.0065, 0.003], twig, 6); S2.tube([[0.012, s * 0.24, 0.545], [0.05, s * 0.27, 0.6]], [0.008, 0.003], twig, 6); }
+  // a knitted scarf, wound once, both ends hanging, striped and fringed
+  const knit = q => shadeC(q % 4 === 3 ? [244, 240, 232] : red, 0.94 + 0.1 * hash(q, 8)); S2.tube(Array.from({ length: 25 }, (_, k) => { const a = k / 24 * 6.2832; return [Math.cos(a) * 0.121, Math.sin(a) * 0.121, 0.603 + 0.01 * Math.sin(a * 2)]; }), [[0.021, 0.03]], u => knit(Math.round(u * 24)), 10, { ends: false });
+  for (const [y0, y1, l] of [[0.05, 0.075, 0.2], [0.085, 0.13, 0.15]]) { const p = u => { const z = 0.6 - l * u, q = z > 0.475 ? 0.135 + 0.045 * Math.sin((0.6 - z) / 0.125 * 1.57) : 0.18; return [Math.sqrt(Math.max(0, q * q - lerp(y0, y1, u) ** 2)) + 0.012, lerp(y0, y1, u), z]; }; for (let k = 0; k < 9; k++) { const a = p(k / 9), b = p((k + 1) / 9), w = 0.028; S2.poly2([[a[0], a[1] - w, a[2]], [b[0], b[1] - w, b[2]], [b[0], b[1] + w, b[2]], [a[0], a[1] + w, a[2]]].reverse(), knit(k)); } const e = p(1); for (let k = 0; k < 5; k++) S2.tube([[e[0], e[1] - 0.024 + k * 0.012, e[2]], [e[0] + 0.002, e[1] - 0.026 + k * 0.013, e[2] - 0.026]], 0.0035, red, 5); }
+  // the hat, a little to one side, snow on the brim and holly in the band
+  S2.at(-0.008, 0.004, 0.806, () => { S2.lathe(0, 0, [[0.088, 0.0], [0.138, 0.004], [0.147, 0.012], [0.137, 0.017], [0.093, 0.013], [0.088, 0.06], [0.092, 0.15], [0.095, 0.168], [0.088, 0.174], [0, 0.17]], ink, 26); S2.lathe(0, 0, [[0.0905, 0.014], [0.0925, 0.018], [0.0915, 0.046], [0.089, 0.05]], red, 26); S2.lathe(0, 0, [[0.09, 0.172], [0.072, 0.185], [0, 0.19]], SNOW, 20); for (let k = 0; k < 7; k++) { const a = 2.2 + k * 0.5; S2.ball(Math.cos(a) * 0.118, Math.sin(a) * 0.118, 0.018, 0.026, 0.026, 0.009, SNOW, 8, 5); }
+    for (const s of [-1, 1]) S2.poly2([[0.094, -0.045, 0.03], [0.1, -0.045 + s * 0.018, 0.045], [0.1, -0.045 + s * 0.045, 0.043 + s * 0.012], [0.098, -0.045 + s * 0.022, 0.027]], [58, 116, 66]); for (const [y, z] of [[-0.05, 0.036], [-0.04, 0.04], [-0.043, 0.028]]) S2.ball(0.1, y, z, 0.0075, 0.0075, 0.0075, [226, 58, 50], 7, 5); }, { rx: 0.1, ry: -0.06 });
+}
+// ---------- small things on the ground: toadstools, flowers and fallen leaves ----------
+function makeToadstool(S2, red, k) {
+  const cap = red ? [208, 48, 40] : [176, 124, 76], stem = [240, 232, 212], lean = 0.012 * (k - 1), H = 0.1 + 0.012 * k; S2.lathe(0, 0, [[0.024, -0.02], [0.021, 0.012], [0.0145, 0.035], [0.0135, H]], stem, 8); S2.lathe(0, 0, [[0.026, H * 0.6], [0.0135, H * 0.72]], shadeC(stem, 0.94), 8);
+  const R = 0.056, prof = [[0.014, H - 0.002], [R * 0.94, H - 0.008], [R, H], [R * 0.93, H + 0.018], [R * 0.7, H + 0.035], [0, H + 0.05]]; S2.at(lean, 0, 0, () => { S2.lathe(0, 0, prof, i => i < 2 ? shadeC(stem, 0.86) : shadeC(cap, 0.92 + 0.03 * i), 10);
+    if (red) for (let q = 0; q < 8; q++) { const u = q < 3 ? 0.4 : 0.82, a = q * 2.1 + k, z = H + (q < 3 ? 0.0425 : 0.027), r2 = 0.0085 - 0.002 * hash(q, k), c = [Math.cos(a) * R * u, Math.sin(a) * R * u, z]; const m = v3.unit([Math.cos(a) * u, Math.sin(a) * u, 1.05 - u * 0.45]), e = v3.unit(v3.cross([0, 0, 1], m)), g = v3.cross(m, e); S2.poly(Array.from({ length: 6 }, (_, w) => { const b = w * 1.0472; return c.map((v, i) => v + m[i] * 0.0025 + (e[i] * Math.cos(b) + g[i] * Math.sin(b)) * r2); }), [250, 246, 238]); } }, { ry: 0.08 * (k - 1) });
+}
+function makePosy(S2, col, k) {
+  for (let q = 0; q < 3; q++) {
+    const a = k + q * 2.1, x = Math.cos(a) * 0.062, y = Math.sin(a) * 0.062, h = 0.085 + 0.04 * hash(q, k), t = [x * 1.25, y * 1.25, h], g = shadeC([96, 148, 72], 0.9 + 0.2 * hash(k, q)); S2.tube([[x, y, -0.02], [x * 1.05, y * 1.05, h * 0.55], t], 0.0042, g, 4, { ends: false });
+    for (const s of [-1, 1]) { const b = a + s * 1.2; S2.poly2([[x, y, 0], [x + Math.cos(b) * 0.022, y + Math.sin(b) * 0.022, 0.03], [x + Math.cos(b) * 0.045, y + Math.sin(b) * 0.045, 0.045], [x + Math.cos(b + 0.5) * 0.022, y + Math.sin(b + 0.5) * 0.022, 0.024]], g); }
+    const n = 6, R = 0.033 + 0.006 * hash(k + 4, q), c2 = shadeC(col, 0.86); for (let e = 0; e < n; e++) { const b = e / n * 6.2832 + q, w = 0.42, p = (r2, d, z) => [t[0] + Math.cos(b + d) * r2, t[1] + Math.sin(b + d) * r2, t[2] + z]; S2.poly2([p(0.004, 0, 0), p(R * 0.72, -w, 0.009), p(R, 0, 0.013), p(R * 0.72, w, 0.009)], e % 2 ? col : shadeC(col, 0.95), c2); }
+    S2.lathe(t[0], t[1], [[0.0115, t[2] + 0.002], [0, t[2] + 0.014]], [252, 210, 96], 6);
+  }
+}
+// maples drop five-pointed leaves, ginkgos fans, the rest plain pointed ones; all a little curled, k is which way
+const LEAF_CUT = { maple: [[0, 1], [0.32, 0.5], [0.72, 0.92], [1.12, 0.46], [1.75, 0.74], [2.3, 0.36], [2.85, 0.34]], ginkgo: [[0, 0.72], [0.2, 0.98], [0.62, 1], [1.02, 0.86], [1.35, 0.42], [2.6, 0.16]], plain: [[0, 1], [0.32, 0.7], [0.75, 0.5], [1.4, 0.4], [2.2, 0.48], [2.8, 0.66]] };
+function makeFallenLeaf(S2, kind, col, k) {
+  const half = LEAF_CUT[kind] || LEAF_CUT.plain, R = 0.082, pt = (a, q) => { const x = Math.cos(a) * q * R, y = Math.sin(a) * q * R; return [x, y, 0.004 + (k === 2 ? 2.6 : 1.5) * x * x + (k ? 3.2 : 1.2) * y * y]; }, rim = [...half.map(([a, q]) => pt(a, q)), pt(Math.PI, 0.22), ...half.slice(1).reverse().map(([a, q]) => pt(-a, q))];
+  rim.forEach((p, q) => S2.poly2([[0, 0, 0.004], p, rim[(q + 1) % rim.length]], shadeC(col, q < rim.length / 2 ? 1.05 : 0.93), shadeC(col, 0.8)));
+  S2.poly2([[-R * 0.2, -0.0025, 0.005], [-R * 0.75, -0.002, 0.014], [-R * 0.75, 0.002, 0.014], [-R * 0.2, 0.0025, 0.005]], shadeC(col, 0.66));
+}
+function drawLitter() {
+  // lying flat on a slope: how steep the ground is each way
+  const tilt = (x, y) => [(meshH(x + 0.05, y) - meshH(x - 0.05, y)) * 10 * ZU, (meshH(x, y + 0.05) - meshH(x, y - 0.05)) * 10 * ZU].map(v => clamp(v, -1.5, 1.5));
+  if (SEASON === "autumn") {
+    FALLEN.forEach((f, q) => { const c = f.b[5] || LEAF_FALL_COLS[((f.a * 10) | 0) % 4], k = q % 3, kind = f.k || "maple", [gx, gy] = tilt(f.x, f.y), a = f.a * 3.7, C = Math.cos(a), D = Math.sin(a); place3(model("leaf" + kind + c.map(Math.round) + k, S2 => makeFallenLeaf(S2, kind, c, k)), f.x, f.y, meshH(f.x, f.y), a, 0.85 + 0.35 * hash(q, 5), gx * C + gy * D, gy * C - gx * D); });
+    MUSHROOMS.forEach((m, q) => place3(model("toadstool" + m.red + q % 3, S2 => makeToadstool(S2, m.red, q % 3)), m.x, m.y, meshH(m.x, m.y), q, m.s * 0.92));
+  }
+  if (SEASON === "spring") FLOWERS.forEach((f, q) => { const k = q % 3; place3(model("posy" + f.col + k, S2 => makePosy(S2, f.col, k)), f.x, f.y, meshH(f.x, f.y), f.a, 1.25); });
 }
 // ---------- stones, reeds and lilies around the pond ----------
 const POND_EDGE = (() => {
@@ -3191,12 +3300,11 @@ function glInit() {
   GL.ground = glTex(2, MAP.n, MAP.n, ...D, null, { near: true }); GL.groundF = glTarget(null, GL.ground);
   GL.topH = glTex(7, MAP.n, MAP.n, ...D, null, { near: true }); GL.topF = glTarget(null, GL.topH);
   GL.ao = glTex(1, MAP.n, MAP.n, g.RGBA8, g.RGBA, U, null); GL.aoF = glTarget(GL.ao);
-  // leaf outline in 4 steps per side, a 12-sided disc, a tuft of three blades, a square
-  const leafT = [], ring = [0, 0]; for (let k = 0; k <= 4; k++) { const s = -1 + k * 0.5, q = (1 - s * s) / 2; leafT.push(s, q, s, -q); }
-  GL.leafT = glBuf(new Float32Array(leafT)); for (let k = 0; k <= 12; k++) ring.push(Math.cos(k / 12 * 6.28319), Math.sin(k / 12 * 6.28319)); GL.ringT = glBuf(new Float32Array(ring));
+  // leaf outline in 4 steps per side, a tuft of three blades, a square
+  const leafT = []; for (let k = 0; k <= 4; k++) { const s = -1 + k * 0.5, q = (1 - s * s) / 2; leafT.push(s, q, s, -q); }
+  GL.leafT = glBuf(new Float32Array(leafT));
   const tuft = []; for (const q of [-1, 0, 1]) tuft.push(-1, 0, q, 1, 0, q, 0, 1 - Math.abs(q) * 0.15, q); GL.tuftT = glBuf(new Float32Array(tuft));
   GL.boxT = glBuf(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]));
-  { const half = [0, 0]; for (let k = 0; k <= 8; k++) { const a = Math.PI + k / 8 * Math.PI; half.push(Math.cos(a), Math.sin(a)); } GL.halfT = glBuf(new Float32Array(half)); }
   { const d = [0, 0]; for (let k = 0; k <= 48; k++) d.push(Math.cos(k / 48 * 6.28319), Math.sin(k / 48 * 6.28319)); GL.pond = glVao([[0, glBuf(new Float32Array(d)), 2, F]]); GL.pondN = 50; }
   // stream ribbon: 5 points across so the edges can fade
   { const v = []; let len = 0; const R = RIBBON, row = k => { const a = R[k], q = R[Math.min(k + 1, R.length - 1)], p = R[Math.max(k - 1, 0)], st = clamp((p.h - q.h) / (Math.hypot(q.x - p.x, q.y - p.y) || 0.01) / 2.4, 0, 1); if (k) len += Math.hypot(a.x - p.x, a.y - p.y, (a.h - p.h) * ZU);
@@ -3246,13 +3354,14 @@ function glBuildSeason() {
   // buildings and props; a small bias keeps their feet clear of the ground mesh
   const put = (bias, fn) => { M.bias = bias; fn(); M.bias = 0; };
   for (const m of MARKS) put(0.1, () => drawMark(m));
-  put(0.07, () => { TRAIL_PARTS.forEach(drawSteps); drawSpur(); }); put(0.2, drawRunway); put(0.1, drawTower);
+  put(0.07, () => { TRAIL_PARTS.forEach(drawSteps); drawTrailWall(); drawSpur(); }); put(0.2, drawRunway); put(0.1, drawTower);
   put(0.14, drawDeskSpot); put(0.18, drawMiniPond); put(0.06, drawDockParts);
   put(0.03, () => { POND_EDGE.rocks.forEach(drawRock); POND_EDGE.tufts.forEach(drawReeds); if (SEASON !== "winter") POND_EDGE.pads.forEach(drawLily); });
-  put(0.12, () => { drawZen(); ZEN_ROCKS.forEach((_, k) => drawZenRock(k)); drawZenFront(); });
+  put(0.12, drawZen);
   if (SEASON === "winter") { if (XMAS) put(0.08, () => drawXmasTree(XMAS)); if (SNOWMAN) put(0.05, () => snowman3(SNOWMAN)); }
   if (SEASON === "summer" && KITE && !isNight()) put(0.08, drawKiteKid); if (SEASON === "autumn" && SCARECROW) put(0.08, () => drawScarecrow(SCARECROW));
   if (SEASON === "autumn") for (const p of PUMPKINS) put(0.08, () => pumpkin3(p));
+  put(0.05, drawLitter);
   ctx = pc; INKON = false; CAP = null;
   const up = (k, data) => { if (!GL[k]) GL[k] = glBuf(); g.bindBuffer(g.ARRAY_BUFFER, GL[k]); g.bufferData(g.ARRAY_BUFFER, data, g.STATIC_DRAW); return GL[k]; };
   up("meshB", M.bytes()); GL.meshN = M.n; if (!GL.mesh) GL.mesh = meshVao(GL.meshB);
@@ -3263,14 +3372,6 @@ function glBuildSeason() {
   rows("leaf", leaves, 12);
   if (!GL.leaf) GL.leaf = glVao([[0, GL.leafT, 2, F], [1, GL.leafB, 4, F, 0, 36, 0, 1], [2, GL.leafB, 4, F, 0, 36, 16, 1], [3, GL.leafB, 4, U, 1, 36, 32, 1]]);
   const grass = glGrass(); rows("grass", grass, 8); if (!GL.grass) GL.grass = glVao([[0, GL.tuftT, 3, F], [1, GL.grassB, 4, F, 0, 36, 0, 1], [2, GL.grassB, 4, U, 1, 36, 32, 1]]);
-  // small things on the ground, one batch per outline
-  const discs = [], boxes = [], halves = [];
-  if (SEASON === "autumn") {
-    for (const f of FALLEN) discs.push(f.x, f.y, meshH(f.x, f.y) + 0.015, 0, Math.sin(f.a) * 0.5, 1.2, 0, 0, ...(f.b[5] || LEAF_FALL_COLS[((f.a * 10) | 0) % 4]), 255);
-    for (const m of MUSHROOMS) { const s = m.s, at = [m.x, m.y, meshH(m.x, m.y)]; boxes.push(...at, 1, 0.21 * s, 0.42 * s, 0, -0.42 * s, 240, 230, 210, 255); halves.push(...at, 1, 0.71 * s, 0.5 * s, 0, -0.83 * s, ...(m.red ? [210, 50, 40] : [180, 130, 80]), 255); if (m.red) for (const dx of [-0.3, 0.2]) discs.push(...at, 2, 0.11 * s, 0.11 * s, dx * s, -1.04 * s, 250, 250, 250, 255); }
-  }
-  if (SEASON === "spring") for (const f of FLOWERS) for (let q = 0; q < 3; q++) { const a = f.a + q * 2.1, x = f.x + Math.cos(a) * 0.07, y = f.y + Math.sin(a) * 0.07, at = [x, y, meshH(x, y)]; boxes.push(...at, 1, 0.05, 0.5, 0, -0.5, 92, 140, 70, 255); discs.push(...at, 1, 0.56, 0.52, 0, -1.12, ...f.col, 255); discs.push(...at, 2, 0.2, 0.19, 0, -1.12, 255, 220, 120, 255); }
-  for (const [k, list, t] of [["disc", discs, GL.ringT], ["box", boxes, GL.boxT], ["half", halves, GL.halfT]]) { rows(k, list, 12); if (!GL[k]) GL[k] = glVao([[0, t, 2, F], [1, GL[k + "B"], 4, F, 0, 36, 0, 1], [2, GL[k + "B"], 4, F, 0, 36, 16, 1], [3, GL[k + "B"], 4, U, 1, 36, 32, 1]]); }
   GL.season = SEASON; GL.night = S.light < 0.7; GL.lightV = -1; GL.reflKey = "";
   glBake();
 }
@@ -3306,17 +3407,7 @@ function drawPine(t) {
       CAP.face([c, B, A], col.map(v => v * 0.6)); }
   }
 }
-function snowman3(sm) {
-  const { x, y } = sm, h = meshH(x, y), u = 0.22, f = [Math.SQRT1_2, Math.SQRT1_2], s = [Math.SQRT1_2, -Math.SQRT1_2], at = (a, b, z) => [x + f[0] * a * u + s[0] * b * u, y + f[1] * a * u + s[1] * b * u, h + z * u / ZU], w = [246, 248, 252], ink = [36, 36, 42], red = [200, 50, 50];
-  for (const [z, r] of [[0.8, 1.0], [2.15, 0.76], [3.2, 0.55]]) ball3(x, y, h + z * u / ZU, r * u, r * u, r * u, w, false, 12, 8);
-  for (const b of [-0.2, 0.2]) ball3(...at(0.5, b, 3.34), 0.08 * u, 0.08 * u, 0.08 * u, ink, false, 6, 4);
-  for (const z of [1.85, 2.2, 2.52]) ball3(...at(0.75 - Math.abs(z - 2.15) * 0.25, 0, z), 0.08 * u, 0.08 * u, 0.08 * u, ink, false, 6, 4);
-  bar3(at(0.45, 0, 3.18), at(1.15, 0.05, 3.12), 0.17 * u, [240, 130, 40], false, 0.02 * u);
-  const ring = (r, z0, z1, c, r1 = r) => { for (let q = 0; q < 12; q++) { const a = q / 12 * 6.28319, b = (q + 1) / 12 * 6.28319, p = (e, z, R) => [x + Math.cos(e) * R * u, y + Math.sin(e) * R * u, h + z * u / ZU]; CAP.face([p(a, z0, r), p(b, z0, r), p(b, z1, r1), p(a, z1, r1)], c); CAP.face([[x, y, h + z1 * u / ZU], p(a, z1, r1), p(b, z1, r1)], c); } };
-  ring(0.6, 2.66, 2.88, red, 0.56); ring(0.62, 3.6, 3.7, ink); ring(0.41, 3.7, 3.84, red); ring(0.4, 3.84, 4.4, ink);
-  bar3(at(0.6, 0.22, 2.78), at(0.82, 0.3, 2.2), 0.2 * u, red);
-  for (const b of [-1, 1]) { bar3(at(0, b * 0.65, 2.2), at(0.1, b * 1.6, 2.8), 0.1 * u, [100, 70, 50]); bar3(at(0.1, b * 1.6, 2.8), at(0.1, b * 1.8, 3.15), 0.07 * u, [100, 70, 50]); bar3(at(0.1, b * 1.6, 2.8), at(0.3, b * 1.95, 2.85), 0.06 * u, [100, 70, 50]); }
-}
+const snowman3 = sm => place3(model("snowman", makeSnowman), sm.x, sm.y, meshH(sm.x, sm.y), Math.PI / 4);
 function pumpkin3(p) {
   const { x, y } = p, r = 0.142 * p.sc, h = meshH(x, y), z = h + r * 0.68 / ZU, or = [228, 118, 34];
   for (let q = 0; q < 6; q++) { const a = q / 6 * 6.28319; ball3(x + Math.cos(a) * r * 0.42, y + Math.sin(a) * r * 0.42, z, r * 0.62, r * 0.62, r * 0.74, or.map(v => v * (q % 2 ? 0.95 : 1.04)), false, 8, 6); }
@@ -3447,7 +3538,6 @@ function glRender(t) {
   g.bindFramebuffer(g.FRAMEBUFFER, null); g.viewport(0, 0, GL.cv.width, GL.cv.height); g.enable(g.DEPTH_TEST); g.depthMask(true); g.clear(g.DEPTH_BUFFER_BIT);
   glSolids(0, false);
   g.useProgram(p.grass.prog); g.bindVertexArray(GL.grass); g.drawArraysInstanced(g.TRIANGLES, 0, 9, GL.grassN);
-  g.useProgram(p.sprite.prog); g.uniform1f(p.sprite.u.uUnit, TW * cam.zoom * 0.05); for (const [k, m, n] of [["disc", g.TRIANGLE_FAN, 14], ["box", g.TRIANGLE_STRIP, 4], ["half", g.TRIANGLE_FAN, 10]]) if (GL[k + "N"]) { g.bindVertexArray(GL[k]); g.drawArraysInstanced(m, 0, n, GL[k + "N"]); }
   g.depthMask(false); g.useProgram(p.sky.prog); g.uniform1f(p.sky.u.uAurora, SEASON === "winter" ? clamp((0.62 - S.light) / 0.2, 0, 1) : 0); glFull();
   g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
   const ink = (a, b) => { if (b > a) { g.useProgram(p.ink.prog); g.bindVertexArray(GL.ink); g.drawArrays(g.TRIANGLES, a, b - a); } };
@@ -3790,7 +3880,7 @@ function stepButterflies(dt) {
 }
 // autumn: fallen leaves under the trees and across the meadow, pumpkins by the buildings
 const FALLEN = [];
-for (const t of trees) if (t.blobs.length && t.kind !== "bush") for (let q = 0; q < 7; q++) { const a = r2() * 6.28, r = 0.15 + r2() * 0.6, x = t.i + Math.cos(a) * r, y = t.j + Math.sin(a) * r; if (insideIsland(x, y, 0.95) && lakeD(x, y) > 1.3) FALLEN.push({ x, y, h: hf(x, y), a: r2() * 6.28, b: t.blobs[q % t.blobs.length] }); }
+for (const t of trees) if (t.blobs.length && t.kind !== "bush") for (let q = 0; q < 7; q++) { const a = r2() * 6.28, r = 0.15 + r2() * 0.6, x = t.i + Math.cos(a) * r, y = t.j + Math.sin(a) * r; if (insideIsland(x, y, 0.95) && lakeD(x, y) > 1.3) FALLEN.push({ x, y, h: hf(x, y), k: t.kind, a: r2() * 6.28, b: t.blobs[q % t.blobs.length] }); }
 for (const f of scatter(60, 0.2)) FALLEN.push({ ...f, b: [0, 0, 0, null] });
 for (let k = FALLEN.length - 1; k >= 0; k--) if (pathD(FALLEN[k].x, FALLEN[k].y) < 0.3) FALLEN.splice(k, 1);
 const LEAF_FALL_COLS = [[214, 84, 32], [232, 140, 44], [186, 54, 30], [240, 182, 58]];
