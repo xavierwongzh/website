@@ -331,8 +331,10 @@ function phaseName(h) {
   if (h < 11.5) return "Morning"; if (h < 14.5) return "Midday"; if (h < 17.3) return "Afternoon";
   if (h < 18.9) return "Golden hour"; if (h < 20.2) return "Dusk"; return "Night";
 }
-const rgb = c => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
-const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+// while the WebGL ink recorder is listening, colours stay plain numbers instead of CSS strings
+let INKON = false;
+const rgb = c => INKON ? c : `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
+const rgba = (c, a) => INKON ? [c[0], c[1], c[2], a] : `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 
 let live = true, hourNow = 12, S = sky(12);
 const slider = document.getElementById("hour"), liveBtn = document.getElementById("live");
@@ -418,9 +420,25 @@ function baseH(x, y) {
   return h - 0.45 * smooth(0.72, 1, r);
 }
 const RIVER_TOP = baseH(...RIVER_PATH[0]) - 0.35;
+// The mountain's own shape: ridges run down from a pointed summit with gullies between them, and shoulders break the
+// outline. It fades out toward the meadow, so everything that stands at the foot keeps its ground.
+const RIDGES = [[0.62, 1.0, 0.2], [1.75, 0.7, 0.24], [3.02, 0.95, 0.22], [4.02, 0.75, 0.26], [4.85, 1.05, 0.2], [5.72, 0.85, 0.22]]; // direction, height, width
+let CRAGS = true; // off while trees and flowers pick their spots, which were chosen on the smooth slope
+function crag(x, y, h) {
+  if (!CRAGS) return 0;
+  const w = smooth(3.5, 6.2, h); if (w <= 0) return 0;
+  const dx = x - 8.7, dy = y - 8.5, r = Math.hypot(dx, dy), a = Math.atan2(dy, dx) + 0.22 * Math.sin(r * 1.9 + 0.6);
+  let rg = 0; for (const [ra, amp, wd] of RIDGES) { const q = Math.abs(((a - ra) % 6.2832 + 9.4248) % 6.2832 - 3.1416); rg = Math.max(rg, amp * Math.exp(-q / (wd * 1.7))); }
+  const mid = smooth(0.4, 1.8, r) * smooth(4.2, 2.6, r);
+  const rough = Math.sin(x * 3.1 + y * 1.7) * Math.cos(y * 2.9 - x * 1.3) * 0.16 + Math.sin(x * 6.3 - y * 4.1) * 0.07;
+  // a bell is round on top; this swaps it for a slope that keeps rising to a point
+  const point = 11.4 * Math.exp(-Math.pow(r / 2.6, 1.2)) - 9 * Math.exp(-r * r / 10.58) - 1.1 * Math.exp(-((x - 6.5) ** 2 + (y - 7.2) ** 2) / 3.4) - 0.7 * Math.exp(-((x - 10.3) ** 2 + (y - 6.6) ** 2) / 2.9);
+  return w * ((rg - 0.5) * 1.7 * mid + rough * smooth(0.2, 0.9, r) + point + 1.2 * Math.exp(-r / 0.9));
+}
 function hRaw(x, y) {
   let h = baseH(x, y);
   const [d, s] = riverInfo(x, y);
+  h += crag(x, y, h) * smooth(0.45, 1.25, d);
   if (d < 1) {
     const target = lerp(RIVER_TOP, WATER_H - 0.05, Math.pow(s, 0.85));
     h = lerp(h, Math.min(h, target), smooth(0.95, 0.3, d)) - 0.07 * smooth(0.32, 0, d);
@@ -499,6 +517,32 @@ for (let k = 2; k <= NR; k++) for (let s = 0; s < NS; s++) {
   if (k % 2) { addTri(tris, B0, A0, B1); addTri(tris, B1, A0, A1); }
   else { addTri(tris, A0, A1, B0); addTri(tris, B0, A1, B1); }
 }
+// The rings stretch into long needles where they cross the mountain, so its long edges are halved (twice). Both
+// triangles that share an edge make the same choice, which leaves no gaps.
+for (const max of [0.62, 0.4]) {
+  const mids = new Map(), out = [];
+  const mid = (a, b) => {
+    const key = a < b ? a * 1e5 + b : b * 1e5 + a; if (mids.has(key)) return mids.get(key);
+    const A = verts[a], B = verts[b]; let id = -1;
+    if (((A.h + B.h) / 2 > 3.6 || Math.abs(A.h - B.h) > 0.9) && Math.hypot(A.x - B.x, A.y - B.y, (A.h - B.h) * 0.45) > max) {
+      const j = Math.hypot(A.x - B.x, A.y - B.y) * 0.22, x = (A.x + B.x) / 2 + (hash(A.x * 7 + B.x * 7, A.y + B.y) - 0.5) * j, y = (A.y + B.y) / 2 + (hash(A.y * 7 + B.y * 7, A.x + B.x) - 0.5) * j;
+      verts.push({ x, y, h: hf(x, y) }); id = verts.length - 1;
+    }
+    mids.set(key, id); return id;
+  };
+  for (const { v: [a, b, c] } of tris) {
+    const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a), n = (ab >= 0) + (bc >= 0) + (ca >= 0);
+    if (!n) addTri(out, a, b, c);
+    else if (n === 3) { addTri(out, a, ab, ca); addTri(out, ab, b, bc); addTri(out, ca, bc, c); addTri(out, ab, bc, ca); }
+    else {
+      // turn the triangle so that a one-edge split is on a-b, and a two-edge split leaves c-a whole
+      const [A, B, C, m, m2] = n === 1 ? (ab >= 0 ? [a, b, c, ab] : bc >= 0 ? [b, c, a, bc] : [c, a, b, ca]) : (ca < 0 ? [a, b, c, ab, bc] : ab < 0 ? [b, c, a, bc, ca] : [c, a, b, ca, ab]);
+      if (n === 1) { addTri(out, A, m, C); addTri(out, m, B, C); }
+      else { addTri(out, m, B, m2); addTri(out, A, m, m2); addTri(out, A, m2, C); }
+    }
+  }
+  tris.length = 0; tris.push(...out);
+}
 // underside: rim → dirt band → rock rings → tip
 const rimIds = Array.from({ length: NS }, (_, s) => vid(NR, s));
 const UR = [[0.995, -0.65, 0], [0.93, null, 0.6], [0.8, null, 2.4], [0.63, null, 4.8], [0.45, null, 7.6], [0.28, null, 10.4], [0.14, null, 12.8]];
@@ -553,15 +597,19 @@ function triPrep(t, isUnder) {
   const meadow = Math.sin(t.cx * 0.55 + 1.3) * Math.cos(t.cy * 0.62 - 0.4) + 0.35 * Math.sin(t.cx * 1.7 + t.cy * 1.2);
   // snowline sits lower on the front face (toward the pond) so the peak reads white from the default view
   const front = clamp(((t.cx - 8.7) + (t.cy - 8.5)) / 3, 0, 1);
-  if (t.ch > 6.4 + G.snow - front * 1.3 + hash(t.cx, t.cy) * 0.7 && nz > (SEASON === "winter" ? (t.ch > 3.5 ? 0.22 : 0.5) : 0.3 - front * 0.12) && rd > 0.45) col = mixC([240, 242, 246], [226, 232, 240], hash(t.cx * 3, t.cy * 2));
+  const foot = smooth(2.3, 3.1, Math.hypot(t.cx - 8.7, t.cy - 8.5)) * 3, drift = foot + Math.sin(t.cx * 2.3 + t.cy * 1.1) * 0.35 + Math.sin(t.cx * 4.7 - t.cy * 3.9) * 0.25; // snow reaches lower in some gullies than others
+  const rock = mixC(mixC([150, 132, 112], [128, 122, 120], smooth(4, 7, t.ch)), [112, 112, 122], 0.45 * hash(t.cx * 2.2, t.cy * 1.9));
+  if (t.ch > 6.1 + G.snow - front * 1.3 + drift + hash(t.cx, t.cy) * 0.5 && nz > (SEASON === "winter" ? (t.ch > 3.5 ? 0.22 : 0.5) : 0.36 - 0.2 * smooth(6.8, 8.6, t.ch) - front * 0.12) && rd > 0.45) col = mixC([240, 242, 246], [226, 232, 240], hash(t.cx * 3, t.cy * 2));
   // winter cliffs are snow-dusted grey, so the steep faces don't read as dark shards poking through the snow
-  else if (nz < 0.66 || t.ch > 6.2) col = SEASON === "winter" ? mixC([206, 210, 220], [188, 194, 208], smooth(4, 7, t.ch)) : mixC([150, 132, 112], [128, 122, 120], smooth(4, 7, t.ch));
+  else if (nz < 0.6 || t.ch > 6.2) col = SEASON === "winter" ? mixC([206, 210, 220], [188, 194, 208], smooth(4, 7, t.ch)) : rock;
   else if (ld < 1.45) col = G.shore;
   else if (t.ch > 4.2) col = mixC(G.high[0], G.high[1], smooth(4.2, 6.2, t.ch));
   else col = meadow > 0.55 ? MEADOW[2] : meadow > -0.2 ? mixC(MEADOW[0], MEADOW[1], (meadow + 0.2) / 0.75) : MEADOW[3];
+  // grass thins out into rock as the ground gets steeper, instead of stopping at a hard edge
+  if (SEASON !== "winter" && col !== rock && col[2] < 200 && ld >= 1.45) col = mixC(col, rock, smooth(0.8, 0.62, nz));
   t.col = col.map(v => v * jitter);
   // how much of the dawn and dusk alpenglow this face catches: the upper peak, snow most of all
-  t.peak = smooth(6.0, 9.5, t.ch) * (col[0] > 220 ? 1 : 0.5);
+  t.peak = smooth(5.8, 9.2, t.ch) * (col[0] > 220 ? 1 : 0.5);
 }
 for (const t of tris) triPrep(t, false);
 for (const t of under) triPrep(t, true);
@@ -608,6 +656,7 @@ function makeTree(x, y, h) {
   return t;
 }
 const trees = [];
+CRAGS = false;
 for (let n = 0; n < 3000 && trees.length < 84; n++) {
   const x = rnd() * N, y = rnd() * N;
   if (!insideIsland(x, y, 0.93)) continue;
@@ -621,6 +670,7 @@ for (let n = 0; n < 3000 && trees.length < 84; n++) {
   if (trees.some(t => Math.hypot(t.i - x, t.j - y) < 0.62)) continue;
   trees.push(makeTree(x, y, h));
 }
+CRAGS = true; for (const t of trees) t.h = hf(t.i, t.j);
 // A thick grove in the wood on the right, where The Forest begins: extra trees packed in among the ones already there.
 // Added after the rest of the wood is made, so every other tree keeps its place.
 const GROVE = { x: 12.25, y: 4.05 };
@@ -705,13 +755,29 @@ let cosY = 1, sinY = 0, cosP = 1, sinP = 0, V = [0, 0, 1], CAMPOS = [0, 0, 0];
 // Sharpness while the island moves: a device that can't keep up at full sharpness draws moving frames with fewer
 // pixels (2x -> 1.5x -> 1.25x), and snaps back to full sharpness as soon as the island holds still.
 // Fast devices never drop. ?sharp=1 turns this off.
-const RES = { base: 1, level: 0, key: "", same: 0, n: 0, sum: 0, last: 0, off: false };
+// With WebGL the step is kept instead of switching at every stop, and it is taken back if it didn't help.
+const RES = { base: 1, level: 0, key: "", same: 0, n: 0, sum: 0, last: 0, off: false, was: 0, fixed: false, from: 0 };
 try { RES.off = new URLSearchParams(location.search).get("sharp") === "1"; } catch (_) {}
 function setDPR(d) {
   DPR = d;
-  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  // with WebGL the old canvas only takes taps, so it needs no pixels of its own
+  cv.width = GL.on ? 1 : Math.round(W * DPR); cv.height = GL.on ? 1 : Math.round(H * DPR);
+}
+function adaptGL(now) {
+  const gap = now - RES.last; RES.last = now;
+  if (!RES.from) RES.from = now + 1500; // the first moments load and compile, so they don't count
+  if (RES.off || RES.fixed || now < RES.from || gap > 120) { RES.sum = RES.n = 0; }
+  else if ((RES.sum += gap, ++RES.n) >= 12 && RES.sum > 1000) {
+    const avg = RES.sum / RES.n; RES.sum = RES.n = 0; RES.from = now + 300;
+    if (RES.was && avg > RES.was * 0.8) { RES.level--; RES.fixed = true; } // pixels weren't what held it back (a 30 fps power saver, say)
+    else if (avg > (RES.base > 1 ? 21 : 28) && RES.level < 3) { RES.was = avg; RES.level++; }
+    else RES.was = 0;
+  }
+  GL.lite = RES.level > 1;
+  const want = RES.level ? Math.max(0.75, RES.base * [1, 0.8, 0.65, 0.5][RES.level]) : RES.base; if (want !== DPR) setDPR(want);
 }
 function adaptRes(now) {
+  if (GL.on) return adaptGL(now);
   const key = [cam.yaw, cam.pitch, cam.zoom, cam.persp].map(v => Math.round(v * 400)).join() + "," + Math.round(OX * 8) + "," + Math.round(OY * 8);
   RES.same = key === RES.key ? RES.same + 1 : 0; RES.key = key;
   const moving = RES.same < 3, gap = now - RES.last; RES.last = now;
@@ -727,7 +793,7 @@ function adaptRes(now) {
   if (want !== DPR) { setDPR(want); RES.sum = 0; RES.n = 0; }
 }
 function resize() {
-  RES.base = Math.min(2, window.devicePixelRatio || 1); RES.level = 0;
+  RES.base = Math.min(2, window.devicePixelRatio || 1); if (!GL.on) RES.level = 0;
   W = innerWidth; H = innerHeight;
   setDPR(RES.base); cv.style.width = W + "px"; cv.style.height = H + "px";
   const narrow = W < 640;
@@ -797,7 +863,9 @@ function topColor(c) {
 }
 function poly(pts, fill) { ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); }
 // A planar face given counter-clockwise from outside; culled when facing away, shaded by the sun.
+let CAP = null; // while set (see "mesh building"), shapes are collected as 3D meshes instead of painted
 function face(pts, col, boost = 1) {
+  if (CAP) return CAP.face(pts, col, boost);
   const a = pts[0], b = pts[1], c = pts[2];
   const e1 = [b[0] - a[0], b[1] - a[1], (b[2] - a[2]) * ZU], e2 = [c[0] - a[0], c[1] - a[1], (c[2] - a[2]) * ZU];
   const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
@@ -869,6 +937,7 @@ function drawLakeSurface() {
   ctx.strokeStyle = rgba(lit([236, 244, 246]), 0.35); ctx.lineWidth = 1.2; ctx.stroke();
 }
 function groundShadow(x, y, h, r) {
+  if (CAP) return; // the shadow map does this
   ctx.beginPath();
   for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2, p = P(x + Math.cos(a) * r, y + Math.sin(a) * r, h); k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
   ctx.closePath(); ctx.fillStyle = rgba([0, 0, 0], 0.15 * S.light); ctx.fill();
@@ -917,8 +986,6 @@ function drawTreeCached(t) {
   }
   ctx.drawImage(sp.c, bx - sp.ox, by - sp.oy, sp.w, sp.h);
 }
-// when set, only leaves touching these screen boxes are drawn (a tree drawn again inside a few squares)
-let LEAF_BOX = null;
 function drawTree(t) {
   const k = t.s * 2.78, R0 = t.s * Math.SQRT2, base = [t.i, t.j, t.h];
   groundShadow(t.i + 0.05, t.j + 0.05, t.h, (t.kind === "ginkgo" ? 0.17 : t.kind === "bush" ? 0.2 : 0.24) * t.s);
@@ -950,7 +1017,6 @@ function drawTree(t) {
     const mid = depthKey(t.i, t.j, t.h + k * 0.5);
     const leaf = ([, x, y, z, L, c]) => {
       const [px, py, f] = P(x, y, z), r = L.s * c.R * sc * f;
-      if (LEAF_BOX && !LEAF_BOX.some(b => px + r >= b[0] && px - r <= b[2] && py + r >= b[1] && py - r <= b[3])) return;
       // lit by the sun on the outside of the cloud, darker toward its core and underside
       const sh = clamp(0.62 + 0.42 * Math.max(0, L.dx * SUN[0] + L.dy * SUN[1] + L.dz * SUN[2]) * L.out + 0.16 * L.dz + L.j, 0.45, 1.2);
       const lv = Math.round(sh * 12);
@@ -1021,6 +1087,7 @@ function drawRunwaySeg(q, n) {
   const at = t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   const quad = (u0, u1, w0, w1, col) => {
     const p0 = at(u0), p1 = at(u1);
+    if (CAP) return flat3([[p0, w0], [p1, w0], [p1, w1], [p0, w1]].map(([p, w]) => [p[0] + rad[0] * w, p[1] + rad[1] * w, h + (col[0] > 100 ? 0.012 : 0)]), col);
     poly([P(p0[0] + rad[0] * w0, p0[1] + rad[1] * w0, h), P(p1[0] + rad[0] * w0, p1[1] + rad[1] * w0, h), P(p1[0] + rad[0] * w1, p1[1] + rad[1] * w1, h), P(p0[0] + rad[0] * w1, p0[1] + rad[1] * w1, h)], rgb(lit(col)));
   };
   quad(t0, t1 + 0.002, -RW, RW, [74, 74, 82]);
@@ -1044,12 +1111,22 @@ function drawTower() {
   corners.filter(near).forEach(c => post(...c));
   box(x - 0.23, y - 0.23, x + 0.23, y + 0.23, h + 1.24, h + 1.3, trim); // roof with overhang
   box(x - 0.1, y - 0.1, x + 0.1, y + 0.1, h + 1.3, h + 1.37, concD);
+  if (CAP) { bar3([x, y, h + 1.37], [x, y, h + 1.6], 0.018, [90, 88, 92]); ball3(x, y, h + 1.61, 0.028, 0.028, 0.028, [214, 60, 50], false, 6, 4); return; }
   const m0 = P(x, y, h + 1.37), m1 = P(x, y, h + 1.6);
   ctx.strokeStyle = rgb(lit([90, 88, 92])); ctx.lineWidth = Math.max(1, TW * cam.zoom * 0.012); ctx.beginPath(); ctx.moveTo(m0[0], m0[1]); ctx.lineTo(m1[0], m1[1]); ctx.stroke();
   ctx.fillStyle = rgb(lit([200, 60, 50], 1.2)); ctx.beginPath(); ctx.arc(m1[0], m1[1], Math.max(1.2, TW * cam.zoom * 0.018), 0, Math.PI * 2); ctx.fill();
-  // windsock
+  drawWindsock();
+}
+function drawWindsock() {
   const wx = RUNWAY.b[0] + RUNWAY.rad[0] * 0.45, wy = RUNWAY.b[1] + RUNWAY.rad[1] * 0.45, wh = hf(wx, wy);
   const p0 = P(wx, wy, wh), p1 = P(wx, wy, wh + 0.8), sway = Math.sin(performance.now() * 0.002) * 0.08;
+  if (CAP) {
+    // a striped sock on its pole, filling and dropping a little with the breeze
+    const T = RUNWAY.tan, at = u => [wx + T[0] * u + sway * u * 0.6, wy + T[1] * u + sway * u, wh + 0.75 - u * u * (0.5 + sway * 1.5)];
+    bar3([wx, wy, wh - 0.05], [wx, wy, wh + 0.82], 0.022, [90, 88, 92]);
+    for (let q = 0; q < 4; q++) bar3(at(q * 0.085), at(q * 0.085 + 0.085), 0.1 - q * 0.014, q % 2 ? [240, 236, 226] : [236, 112, 40], false, 0.086 - q * 0.014);
+    return;
+  }
   ctx.strokeStyle = rgb(lit([90, 88, 92])); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
   const s1 = P(wx + RUNWAY.tan[0] * 0.35, wy + RUNWAY.tan[1] * 0.35 + sway, wh + 0.72);
   ctx.fillStyle = rgb(lit([236, 120, 40])); ctx.beginPath(); ctx.moveTo(p1[0], p1[1] - 3); ctx.lineTo(s1[0], s1[1]); ctx.lineTo(p1[0], p1[1] + 3); ctx.closePath(); ctx.fill();
@@ -1104,12 +1181,12 @@ function drawPlane() {
   const o = planePose(), sp = Math.sin(o.pitch), PS = 0.95;
   const W = ([fx, fy, fz]) => [o.x + (fx * o.hx - fy * o.hy) * PS, o.y + (fx * o.hy + fy * o.hx) * PS, o.h + (fz + fx * sp) * PS];
   const g = groundAt(o.x, o.y);
-  if (g !== null && o.h - g < 6) {
+  if (!CAP && g !== null && o.h - g < 6) {
     ctx.fillStyle = rgba([0, 0, 0], 0.18 * S.light * (1 - (o.h - g) / 6));
     const sh = PLANE_PARTS[0].pts.map(q => { const w = W(q); return P(w[0], w[1], g + 0.02); });
     poly(sh, ctx.fillStyle);
   }
-  for (const part of PLANE_PARTS) poly(part.pts.map(q => P(...W(q))), rgb(lit(part.col)));
+  for (const part of PLANE_PARTS) if (CAP) both3(part.pts.map(W), part.col); else poly(part.pts.map(q => P(...W(q))), rgb(lit(part.col)));
   const c = P(o.x, o.y, o.h); plane.sx = c[0]; plane.sy = c[1];
 }
 function launchPlane() {
@@ -1144,7 +1221,7 @@ const HOODIE = [128, 86, 56], PANTS = [38, 38, 44], SKIN = [238, 198, 162], HAIR
 function caveFacing() { return CAVE.out[0] * V[0] + CAVE.out[1] * V[1] > 0.02; }
 function drawMe(t) {
   const tp = Math.sin(t * 0.016) > 0 ? 0.012 : 0, tq = Math.sin(t * 0.016 + 1.9) > 0 ? 0.012 : 0;
-  const rug = () => poly([[-0.55, -0.5, 0.01], [0.75, -0.5, 0.01], [0.75, 0.5, 0.01], [-0.55, 0.5, 0.01]].map(q => P(...CW(q))), rgb(lit([176, 70, 52])));
+  const rug = () => !CAP && poly([[-0.55, -0.5, 0.01], [0.75, -0.5, 0.01], [0.75, 0.5, 0.01], [-0.55, 0.5, 0.01]].map(q => P(...CW(q))), rgb(lit([176, 70, 52])));
   const chair = () => { obox(-0.36, -0.12, -0.13, 0.13, 0.17, 0.21, [120, 82, 52]); obox(-0.38, -0.34, -0.13, 0.13, 0.21, 0.5, [120, 82, 52]); for (const [u, v] of [[-0.34, -0.11], [-0.34, 0.09], [-0.16, -0.11], [-0.16, 0.09]]) obox(u, u + 0.03, v, v + 0.03, 0, 0.17, [100, 68, 44]); };
   const me = () => {
     // legs under the desk, body, arms on the laptop, head with glasses
@@ -1158,7 +1235,14 @@ function drawMe(t) {
     obox(-0.32, -0.08, -0.13, 0.13, 0.7, 0.8, HAIR); obox(-0.33, -0.25, -0.13, 0.13, 0.52, 0.72, HAIR);
     obox(-0.12, -0.05, -0.13, -0.11, 0.66, 0.74, HAIR); obox(-0.12, -0.05, 0.11, 0.13, 0.66, 0.74, HAIR);
     // glasses on the face (u = -0.06 plane) and along the temples
-    if (caveFacing()) {
+    if (CAP) {
+      const G = (v, z, u = -0.05) => CW([u, v, z]), fr = [34, 32, 36];
+      for (const e of [-1, 1]) {
+        const a = e * 0.015, b = e * 0.1; for (const [p, q] of [[G(a, 0.6), G(b, 0.6)], [G(b, 0.6), G(b, 0.66)], [G(b, 0.66), G(a, 0.66)], [G(a, 0.66), G(a, 0.6)]]) bar3(p, q, 0.014, fr);
+        bar3(G(b, 0.65), G(e * 0.125, 0.65, -0.12), 0.012, fr); obox(-0.059, -0.054, e * 0.058 - 0.011, e * 0.058 + 0.011, 0.612, 0.642, [44, 34, 34]);
+      }
+      bar3(G(-0.015, 0.645), G(0.015, 0.645), 0.012, fr);
+    } else if (caveFacing()) {
       const G = (u, v, z) => P(...CW([u, v, z]));
       ctx.strokeStyle = rgb(lit([30, 28, 30])); ctx.lineWidth = Math.max(1, TW * cam.zoom * 0.012); ctx.lineJoin = "round";
       for (const [v0, v1] of [[-0.1, -0.015], [0.015, 0.1]]) { const q = [G(-0.055, v0, 0.6), G(-0.055, v1, 0.6), G(-0.055, v1, 0.655), G(-0.055, v0, 0.655)]; ctx.fillStyle = rgba([210, 230, 255], 0.35); ctx.beginPath(); q.forEach((p, k) => k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.fill(); ctx.stroke(); }
@@ -1171,8 +1255,16 @@ function drawMe(t) {
     for (const [u, v] of [[0.14, -0.4], [0.14, 0.37], [0.57, -0.4], [0.57, 0.37]]) obox(u, u + 0.03, v, v + 0.03, 0, 0.28, [120, 82, 52]);
     // laptop: base, then the lid leaning back toward me
     obox(0.2, 0.42, -0.17, 0.17, 0.32, 0.335, [176, 178, 186]);
-    const L = [[0.42, -0.17, 0.335], [0.42, 0.17, 0.335], [0.47, 0.17, 0.58], [0.47, -0.17, 0.58]].map(q => P(...CW(q)));
-    const back = caveFacing();
+    const lid = [[0.42, -0.17, 0.335], [0.42, 0.17, 0.335], [0.47, 0.17, 0.58], [0.47, -0.17, 0.58]];
+    if (CAP) {
+      const typed = (t * 0.0009) % 8, on = S.light < 0.7;
+      CAP.face(lid.map(CW), [196, 198, 206]); CAP.face(lid.map(([u, v, z]) => CW([u - 0.006, v, z])).reverse(), on ? [44, 62, 100] : [30, 40, 62], on ? 2 : 1);
+      obox(0.45, 0.456, -0.02, 0.02, 0.45, 0.49, [244, 246, 250]);
+      for (let r = 0; r < 6; r++) { const len = (0.08 + hash(r, 5) * 0.16) * clamp(typed - r, 0, 1); if (len <= 0) continue; const z = 0.55 - r * 0.035, u = 0.408 + (z - 0.335) * 0.2, v = -0.13 + [0, 0.03, 0.06, 0.06, 0.03, 0][r]; bar3(CW([u, v, z]), CW([u, v + len, z]), 0.011, CODE_COLS[r % 4], true); }
+      obox(0.48, 0.55, 0.26, 0.33, 0.32, 0.4, [226, 92, 50]); obox(0.5, 0.56, -0.36, -0.3, 0.32, 0.38, [190, 120, 80]); obox(0.49, 0.57, -0.37, -0.29, 0.38, 0.46, [96, 150, 84]);
+      return;
+    }
+    const L = lid.map(q => P(...CW(q))), back = caveFacing();
     poly(L, rgb(lit(back ? [196, 198, 206] : [30, 40, 62])));
     if (back) { const c = P(...CW([0.448, 0, 0.47])); ctx.fillStyle = rgba([255, 255, 255], 0.75 * S.light + 0.2); ctx.beginPath(); ctx.arc(c[0], c[1], Math.max(1.2, TW * cam.zoom * 0.02), 0, Math.PI * 2); ctx.fill(); }
     else {
@@ -1187,11 +1279,15 @@ function drawMe(t) {
   // draw in order of distance from the camera
   const order = caveFacing() ? [chair, me, desk] : [desk, me, chair];
   for (const f of order) f();
-  // a little "</>" drifting up now and then
-  const ph = (t * 0.0004) % 1;
-  if (ph < 0.6) { const c = P(...CW([0.1, 0, 0.95 + ph * 0.6])); ctx.font = `600 ${Math.max(8, TW * cam.zoom * 0.11) | 0}px ui-monospace, monospace`; ctx.textAlign = "center"; ctx.fillStyle = rgba(lit([255, 250, 240]), (1 - ph / 0.6) * 0.85); ctx.fillText("</>", c[0], c[1]); }
+  if (!CAP) drawDeskCode(t);
   const c = P(...CW([0, 0, 0.5])); CAVE.sx = c[0]; CAVE.sy = c[1];
 }
+// a little "</>" drifting up now and then
+function drawDeskCode(t) {
+  const ph = (t * 0.0004) % 1;
+  if (ph < 0.6) { const c = P(...CW([0.1, 0, 0.95 + ph * 0.6])); ctx.font = `600 ${Math.max(8, TW * cam.zoom * 0.11) | 0}px ui-monospace, monospace`; ctx.textAlign = "center"; ctx.fillStyle = rgba(lit([255, 250, 240]), (1 - ph / 0.6) * 0.85); ctx.fillText("</>", c[0], c[1]); }
+}
+const drawDeskSpot = () => flat3([[-0.55, -0.5, 0.01], [0.75, -0.5, 0.01], [0.75, 0.5, 0.01], [-0.55, 0.5, 0.01]].map(CW), [176, 70, 52]); // the rug
 // a little pond in front of my desk, the way into The Pond page
 const MINI = (() => { const [x, y] = CW([1.0, 0.62, 0]); return { x, y, h: CAVE.h + 0.04, r: 0.4 }; })();
 const miniRing = (r, k0) => Array.from({ length: 20 }, (_, k) => { const a = k / 20 * Math.PI * 2, w = r * (1 + 0.1 * Math.sin(a * 3 + k0) + 0.05 * Math.cos(a * 5)); return [MINI.x + Math.cos(a) * w, MINI.y + Math.sin(a) * w * 0.85]; });
@@ -1200,6 +1296,11 @@ const MINI_RIM = miniRing(MINI.r, 0.7), MINI_WATER = miniRing(MINI.r * 0.8, 0.7)
 const MINI_STONES = miniRing(MINI.r * 0.9, 0.7).filter((_, k) => k % 2 === 0).map(([x, y], k) => ({ x, y, s: 0.045 + hash(k, 41) * 0.025, z: 0.035 + hash(k, 42) * 0.03, a: hash(k, 43) * 3 }));
 function drawMiniPond(t) {
   const ice = SEASON === "winter";
+  if (CAP) {
+    flat3(MINI_RIM.map(([x, y]) => [x, y, MINI.h]), ice ? [206, 212, 220] : [150, 146, 136]); flat3(MINI_WATER.map(([x, y]) => [x, y, MINI.h + 0.015]), ice ? [168, 204, 224] : [64, 128, 150]);
+    if (!ice) flat3(Array.from({ length: 10 }, (_, k) => { const a = 0.4 + k / 10 * 5.6; return [MINI.x - 0.12 + Math.cos(a) * 0.08, MINI.y + 0.05 + Math.sin(a) * 0.07, MINI.h + 0.03]; }), SEASON === "autumn" ? [150, 132, 60] : [86, 140, 70]);
+    return miniStones(ice);
+  }
   poly(MINI_RIM.map(([x, y]) => P(x, y, MINI.h)), rgb(lit(ice ? [176, 182, 190] : [150, 146, 136])));
   // frozen over in winter, like the koi pond
   poly(MINI_WATER.map(([x, y]) => P(x, y, MINI.h + 0.01)), rgb(lit(ice ? [160, 196, 218] : [64, 128, 150])));
@@ -1207,6 +1308,10 @@ function drawMiniPond(t) {
     const pad = Array.from({ length: 10 }, (_, k) => { const a = 0.4 + k / 10 * 5.6; return P(MINI.x - 0.12 + Math.cos(a) * 0.08, MINI.y + 0.05 + Math.sin(a) * 0.07, MINI.h + 0.02); });
     poly(pad, rgb(lit(SEASON === "autumn" ? [150, 132, 60] : [86, 140, 70])));
   }
+  drawMiniFish(t); miniStones(ice);
+}
+function drawMiniFish(t) {
+  const ice = SEASON === "winter";
   // one small fish circling slowly, a faint shape under the ice in winter
   const a = t * (ice ? 0.0002 : 0.0005), fx = MINI.x + Math.cos(a) * 0.17, fy = MINI.y + Math.sin(a) * 0.13;
   const f0 = P(fx, fy, MINI.h + 0.015), f1 = P(fx - Math.sin(a) * -0.07, fy + Math.cos(a) * 0.055, MINI.h + 0.015);
@@ -1218,6 +1323,8 @@ function drawMiniPond(t) {
     ctx.strokeStyle = rgba(lit([250, 252, 255]), 0.8); ctx.lineWidth = Math.max(0.8, TW * cam.zoom * 0.008);
     for (const [u0, v0, u1, v1] of [[-0.2, -0.05, 0.05, 0.1], [0.05, 0.1, 0.18, 0.02], [0.05, 0.1, 0.0, 0.22]]) { const A = P(MINI.x + u0, MINI.y + v0, MINI.h + 0.012), B = P(MINI.x + u1, MINI.y + v1, MINI.h + 0.012); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); }
   }
+}
+function miniStones(ice) {
   for (const st of [...MINI_STONES].sort((p, q) => depthKey(p.x, p.y, MINI.h) - depthKey(q.x, q.y, MINI.h))) {
     rbox(st.x, st.y, Math.cos(st.a), Math.sin(st.a), MINI.h, -st.s, st.s, -st.s * 0.8, st.s * 0.8, 0, st.z, [148, 144, 134]);
     if (ice) rbox(st.x, st.y, Math.cos(st.a), Math.sin(st.a), MINI.h, -st.s * 0.8, st.s * 0.8, -st.s * 0.65, st.s * 0.65, st.z, st.z + 0.012, [240, 243, 248]);
@@ -1237,7 +1344,8 @@ function drawSwingBranch(sw) {
     solid(tris, [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2], C.bark, 1);
   }
   // in winter a line of snow rests along the top of the branch
-  if (SEASON === "winter") {
+  if (SEASON === "winter" && CAP) { const up = (p, r) => [p[0], p[1], p[2] + r / ZU]; bar3(up(pts[0], 0.055), up(pts[1], 0.04), 0.05, [240, 243, 248], false, 0.045); bar3(up(pts[1], 0.04), up(pts[2], 0.028), 0.045, [240, 243, 248], false, 0.03); }
+  else if (SEASON === "winter") {
     ctx.strokeStyle = rgb(lit([240, 243, 248])); ctx.lineCap = "round"; ctx.lineWidth = Math.max(1, TW * cam.zoom * 0.03);
     const a = P(pts[0][0], pts[0][1], pts[0][2] + 0.06 / ZU), b = P(pts[1][0], pts[1][1], pts[1][2] + 0.045 / ZU), c = P(pts[2][0], pts[2][1], pts[2][2] + 0.03 / ZU);
     ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.stroke();
@@ -1256,6 +1364,7 @@ function drawSwing() {
   // two ropes from the branch to the ends of the seat
   ctx.strokeStyle = rgb(lit([206, 182, 132], 0.9)); ctx.lineCap = "round"; ctx.lineWidth = Math.max(1, TW * cam.zoom * 0.016);
   for (const u of [-0.15, 0.15]) {
+    if (CAP) { bar3([x + dir[0] * u, y + dir[1] * u, z - 0.02], [sx + dir[0] * u, sy + dir[1] * u, sz + 0.03], 0.02, [206, 182, 132]); continue; }
     const A = P(x + dir[0] * u, y + dir[1] * u, z - 0.02), B = P(sx + dir[0] * u, sy + dir[1] * u, sz + 0.03);
     ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
   }
@@ -1327,6 +1436,12 @@ const STONES = (() => {
 })();
 function drawStone(s2) {
   const pts = Array.from({ length: 9 }, (_, q) => { const a = s2.rot + q / 9 * Math.PI * 2, r = s2.r * (0.85 + hash(q, s2.rot * 10) * 0.25); return [s2.x + Math.cos(a) * r, s2.y + Math.sin(a) * r * 0.85]; });
+  if (CAP) {
+    const top = pts.map(([x, y]) => [s2.x + (x - s2.x) * 0.9, s2.y + (y - s2.y) * 0.9, meshH(x, y) + 0.085]);
+    flat3(top, SEASON === "winter" ? [226, 231, 238] : s2.col);
+    pts.forEach(([x, y], q) => { const n = (q + 1) % pts.length; CAP.face([[x, y, meshH(x, y) - 0.04], [...pts[n], meshH(...pts[n]) - 0.04], top[n], top[q]], s2.col.map(c => c * 0.86)); });
+    return;
+  }
   poly(pts.map(([x, y]) => P(x, y, hf(x, y) + 0.02)), rgb(lit(s2.col.map(c => c * 0.75))));
   poly(pts.map(([x, y]) => P(x, y, hf(x, y) + 0.07)), rgb(lit(s2.col, 1.04)));
 }
@@ -1345,6 +1460,15 @@ function drawDockParts() {
 const ZEN_ROCKS = [[14.9, 6.0, 0.22, 0.28], [15.75, 5.8, 0.15, 0.2], [15.55, 6.5, 0.12, 0.14]];
 function drawZen(t) {
   const h = ZEN.h + 0.12, G = (x, y) => P(x, y, h);
+  if (CAP) {
+    const sand = SEASON === "winter" ? [236, 238, 242] : [228, 222, 206], rake = SEASON === "winter" ? [206, 212, 222] : [194, 186, 168], w2 = 0.011;
+    flat3([[ZEN.x0, ZEN.y0, h], [ZEN.x1, ZEN.y0, h], [ZEN.x1, ZEN.y1, h], [ZEN.x0, ZEN.y1, h]], sand);
+    // raked lines that bend around the rocks, each a thin ribbon a hair above the sand
+    const near = (x, y) => Math.min(...ZEN_ROCKS.map(([rx, ry, rr]) => Math.hypot(x - rx, y - ry) - rr - 0.33));
+    for (let y = ZEN.y0 + 0.1; y < ZEN.y1 - 0.05; y += 0.1) for (let x = ZEN.x0 + 0.05; x < ZEN.x1 - 0.06; x += 0.05) { if (near(x, y) < 0 || near(x + 0.05, y) < 0) continue; const f = u => y + Math.sin(u * 3 + y) * 0.015; flat3([[x, f(x) - w2, h + 0.004], [x + 0.05, f(x + 0.05) - w2, h + 0.004], [x + 0.05, f(x + 0.05) + w2, h + 0.004], [x, f(x) + w2, h + 0.004]], rake); }
+    for (const [rx, ry, rr] of ZEN_ROCKS) for (const R of [rr + 0.1, rr + 0.2, rr + 0.3]) for (let q = 0; q < 28; q++) { const p = [q, q + 1].map(v => v / 28 * Math.PI * 2), at = (a, r) => [clamp(rx + Math.cos(a) * r, ZEN.x0, ZEN.x1), clamp(ry + Math.sin(a) * r, ZEN.y0, ZEN.y1), h + 0.004]; flat3([at(p[0], R - w2), at(p[1], R - w2), at(p[1], R + w2), at(p[0], R + w2)], rake); }
+  }
+  if (!CAP) {
   poly([G(ZEN.x0, ZEN.y0), G(ZEN.x1, ZEN.y0), G(ZEN.x1, ZEN.y1), G(ZEN.x0, ZEN.y1)], rgb(lit([228, 222, 206])));
   ctx.lineWidth = 1; ctx.strokeStyle = rgba(lit([186, 178, 160]), 0.9);
   for (let y = ZEN.y0 + 0.1; y < ZEN.y1 - 0.05; y += 0.1) { ctx.beginPath(); for (let x = ZEN.x0 + 0.05; x <= ZEN.x1 - 0.04; x += 0.1) { const w = y + Math.sin(x * 3 + y) * 0.015; const [X, Y] = G(x, w); x === ZEN.x0 + 0.05 ? ctx.moveTo(X, Y) : ctx.lineTo(X, Y); } ctx.stroke(); }
@@ -1352,6 +1476,7 @@ function drawZen(t) {
     const ring = R => { ctx.beginPath(); for (let q = 0; q <= 28; q++) { const a = q / 28 * Math.PI * 2, [X, Y] = G(rx + Math.cos(a) * R, ry + Math.sin(a) * R); q ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); } };
     ring(rr + 0.32); ctx.fillStyle = rgb(lit([228, 222, 206])); ctx.fill();
     for (const R of [rr + 0.1, rr + 0.2, rr + 0.3]) { ring(R); ctx.stroke(); }
+  }
   }
   const W = [124, 92, 62];
   box(ZEN.x0 - 0.06, ZEN.y0 - 0.06, ZEN.x1 + 0.06, ZEN.y0, ZEN.h - 0.1, h + 0.06, W);
@@ -1624,7 +1749,7 @@ function drawMark(m) {
     // a beam ring, and a two-tier hipped roof with thick eaves and a finial
     const stoneC = [168, 158, 148], beam = [130, 38, 28], rail = [104, 62, 38], fascia = [52, 40, 46];
     // soft shadow the wide eaves throw on the ground around the plinth
-    poly([[i - 0.12, j - 0.12], [i + 1.18, j - 0.12], [i + 1.18, j + 1.2], [i - 0.12, j + 1.2]].map(([x, y]) => P(x, y, h - 0.07)), rgba([20, 14, 10], 0.2 * S.light));
+    if (!CAP) poly([[i - 0.12, j - 0.12], [i + 1.18, j - 0.12], [i + 1.18, j + 1.2], [i - 0.12, j + 1.2]].map(([x, y]) => P(x, y, h - 0.07)), rgba([20, 14, 10], 0.2 * S.light));
     box(i + 0.02, j + 0.02, i + 0.98, j + 0.98, h - 0.08, h + 0.1, stoneC);
     box(i + 0.36, j + 0.98, i + 0.64, j + 1.14, h - 0.08, h + 0.02, stoneC);
     box(i + 0.1, j + 0.1, i + 0.9, j + 0.9, h + 0.1, h + 0.17, C.wood);
@@ -1649,7 +1774,7 @@ function drawMark(m) {
     face([[a0, b0, e1], [a1, b0, e1], [c1, d0, z2], [c0, d0, z2]], C.roof); face([[a1, b0, e1], [a1, b1, e1], [c1, d1, z2], [c1, d0, z2]], C.roof);
     face([[a1, b1, e1], [a0, b1, e1], [c0, d1, z2], [c1, d1, z2]], C.roof); face([[a0, b1, e1], [a0, b0, e1], [c0, d0, z2], [c0, d1, z2]], C.roof);
     // upper tier: a short red drum and a small pyramid roof with its own eave and a gold finial
-    const ridge = (pts) => { ctx.strokeStyle = rgba(lit([150, 128, 132]), 0.75); ctx.lineWidth = Math.max(1, TW * cam.zoom * 0.018); ctx.lineCap = "round"; ctx.beginPath();
+    const ridge = (pts) => { if (CAP) { for (const [p, q] of pts) bar3(p, q, 0.028, [112, 94, 100]); return; } ctx.strokeStyle = rgba(lit([150, 128, 132]), 0.75); ctx.lineWidth = Math.max(1, TW * cam.zoom * 0.018); ctx.lineCap = "round"; ctx.beginPath();
       // hip ridges: skip the one at the far corner, which the roof itself hides (all four show from above)
       if (cam.pitch < 1.3) pts = pts.map(r => [depth(r[0][0], r[0][1]), r]).sort((x, y) => x[0] - y[0]).slice(1).map(x => x[1]);
       for (const [p, q] of pts) { const A = P(...p), B = P(...q); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); } ctx.stroke(); };
@@ -1717,8 +1842,8 @@ function drawMark(m) {
         cone(0.135, h + 0.65, h + 0.8, red);
         box(cx - 0.02, cy - 0.02, cx + 0.02, cy + 0.02, h + 0.79, h + 0.84, redD);
         // the slot faces east and the plate south; each is drawn only while its side faces the camera
-        if (depth(cx + 1, cy) > depth(cx, cy) || cam.pitch > 1.3) { box(cx + 0.118, cy - 0.06, cx + 0.128, cy + 0.06, h + 0.45, h + 0.475, ink); box(cx + 0.118, cy - 0.07, cx + 0.15, cy + 0.07, h + 0.48, h + 0.5, redD); }
-        if (depth(cx, cy + 1) > depth(cx, cy) || cam.pitch > 1.3) box(cx - 0.05, cy + 0.118, cx + 0.05, cy + 0.123, h + 0.24, h + 0.36, [242, 238, 228]);
+        if (CAP || depth(cx + 1, cy) > depth(cx, cy) || cam.pitch > 1.3) { box(cx + 0.118, cy - 0.06, cx + 0.128, cy + 0.06, h + 0.45, h + 0.475, ink); box(cx + 0.118, cy - 0.07, cx + 0.15, cy + 0.07, h + 0.48, h + 0.5, redD); }
+        if (CAP || depth(cx, cy + 1) > depth(cx, cy) || cam.pitch > 1.3) box(cx - 0.05, cy + 0.118, cx + 0.05, cy + 0.123, h + 0.24, h + 0.36, [242, 238, 228]);
       } },
     ]);
     m.glowW = [[i + 0.5, j + 0.5, h + 1.05]];
@@ -1733,18 +1858,28 @@ function drawDock() {
 // ---------- sky ----------
 const stars = Array.from({ length: 170 }, () => [Math.random(), Math.random() * 0.7, Math.random() * 1.4 + 0.4, Math.random() * 6]);
 const clouds = Array.from({ length: 5 }, () => ({ x: Math.random(), y: 0.08 + Math.random() * 0.25, s: 0.6 + Math.random() * 0.8, v: 0.004 + Math.random() * 0.006 }));
-let _moonC = null;
-function moonCanvas(n) { if (!_moonC) _moonC = document.createElement("canvas"); if (_moonC.width !== n) { _moonC.width = n; _moonC.height = n; } return _moonC; }
+const nightAmt = () => clamp((0.72 - S.light) / 0.36, 0, 1);
+function drawStars(t, night) {
+  if (night > 0) for (const [sx, sy, sr, ph] of stars) {
+    ctx.fillStyle = `rgba(255,248,230,${(night * (0.45 + 0.4 * Math.sin(t * 0.0015 + ph))).toFixed(2)})`;
+    ctx.fillRect(sx * W, sy * H, sr, sr);
+  }
+}
 function drawSky(t) {
   const gr = ctx.createLinearGradient(0, 0, 0, H);
   S.stops.forEach((c, k) => gr.addColorStop(k / 3, rgb(c)));
   ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
-  const night = clamp((0.72 - S.light) / 0.36, 0, 1);
-  if (night > 0) for (const [sx, sy, sr, ph] of stars) {
-    ctx.fillStyle = `rgba(255,248,230,${night * (0.45 + 0.4 * Math.sin(t * 0.0015 + ph))})`;
-    ctx.fillRect(sx * W, sy * H, sr, sr);
+  const night = nightAmt();
+  drawStars(t, night); drawSkyExtras(t, night); drawSunMoon(night);
+  for (const c of clouds) {
+    c.x += c.v / 60; if (c.x > 1.2) c.x = -0.2;
+    const x = c.x * W, y = c.y * H, s = c.s * TW * 1.6;
+    const col = mix([255, 255, 255], S.bot, 0.35);
+    ctx.fillStyle = rgba(lit(col, 1.05), 0.55 + 0.25 * S.light);
+    ctx.beginPath(); ctx.ellipse(x, y, s * 1.4, s * 0.38, 0, 0, Math.PI * 2); ctx.ellipse(x - s * 0.5, y - s * 0.2, s * 0.6, s * 0.36, 0, 0, Math.PI * 2); ctx.ellipse(x + s * 0.45, y - s * 0.28, s * 0.7, s * 0.42, 0, 0, Math.PI * 2); ctx.fill();
   }
-  drawSkyExtras(t, night);
+}
+function drawSunMoon(night) {
   const arc = (p) => [W * (0.08 + 0.84 * p), H * 0.62 - Math.sin(p * Math.PI) * H * 0.5];
   const sp = (hourNow - 6) / (19 - 6);
   if (sp > -0.05 && sp < 1.05) {
@@ -1764,19 +1899,15 @@ function drawSky(t) {
       ctx.fillStyle = `rgba(250,196,120,${0.92 * night + 0.08})`; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = `rgba(214,150,90,${0.35 * night})`; for (const [dx, dy, rr] of [[-0.3, -0.2, 0.2], [0.25, 0.15, 0.25], [0.05, -0.4, 0.12]]) { ctx.beginPath(); ctx.arc(x + dx * r, y + dy * r, rr * r, 0, Math.PI * 2); ctx.fill(); }
     } else {
-      // crescent = moon disc minus an offset disc, cut out so the sky and aurora show through
-      const n = Math.ceil(r * 2 + 4), mc = moonCanvas(n), m = mc.getContext("2d"), c0 = n / 2;
-      m.clearRect(0, 0, n, n); m.globalCompositeOperation = "source-over"; m.fillStyle = "rgb(240,236,220)"; m.beginPath(); m.arc(c0, c0, r, 0, Math.PI * 2); m.fill();
-      m.globalCompositeOperation = "destination-out"; m.beginPath(); m.arc(c0 + r * 0.42, c0 - r * 0.18, r * 0.9, 0, Math.PI * 2); m.fill();
-      ctx.save(); ctx.globalAlpha = 0.9 * night + 0.1; ctx.drawImage(mc, x - c0, y - c0); ctx.restore();
+      // crescent: the moon's outer edge one way round, the edge of the shadow disc back the other way
+      const D = Math.hypot(0.42, 0.18), ph = Math.atan2(-0.18, 0.42), al = Math.acos((1 + D * D - 0.81) / (2 * D)), ix = 0.42 * r, iy = -0.18 * r;
+      const at = a => [Math.cos(a) * r, Math.sin(a) * r], a1 = at(ph + al), a2 = at(ph - al), b2 = Math.atan2(a2[1] - iy, a2[0] - ix), b1 = Math.atan2(a1[1] - iy, a1[0] - ix);
+      let sweep = b1 - b2; while (sweep > 0) sweep -= Math.PI * 2;
+      ctx.fillStyle = `rgba(240,236,220,${(0.9 * night + 0.1).toFixed(2)})`; ctx.beginPath();
+      for (let q = 0; q <= 40; q++) { const p = at(ph + al + (Math.PI * 2 - al * 2) * q / 40); q ? ctx.lineTo(x + p[0], y + p[1]) : ctx.moveTo(x + p[0], y + p[1]); }
+      for (let q = 1; q < 28; q++) { const b = b2 + sweep * q / 28; ctx.lineTo(x + ix + Math.cos(b) * r * 0.9, y + iy + Math.sin(b) * r * 0.9); }
+      ctx.closePath(); ctx.fill();
     }
-  }
-  for (const c of clouds) {
-    c.x += c.v / 60; if (c.x > 1.2) c.x = -0.2;
-    const x = c.x * W, y = c.y * H, s = c.s * TW * 1.6;
-    const col = mix([255, 255, 255], S.bot, 0.35);
-    ctx.fillStyle = rgba(lit(col, 1.05), 0.55 + 0.25 * S.light);
-    ctx.beginPath(); ctx.ellipse(x, y, s * 1.4, s * 0.38, 0, 0, Math.PI * 2); ctx.ellipse(x - s * 0.5, y - s * 0.2, s * 0.6, s * 0.36, 0, 0, Math.PI * 2); ctx.ellipse(x + s * 0.45, y - s * 0.28, s * 0.7, s * 0.42, 0, 0, Math.PI * 2); ctx.fill();
   }
 }
 
@@ -1942,14 +2073,15 @@ function stepLeaves(dt) {
   }
 }
 function drawLeaves() {
-  for (const l of leaves) {
+  for (const l of leaves) drawLeaf(l);
+}
+function drawLeaf(l) {
     const a = l.landed ? clamp(Math.min(1, (l.stay - l.life) / 6), 0, 1) : 1, [x, y, f] = P(l.x, l.y, l.z), sz = Math.max(2.2, l.size * TW * f * cam.zoom);
     ctx.save(); ctx.translate(x, y); ctx.rotate(l.rot); ctx.scale(1, l.landed ? 0.5 : 0.6 + 0.4 * Math.abs(Math.sin(l.ph)));
     ctx.fillStyle = rgba(lit(l.col, 1.05), a);
-    if (l.snow) { ctx.beginPath(); ctx.arc(0, 0, sz * 0.7, 0, Math.PI * 2); ctx.fill(); ctx.restore(); continue; }
+    if (l.snow) { ctx.beginPath(); ctx.arc(0, 0, sz * 0.7, 0, Math.PI * 2); ctx.fill(); ctx.restore(); return; }
     ctx.beginPath(); ctx.moveTo(-sz, 0); ctx.quadraticCurveTo(0, -sz * 0.9, sz, 0); ctx.quadraticCurveTo(0, sz * 0.9, -sz, 0); ctx.fill();
     ctx.restore();
-  }
 }
 const flies = Array.from({ length: 26 }, () => { const t = trees[(Math.random() * trees.length) | 0] || { i: 9, j: 9, h: 2 }; return { i: t.i, j: t.j, h: t.h + 0.6, ph: Math.random() * 10, sp: 0.5 + Math.random() }; });
 function glow(x, y, r, c0, a) { a *= GLOW_A; const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, rgba(c0, a)); g.addColorStop(1, rgba(c0, 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
@@ -2105,7 +2237,6 @@ function triBox(tr) {
 }
 function sceneKey() { return TREE_KEY + "|" + Math.round(OX * 8) + "," + Math.round(OY * 8) + "|" + LIGHT_V + "|" + cv.width + "x" + cv.height; }
 function drawSeq(seq) {
-  if (GL.on) return drawSeqGL(seq);
   const key = sceneKey();
   SCN.same = key === SCN.key ? SCN.same + 1 : 0; SCN.key = key;
   if (NO_CACHE || SCN.same < 4) {
@@ -2171,23 +2302,41 @@ function drawSeq(seq) {
 function ctxDraw(g, fn) { const prev = ctx; ctx = g; try { fn(); } finally { ctx = prev; } }
 
 // ---------- WebGL island ----------
-// The ground (every terrain triangle, top and underside), the trees with their shadows, the pond's surface, and
-// autumn's fallen leaves and mushrooms are drawn by the graphics card on their own canvas, between the sky canvas
-// below and the scene canvas on top. Their shapes are uploaded once (again only when the season changes); each frame
-// only sends the camera, and the colours are refreshed when the light changes. Each piece sorts by the same key the
-// 2D painter uses, so what covers what is unchanged. Everything else still draws on the scene canvas in the usual
-// back-to-front order, and wherever a building, animal or koi sits behind a rise or a tree, that ground triangle or
-// tree is drawn again on top of it in 2D, inside just those screen squares, so it stays hidden exactly as before.
-// ?gl=0 turns this off; it also stays off by itself where WebGL is missing or runs in software.
-const GL = { on: false, cell: 16, gw: 0, gh: 0, near: null, colV: -1, treeSeason: "", treeV: -1 };
-const GLSL_PROJ = `
-  uniform vec4 rot; uniform vec4 cam; uniform vec4 scr; uniform vec3 ctr; uniform float lakeK;
-  // kp, kb: where the 2D painter would sort this piece. kp is the point its sort key comes from, kb.x the key's bias,
-  // kb.y how much of the piece's own depth is kept (trees keep a little, so their parts still sort among
-  // themselves), kb.z the ground's early groups: 1 the island's underside, 2 the pond bed, 3 shore (early only
-  // while behind the water). Unset, a piece keeps its own depth.
-  attribute vec3 kp; attribute vec3 kb;
-  // the same projection as P(): rot = (cosY, sinY, cosP, sinP), cam = (persp, DP, SC, ZU), scr = (OX, OY, W, H)
+// The whole picture on one graphics-card canvas: sky, island, buildings, trees, water, mist, animals.
+//   shapes   ground, buildings and trees are real 3D meshes, uploaded once (again only when the season changes);
+//            leaves, grass and mist are one small shape repeated thousands of times by the card (instancing)
+//   light    one sun or moon with a soft shadow map, light from the sky's own colours, contact shading baked from a
+//            height picture of the island, and a small warm pool of light around each lamp after dark
+//   water    the pond and stream drift along a flow map and mirror the island
+//   air      a little height fog, soft mist, light shafts at golden hour, a small bloom around lit windows
+//   ink      everything drawn with canvas calls (koi, foxes, snow...) goes through a recorder that turns the same
+//            calls into triangles, so those drawings didn't have to be redone and hide behind hills by themselves
+// Shadows, contact shading and reflections are only drawn again when the light, season or view changes.
+// ?gl=0 turns this off; it also stays off by itself where WebGL 2 is missing or runs in software, and the 2D
+// painter above draws the island instead.
+const GL = { on: false, g: null, cv: null, p: {}, key: "", season: "", night: null, lightV: -1, reflKey: "" };
+// the area covered by the height, contact-shading and flow pictures
+const MAP = { o: -1.5, size: 21, top: 14, n: 512 };
+const GLSL_FRAME = `#version 300 es
+  precision highp float; precision highp int;
+  layout(std140) uniform Frame {
+    vec4 rot;    // cos yaw, sin yaw, cos pitch, sin pitch
+    vec4 cam;    // perspective, eye distance, pixels per unit, height unit
+    vec4 scr;    // island centre x, y; canvas width, height (CSS px)
+    vec4 ctr;    // turning point x, y, h; time (s)
+    vec4 sun;    // direction, strength
+    vec4 lit;    // light, night 0-1, alpenglow, winter 0/1
+    vec4 tint;   // daylight colour, wind
+    vec4 sk0, sk1, sk2, sk3; // sky colours, top to bottom; w: valley mist, deep fog, cloud shade, warmth
+    vec4 lampP[8], lampC[8]; // lamps: position + reach, colour + strength
+    vec4 lake;   // pond centre, radii
+    vec4 lake2;  // water height, where the stream comes in x, y, mirror amount
+    vec4 view;   // direction to the camera, device px per CSS px
+    mat4 shM;    // world to shadow map
+  };
+  const vec2 MAPO = vec2(${MAP.o.toFixed(1)}); const float MAPS = ${MAP.size.toFixed(1)}, MAPT = ${MAP.top.toFixed(1)}, MAPN = ${MAP.n.toFixed(1)};
+  vec3 skyAt(float y) { y = clamp(y, 0.0, 1.0) * 3.0; return y < 1.0 ? mix(sk0.rgb, sk1.rgb, y) : y < 2.0 ? mix(sk1.rgb, sk2.rgb, y - 1.0) : mix(sk2.rgb, sk3.rgb, y - 2.0); }
+  // the same projection as P(): screen x, y, scale, and distance toward the camera
   vec4 proj(vec3 p) {
     float dx = p.x - ctr.x, dy = p.y - ctr.y, z = (p.z - ctr.z) * cam.w;
     float rx = dx * rot.x - dy * rot.y, ry = dx * rot.y + dy * rot.x;
@@ -2195,364 +2344,846 @@ const GLSL_PROJ = `
     float f = 1.0 + cam.x * (cam.y / max(4.0, cam.y - d) - 1.0);
     return vec4(scr.x + rx * cam.z * f, scr.y - v * cam.z * f, f, d);
   }
-  float keyDepth(float d) {
-    float dx = kp.x - ctr.x, dy = kp.y - ctr.y, k0 = (dx * rot.y + dy * rot.x) * rot.z + (kp.z - ctr.z) * cam.w * rot.w, k = k0 + kb.x;
-    // 4 + h: a tree's wood, sorted as one piece at the crown's middle (h above the foot), as drawTree() does
-    if (kb.z > 3.5) return k + (kb.z - 4.0) * cam.w * rot.w * kb.y;
-    if (kb.z > 0.5 && (kb.z < 2.5 || k < lakeK)) return (kb.z < 1.5 ? -40.0 : -25.0) + k * 0.5;
-    return k + (d - k0) * kb.y;
-  }
-  // nearer (larger key, drawn later by the painter) wins the depth test
-  vec4 clip(vec2 s, float d) { return vec4(s.x / scr.z * 2.0 - 1.0, 1.0 - s.y / scr.w * 2.0, clamp(-keyDepth(d) / 64.0, -1.0, 1.0), 1.0); }
+  vec4 clip(vec2 s, float d) { return vec4(s.x / scr.z * 2.0 - 1.0, 1.0 - s.y / scr.w * 2.0, clamp(-d / 40.0, -1.0, 1.0), 1.0); }
 `;
+const GLSL_LIGHT = `
+  uniform highp sampler2DShadow uShadow; uniform sampler2D uAO, uGround, uNoise;
+  uniform float uPass; // 0 picture, 1 only what glows
+  vec2 mapUV(vec2 p) { return (p - MAPO) / MAPS; }
+  // height of the ground under a point, smoothed between the picture's pixels
+  float groundH(vec2 p) {
+    vec2 q = clamp(mapUV(p), 0.0, 0.999) * MAPN - 0.5, f = fract(q); ivec2 i = max(ivec2(floor(q)), ivec2(0)), j = min(i + 1, ivec2(int(MAPN) - 1));
+    float a = texelFetch(uGround, i, 0).r, b = texelFetch(uGround, ivec2(j.x, i.y), 0).r, c = texelFetch(uGround, ivec2(i.x, j.y), 0).r, d = texelFetch(uGround, j, 0).r;
+    return (1.0 - mix(mix(a, b, f.x), mix(c, d, f.x), f.y)) * MAPT;
+  }
+  float shadowTap(vec3 s, vec2 o) { return textureLod(uShadow, vec3(s.xy + o, s.z), 0.0); }
+  // soft shadow: a small ring of taps, each already smoothed by the card
+  float shadowAt(vec3 wp, float bias, float spread) {
+    vec3 s = (shM * vec4(wp.xy, wp.z * cam.w, 1.0)).xyz * 0.5 + 0.5; s.z -= bias;
+    if (s.x < 0.0 || s.y < 0.0 || s.x > 1.0 || s.y > 1.0) return 1.0;
+    vec2 e = vec2(spread) / vec2(textureSize(uShadow, 0)); float a = shadowTap(s, vec2(0.0)) * 1.5;
+    a += shadowTap(s, e * vec2(0.9, 0.35)) + shadowTap(s, e * vec2(-0.35, 0.9)) + shadowTap(s, e * vec2(-0.9, -0.35)) + shadowTap(s, e * vec2(0.35, -0.9));
+    a += shadowTap(s, e * vec2(1.3, 1.5)) + shadowTap(s, e * vec2(-1.5, 1.3)) + shadowTap(s, e * vec2(-1.3, -1.5)) + shadowTap(s, e * vec2(1.5, -1.3));
+    return a / 9.5;
+  }
+  // slow, faint cloud shade sliding over the island
+  float cloudShade(vec2 p) { return 1.0 - sk2.w * smoothstep(0.48, 0.72, textureLod(uNoise, p * 0.035 + ctr.w * vec2(0.0035, 0.002), 0.0).a); }
+  float luma(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
+  // light from the sky itself: what a face looking that way sees, as a gentle colour cast around 1
+  vec3 skyLight(vec3 n) {
+    vec3 up = mix(sk0.rgb, sk1.rgb, 0.6), side = mix(sk2.rgb, sk3.rgb, 0.4), low = vec3(0.62, 0.54, 0.44) * luma(side);
+    vec3 e = n.z > 0.0 ? mix(side, up, n.z) : mix(side, low, -n.z);
+    return mix(vec3(1.0), e / max(0.02, luma(e)), 0.17) * (n.z > 0.0 ? 1.0 : 1.0 + 0.12 * n.z);
+  }
+  vec3 sunCol() { return mix(vec3(1.0, 0.985, 0.95), vec3(1.16, 0.97, 0.74), sk3.w); }
+  vec3 lamps(vec3 wp, vec3 n) {
+    vec3 a = vec3(0.0); if (lit.y < 0.02) return a;
+    for (int k = 0; k < 8; k++) {
+      vec3 d = lampP[k].xyz - wp; d.z *= cam.w; float r = length(d), q = clamp(1.0 - r * r / (lampP[k].w * lampP[k].w), 0.0, 1.0);
+      a += lampC[k].rgb * lampC[k].a * q * q * (0.35 + 0.65 * max(0.0, dot(n, d / max(r, 0.01))));
+    }
+    return a * lit.y;
+  }
+  // colour under the sun or moon: amb and dir are how much sky and sun this face gets
+  vec3 shade(vec3 alb, vec3 n, vec3 wp, float amb, float dir) {
+    return alb * (lit.x * tint.rgb * (skyLight(n) * amb + sunCol() * dir * sun.w) + lamps(wp, n)) + sk3.rgb * 0.05;
+  }
+  // the island's foot melts into the sky, and mist lies in the low ground at dawn, dusk and night
+  vec3 fog(vec3 c, vec3 wp, float sy) {
+    float deep = smoothstep(-0.5, -15.0, wp.z) * sk1.w;
+    float low = exp(-max(wp.z - 1.2, 0.0) * 0.9) * sk0.w * step(0.0, wp.z) * (0.45 + 1.1 * textureLod(uNoise, wp.xy * 0.05 + ctr.w * 0.004, 0.0).r);
+    return mix(c, skyAt(sy), clamp(deep + low, 0.0, 0.85));
+  }
+`;
+// Direct3D (every Windows browser) can't compare against a shadow map before the pixel stage, and loses the whole
+// context when asked to. Leaves, grass and small things are lit per corner, so they read the depth and compare it themselves.
+const GLSL_LIGHT_V = GLSL_LIGHT.replace("sampler2DShadow uShadow", "sampler2D uShadowV").replace("textureSize(uShadow, 0)", "textureSize(uShadowV, 0)")
+  .replace("return textureLod(uShadow, vec3(s.xy + o, s.z), 0.0);", "ivec2 n = textureSize(uShadowV, 0); return s.z <= texelFetch(uShadowV, clamp(ivec2((s.xy + o) * vec2(n)), ivec2(0), n - 1), 0).r ? 1.0 : 0.0;");
 const GL_SRC = {
-  // flat-coloured triangles: ground, trunks, pine cones, tree shadows
-  flat: [`attribute vec3 pos; attribute vec3 col; varying vec3 vc; ${GLSL_PROJ}
-    void main() { vec4 p = proj(pos); gl_Position = clip(p.xy, p.w); vc = col; }`,
-    `precision mediump float; varying vec3 vc; uniform float alpha; void main() { gl_FragColor = vec4(vc * alpha, alpha); }`],
-  // one small shape per instance: a leaf (the 2D path's two-curve leaf), a fallen leaf (a flat ellipse), or a part
-  // of a mushroom (a shape sized and placed in screen units)
-  sprite: [`attribute vec2 tpl; attribute vec3 at; attribute vec2 sr; attribute vec2 of; attribute vec3 col; varying vec3 vc;
-    uniform float mode; uniform float fallU; ${GLSL_PROJ}
+  // ground, buildings, trunks, pines: flat faces, each with its own colour
+  mesh: [`
+    layout(location=0) in vec3 pos; layout(location=1) in vec3 nrm; layout(location=2) in vec4 col; layout(location=3) in float bias; layout(location=4) in vec4 kind;
+    uniform float uMirror; out vec3 vW; flat out vec3 vN; out vec4 vC; flat out vec4 vK; out float vY;
+    void main() { vec3 p = pos; vW = p; if (uMirror > 0.5) p.z = 2.0 * lake2.x - p.z; vec4 q = proj(p); gl_Position = clip(q.xy, q.w + bias); vN = nrm; vC = col; vK = kind * 255.0; vY = q.y / scr.w; }`,
+  `in vec3 vW; flat in vec3 vN; in vec4 vC; flat in vec4 vK; in float vY; uniform float uMirror; out vec4 o; ${GLSL_LIGHT}
     void main() {
-      vec4 p = proj(at); vec2 o;
-      if (mode < 0.5) {
-        float r = sr.x * cam.z * p.z, ca = cos(sr.y) * r, sa = sin(sr.y) * r * rot.z;
-        o = tpl.x * vec2(ca, sa) + tpl.y * vec2(-sa * 1.1, ca * 1.1);
-      } else if (mode < 1.5) {
-        float c = cos(sr.y), s = sin(sr.y); vec2 e = tpl * vec2(fallU, fallU * 0.3);
-        o = vec2(e.x * c - e.y * s, e.x * s + e.y * c);
-      } else o = (tpl * sr + of) * fallU;
-      gl_Position = clip(p.xy + o, p.w); vc = col;
-    }`,
-    `precision mediump float; varying vec3 vc; void main() { gl_FragColor = vec4(vc, 1.0); }`],
-  // the pond's surface: the 2D path's radial gradient, from deep in the middle to shallow at the edge
-  lake: [`attribute vec3 pos; varying vec2 sp; ${GLSL_PROJ}
-    void main() { vec4 p = proj(pos); gl_Position = clip(p.xy, p.w); sp = p.xy; }`,
-    `precision mediump float; varying vec2 sp; uniform vec4 deep; uniform vec4 shallow; uniform vec3 mid;
-    void main() { vec4 c = mix(deep, shallow, clamp(length(sp - mid.xy) / mid.z, 0.0, 1.0)); gl_FragColor = vec4(c.rgb * c.a, c.a); }`],
-  // a straight stroke of a given width on screen: branches, birch bark marks, the pond's rim
-  line: [`attribute vec2 tpl; attribute vec3 pa; attribute vec3 pb; attribute float wf; attribute vec3 col; varying vec3 vc;
-    uniform float pxw; ${GLSL_PROJ}
+      if (uMirror > 0.5 && vW.z < lake2.x - 0.02) discard;
+      if (uPass > 0.5) { o = vec4(vK.x < 0.5 ? vC.rgb * vC.a * lit.y : vec3(0.0), 1.0); return; }
+      vec3 n = normalize(vN), alb = vC.rgb; float ndl = max(0.0, dot(n, sun.xyz)), kind = vK.x, L = 1.0;
+      vec2 ao2 = texture(uAO, mapUV(vW.xy)).rg; float up = vW.z - groundH(vW.xy), ao, sh = 1.0;
+      if (kind > 1.5 && kind < 2.5) { // under the island: darkest just below the lip, no sun map there
+        ao = mix(0.78, 1.0, smoothstep(0.4, -2.6, vW.z)); ndl *= 0.85;
+      } else {
+        sh = shadowAt(vW + n * vec3(0.05, 0.05, 0.085), 0.0012, 1.7) * cloudShade(vW.xy);
+        ao = kind > 0.5 && kind < 3.5 ? ao2.r : mix(ao2.r, 1.0, smoothstep(0.0, 0.9, up)) * mix(0.84, 1.0, smoothstep(0.0, 0.3, up));
+      }
+      if (kind > 0.5 && kind < 1.5) {
+        vec4 nz = texture(uNoise, vW.xy * 0.33), n2 = texture(uNoise, vW.xy * 1.7);
+        alb *= 1.0 + (nz.r - 0.5) * 0.12 + (n2.a - 0.5) * 0.07;
+        // grass does not hold on a cliff: steep green or gold faces turn to bare rock
+        float veg = (1.0 - lit.w) * smoothstep(0.04, 0.16, max(alb.r, alb.g) - alb.b) * smoothstep(0.68, 0.5, n.z); alb = mix(alb, vec3(0.565, 0.525, 0.475) * (0.92 + 0.16 * nz.a), veg * 0.9);
+        float rock = smoothstep(0.75, 0.5, n.z) * smoothstep(0.82, 0.7, max(alb.r, alb.g)); // faint uneven layers in bare rock
+        alb *= 1.0 + rock * 0.1 * (texture(uNoise, vec2((vW.x + vW.y) * 0.05, vW.z * 0.42 + nz.a * 0.25)).a - 0.5);
+        alb *= 1.0 - (1.0 - lit.w) * 0.22 * smoothstep(0.16, 0.02, vW.z - lake2.x) * step(length((vW.xy - lake.xy) / lake.zw), 1.6); // wet edge
+      }
+      float peak = vC.a * step(0.5, kind) * step(kind, 1.5) * lit.z, day = 1.0;
+      if (peak > 0.003) { // alpenglow
+        float s = ndl * mix(0.5, 1.0, sh);
+        if (lit.w > 0.5) { float w = 0.45 + 0.55 * s; alb = mix(mix(alb, vec3(0.69, 0.73, 0.894), peak * 0.22 * (1.0 - s)), vec3(0.97, 0.59, 0.61), peak * 0.75 * w); day = 1.0 + peak * 0.22 * w; }
+        else { alb = mix(alb, vec3(0.96, 0.54, 0.62), peak * 0.85); day = 1.0 + peak * 0.16; }
+      }
+      vec3 c = shade(alb, n, vW, 0.64 * ao * day, (0.58 + 0.3 * sk3.w) * ndl * sh * day);
+      if (kind < 0.5) c = mix(c, vC.rgb * 1.12, vC.a); // lit windows and paper lanterns keep their own colour
+      c = min(c, 0.8 + 0.2 * (1.0 - exp(-max(c - 0.8, 0.0) * 5.0))); // bright snow keeps its facets
+      o = vec4(fog(c, vW, vY), 1.0);
+    }`],
+  // shapes seen from the sun (shadow map) or from straight above (height picture)
+  depthMesh: [`layout(location=0) in vec3 pos; uniform float uTop;
+    void main() { gl_Position = uTop > 0.5 ? vec4((pos.xy - MAPO) / MAPS * 2.0 - 1.0, 1.0 - 2.0 * pos.z / MAPT, 1.0) : shM * vec4(pos.xy, pos.z * cam.w, 1.0); }`, `void main() {}`],
+  depthLeaf: [`layout(location=0) in vec2 tpl; layout(location=1) in vec4 at; layout(location=2) in vec4 dr; uniform float uTop; uniform vec3 uR, uU;
+    void main() { float c = cos(dr.w), s = sin(dr.w); vec2 e = vec2(tpl.x * c - tpl.y * s * 1.1, tpl.x * s + tpl.y * c * 1.1) * at.w; vec3 p = vec3(at.xy, at.z * cam.w) + uR * e.x + uU * e.y;
+      gl_Position = uTop > 0.5 ? vec4((p.xy - MAPO) / MAPS * 2.0 - 1.0, 1.0 - 2.0 * at.z / MAPT, 1.0) : shM * vec4(p, 1.0); }`, `void main() {}`],
+  // how much sky each spot of ground can see: looks around itself on the height picture
+  bakeAO: [`layout(location=0) in vec2 pos; out vec2 uv; void main() { uv = pos * 0.5 + 0.5; gl_Position = vec4(pos, 0.0, 1.0); }`,
+  `in vec2 uv; out vec4 o; uniform sampler2D uTopH, uGround;
+    float H(sampler2D s, vec2 u) { return (1.0 - texture(s, u).r) * MAPT * ${"0.588"}; }
     void main() {
-      vec4 a = proj(pa), b = proj(pb), p = mix(a, b, tpl.x);
-      vec2 dir = b.xy - a.xy; float l = length(dir); dir = l > 0.001 ? dir / l : vec2(1.0, 0.0);
-      float w = max(1.0, wf * pxw) * 0.5;
-      gl_Position = clip(p.xy + vec2(-dir.y, dir.x) * w * tpl.y + dir * w * (tpl.x * 2.0 - 1.0), p.w); vc = col;
-    }`,
-    `precision mediump float; varying vec3 vc; uniform float alpha; void main() { gl_FragColor = vec4(vc * alpha, alpha); }`],
+      float g = H(uGround, uv), near = 0.0, far = 0.0;
+      for (int a = 0; a < 16; a++) {
+        float an = (float(a) + 0.5) * 0.3927; vec2 d = vec2(cos(an), sin(an)); float hn = 0.0, hf = 0.0;
+        for (int k = 1; k <= 7; k++) { float r = float(k) * 0.13, h = (H(uTopH, uv + d * r / MAPS) - g) / r; hn = max(hn, h * (1.0 - r / 1.1)); }
+        for (int k = 1; k <= 7; k++) { float r = float(k) * 0.55, h = (H(uGround, uv + d * r / MAPS) - g) / r; hf = max(hf, h * (1.0 - r / 5.5)); }
+        near += hn * hn / (1.0 + hn * hn); far += hf * hf / (1.0 + hf * hf);
+      }
+      float over = smoothstep(0.1, 0.6, H(uTopH, uv) - g);
+      o = vec4((1.0 - 0.42 * near / 16.0 - 0.16 * over) * (1.0 - 0.5 * far / 16.0), 1.0 - over, 0.0, 1.0);
+    }`],
+  // a crown is thousands of small leaves, each lit once at its own spot, swaying a little in the wind
+  leaf: [`layout(location=0) in vec2 tpl; layout(location=1) in vec4 at; layout(location=2) in vec4 dr; layout(location=3) in vec4 col; uniform float uMirror; ${GLSL_LIGHT_V}
+    out vec3 vc;
+    void main() {
+      vec3 p = at.xyz; float gust = sin(ctr.w * 0.9 + p.x * 0.7 + p.y * 0.5) + 0.5 * sin(ctr.w * 2.1 + p.x * 3.1 - p.y * 2.3), up = p.z - groundH(p.xy);
+      vec3 w = p; w.xy += vec2(rot.x, -rot.y) * gust * tint.w * 0.011 * min(up, 3.0); w.z += sin(ctr.w * 1.6 + dr.w * 3.0) * tint.w * 0.012;
+      if (uMirror > 0.5) w.z = 2.0 * lake2.x - w.z;
+      vec4 q = proj(w); float r = at.w * cam.z * q.z, a = dr.w + gust * tint.w * 0.1, ca = cos(a) * r, sa = sin(a) * r * rot.z;
+      gl_Position = clip(q.xy + tpl.x * vec2(ca, sa) + tpl.y * vec2(-sa * 1.1, ca * 1.1), q.w);
+      if (uPass > 0.5) { vc = vec3(0.0); return; }
+      float ndl = max(0.0, dot(dr.xyz, sun.xyz)), sh = shadowAt(p + sun.xyz * vec3(0.16, 0.16, 0.27), 0.0015, 2.2) * cloudShade(p.xy);
+      float amb = (0.64 + 0.19 * dr.z + (col.a - 0.5) * 0.17) * mix(0.8, 1.0, smoothstep(0.0, 1.4, up));
+      float through = pow(max(0.0, dot(normalize(view.xy + 0.001), -normalize(sun.xy))), 2.0) * 0.16 * sh; // sun behind the crown shines through
+      vec3 n = normalize(dr.xyz + vec3(0.0, 0.0, 0.25));
+      vc = fog(shade(col.rgb, n, p, amb, (0.5 + 0.22 * sk3.w) * ndl * mix(0.35, 1.0, sh) + through), p, q.y / scr.w);
+    }`, `in vec3 vc; out vec4 o; void main() { o = vec4(vc, 1.0); }`],
+  // grass: three thin blades to a tuft, bending in the same wind
+  grass: [`layout(location=0) in vec3 tpl; layout(location=1) in vec4 at; layout(location=2) in vec4 col; ${GLSL_LIGHT_V} out vec3 vc;
+    void main() {
+      float ph = at.x * 0.9 + at.y * 0.6, bend = (sin(ctr.w * 1.1 + ph) + 0.4 * sin(ctr.w * 2.7 + at.x * 5.0)) * tint.w * 0.02 + tpl.z * 0.035 * at.w;
+      float t = tpl.y; vec3 p = at.xyz; p.xy += vec2(rot.x, -rot.y) * (tpl.x * 0.016 * at.w + tpl.z * 0.03 * at.w + bend * t * t); p.z += t * 0.26 * at.w * (1.0 - 0.3 * abs(tpl.z));
+      vec4 q = proj(p); gl_Position = clip(q.xy, q.w + 0.05);
+      float sh = shadowAt(at.xyz + vec3(0.0, 0.0, 0.12), 0.002, 2.0) * cloudShade(at.xy), ao = textureLod(uAO, mapUV(at.xy), 0.0).r;
+      vc = fog(shade(col.rgb * mix(0.86, 1.14, t), vec3(0.0, 0.0, 1.0), at.xyz, 0.62 * ao, 0.52 * sun.z * sh), p, q.y / scr.w);
+    }`, `in vec3 vc; out vec4 o; void main() { o = vec4(vc, 1.0); }`],
+  // small flat things on the ground: fallen leaves (mode 0), mushroom and flower parts (mode 1)
+  sprite: [`layout(location=0) in vec2 tpl; layout(location=1) in vec4 at; layout(location=2) in vec4 sz; layout(location=3) in vec4 col; uniform float uUnit; ${GLSL_LIGHT_V} out vec3 vc;
+    void main() {
+      vec4 q = proj(at.xyz); vec2 o;
+      if (at.w < 0.5) { float c = cos(sz.x), s = sin(sz.x); vec2 e = tpl * vec2(1.0, 0.36) * uUnit * sz.y; o = vec2(e.x * c - e.y * s, e.x * s + e.y * c); }
+      else o = (tpl * sz.xy + sz.zw) * uUnit * vec2(1.0, at.w > 1.5 ? 1.0 : 1.0);
+      gl_Position = clip(q.xy + o * q.z, q.w + 0.12 + at.w * 0.02);
+      float sh = shadowAt(at.xyz + vec3(0.0, 0.0, 0.1), 0.002, 1.6) * cloudShade(at.xy);
+      vc = fog(shade(col.rgb, vec3(0.0, 0.0, 1.0), at.xyz, 0.62 * textureLod(uAO, mapUV(at.xy), 0.0).r, 0.52 * sun.z * sh), at.xyz, q.y / scr.w);
+    }`, `in vec3 vc; out vec4 o; void main() { o = vec4(vc, 1.0); }`],
+  // the pond. Layer 0 is the water's body, under the koi; layer 1 its surface, over them: mirror image, glints, foam
+  water: [`layout(location=0) in vec2 pos; out vec2 vP; out vec2 vS; void main() { vP = lake.xy + pos * lake.zw * 1.24; vec4 q = proj(vec3(vP, lake2.x)); vS = q.xy / scr.zw; gl_Position = clip(q.xy, q.w); }`,
+  `in vec2 vP; in vec2 vS; out vec4 o; uniform float uLayer; uniform vec4 uDeep, uShallow; uniform sampler2D uFlow, uRefl; ${GLSL_LIGHT}
+    void main() {
+      float dep = lake2.x - groundH(vP), ice = lit.w, T = ctr.w; vec2 lp = (vP - lake.xy) / lake.zw;
+      if (dep < -0.06) discard;
+      // two copies of the ripples drift along the flow and take turns, so the pattern never stretches
+      vec2 fl = (texture(uFlow, lp * 0.4 + 0.5).rg * 2.0 - 1.0) * (1.0 - ice);
+      float a = fract(T * 0.055), b = fract(T * 0.055 + 0.5), w = abs(a * 2.0 - 1.0);
+      vec4 n1 = mix(texture(uNoise, vP * vec2(0.24, 0.3) - fl * a * 0.75), texture(uNoise, vP * vec2(0.24, 0.3) + 0.37 - fl * b * 0.75), w);
+      vec4 n2 = mix(texture(uNoise, vP * 0.85 - fl * a * 1.5 + 0.2), texture(uNoise, vP * 0.85 + 0.61 - fl * b * 1.5), w);
+      vec2 N = ((n1.gb - 0.5) * 0.8 + (n2.gb - 0.5) * 0.22) * (1.0 - ice * 0.75);
+      float sh = shadowAt(vec3(vP, lake2.x), 0.0012, 2.0) * cloudShade(vP), shore = smoothstep(0.0, 0.09, dep);
+      if (uLayer < 0.5) {
+        float k = smoothstep(0.05, 0.75, dep + N.x * 0.12);
+        vec4 c = mix(uShallow, uDeep, k); c.rgb *= mix(mix(0.8, 0.88, ice), 1.0, mix(1.0, sh, sun.w));
+        c.rgb += lamps(vec3(vP, lake2.x), vec3(0.0, 0.0, 1.0)) * 0.22;
+        if (ice > 0.5) { // frost, a few long cracks, snow blown against the banks
+          float fr = texture(uNoise, vP * 0.16).r, cr = abs(texture(uNoise, vP * 0.085 + 0.3).a - 0.5);
+          c.rgb *= 0.95 + 0.16 * (fr - 0.35) + 0.05 * n2.a; c.rgb += uShallow.rgb * 0.25 * smoothstep(0.012, 0.002, cr) * smoothstep(0.45, 0.6, n1.r);
+          c = mix(c, vec4(uShallow.rgb * 1.08, 0.97), smoothstep(0.62, 0.8, fr + (1.0 - smoothstep(0.0, 0.3, dep)) * 0.42));
+        }
+        c.a *= smoothstep(-0.02, 0.03, dep); o = vec4(c.rgb * c.a, c.a); return;
+      }
+      float vz = max(view.z, 0.05), fr = (0.18 + 0.6 * pow(1.0 - vz, 2.0)) * lake2.w;
+      vec4 r = texture(uRefl, vec2(vS.x, 1.0 - vS.y) + N * vec2(0.022, 0.05));
+      vec3 sky = mix(skyAt(0.55 + N.y * 0.8), skyAt(0.1), vz * 0.6);
+      vec3 rc = r.a > 0.001 ? mix(sky, r.rgb / r.a, r.a) : sky;
+      rc *= mix(vec3(0.74, 0.97, 1.02), vec3(1.0), ice); // teal water tints its mirror image
+      fr *= mix(shore, 1.0, 0.3) * (1.0 - ice * 0.55) * mix(0.75, 1.25, r.a);
+      vec4 c = vec4(rc * fr, fr);
+      if (ice < 0.5) {
+        vec3 H = normalize(sun.xyz + view.xyz), Nn = normalize(vec3(N * 0.9, 1.0));
+        float gl = pow(max(0.0, dot(Nn, H)), 90.0) * sh * sun.w * lit.x * 0.32; c.rgb += sunCol() * tint.rgb * gl;
+        // foam: a thin broken line at the bank and a soft patch where the stream lands
+        float mouth = length((vP - lake2.yz) * vec2(1.0, 1.0)), fm = smoothstep(0.075, 0.015, dep + (n2.r - 0.5) * 0.09) * 0.5 + smoothstep(0.55, 0.05, mouth) * smoothstep(0.42, 0.62, n2.r) * 0.55;
+        fm *= smoothstep(-0.05, 0.0, dep); vec3 fc = uShallow.rgb * 0.35 + vec3(0.72, 0.78, 0.8) * lit.x * tint.rgb * mix(0.75, 1.0, sh);
+        c = vec4(fc * fm, fm) + c * (1.0 - fm);
+      }
+      o = c;
+    }`],
+  // the stream: long soft streaks sliding down the ribbon, whiter where it is steep
+  river: [`layout(location=0) in vec3 pos; layout(location=1) in vec4 uvs; out vec4 vU; out vec3 vW; out float vY; void main() { vec4 q = proj(pos); gl_Position = clip(q.xy, q.w + 0.3); vU = uvs; vW = pos; vY = q.y / scr.w; }`,
+  `in vec4 vU; in vec3 vW; in float vY; out vec4 o; uniform float uMirror; ${GLSL_LIGHT}
+    void main() {
+      float u = vU.x, v = vU.y, st = vU.z, ice = lit.w, T = ctr.w * (1.0 - ice);
+      float s1 = texture(uNoise, vec2(u * 0.16 + 0.1, v * 0.10 - T * 0.055)).r, s2 = texture(uNoise, vec2(u * 0.34 + 0.5, v * 0.22 - T * 0.105)).a;
+      float foam = smoothstep(0.42, 0.72, s1 * 0.6 + s2 * 0.5 + st * 0.12), edge = 1.0 - abs(u);
+      vec3 base = mix(mix(vec3(0.25, 0.51, 0.65), vec3(0.62, 0.82, 0.9), st * 0.7), mix(vec3(0.72, 0.84, 0.92), vec3(0.9, 0.95, 0.98), st * 0.6), ice);
+      vec3 alb = mix(base, vec3(0.94, 0.975, 0.985), foam * mix(0.35 + 0.4 * st, 0.5, ice) + smoothstep(0.35, 0.0, edge) * 0.3);
+      float sh = shadowAt(vW + vec3(0.0, 0.0, 0.12), 0.002, 1.8) * cloudShade(vW.xy);
+      vec3 c = fog(shade(alb, vec3(0.0, 0.0, 1.0), vW, 0.66, 0.42 * sh), vW, vY);
+      float a = smoothstep(0.0, 0.3, edge) * vU.w * 0.96; o = vec4(c * a, a);
+    }`],
+  // sky: the four-colour sky, with slow curtains of northern light on winter nights
+  sky: [`layout(location=0) in vec2 pos; out vec2 uv; void main() { uv = vec2(pos.x * 0.5 + 0.5, 0.5 - pos.y * 0.5); gl_Position = vec4(pos, 1.0, 1.0); }`,
+  `in vec2 uv; out vec4 o; uniform sampler2D uNoise; uniform float uAurora;
+    void main() {
+      vec3 c = skyAt(uv.y);
+      if (uAurora > 0.01 && uv.y < 0.6) for (int k = 0; k < 3; k++) {
+        float fk = float(k), x = uv.x * scr.z / scr.w, t = ctr.w * (0.006 + 0.003 * fk);
+        float base = 0.2 + 0.055 * fk + (texture(uNoise, vec2(x * 0.11 + fk * 0.31 + t, 0.17 + fk * 0.2)).r - 0.5) * 0.36;
+        float ray = 0.55 + 0.75 * texture(uNoise, vec2(x * 0.62 + fk * 0.5 - t * 1.7, uv.y * 0.05 + t)).a, d = base - uv.y;
+        float a = smoothstep(-0.035, 0.012, d) * exp(-max(d, 0.0) * (9.0 - fk)) * ray;
+        c += mix(vec3(0.16, 0.95, 0.6), vec3(0.5, 0.36, 0.98), clamp(d * 5.0 + fk * 0.14, 0.0, 1.0)) * a * 0.25 * uAurora;
+      }
+      o = vec4(c + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0, 1.0);
+    }`],
+  // soft clouds high up and a thin sea of them far below the island
+  cloud: [`layout(location=0) in vec2 pos; out vec2 uv; void main() { uv = vec2(pos.x * 0.5 + 0.5, 0.5 - pos.y * 0.5); gl_Position = vec4(pos, 1.0, 1.0); }`,
+  `in vec2 uv; out vec4 o; uniform sampler2D uNoise; uniform vec3 uDir;
+    float dens(vec2 p) { return texture(uNoise, p).r * 0.62 + texture(uNoise, p * 2.6 + 0.4).r * 0.27 + texture(uNoise, p * 6.1 + 0.1).a * 0.13; }
+    void main() {
+      float hi = smoothstep(0.0, 0.1, uv.y) * smoothstep(0.5, 0.16, uv.y), lo = smoothstep(0.66, 0.96, uv.y);
+      if (hi + lo < 0.01) discard;
+      vec2 p = vec2((uv.x + rot.y * 0.05) * scr.z / scr.w * 0.17 + ctr.w * 0.0007, uv.y * 0.42 + (lo > 0.0 ? 0.37 : 0.0));
+      float d = dens(p), k = smoothstep(lo > 0.0 ? 0.62 - lo * 0.2 : 0.55, 0.78, d); if (k < 0.004) discard;
+      float l = clamp(0.62 + (d - dens(p + uDir.xy * 0.012)) * 6.0, 0.0, 1.0);
+      vec3 sky = skyAt(uv.y), c = mix(mix(sky, sk2.rgb, 0.5), mix(vec3(1.0), sk3.rgb, 0.4) * (0.25 + 0.75 * lit.x) * tint.rgb, 0.3 + 0.7 * l);
+      float a = k * mix(hi * 0.8, 0.62, step(0.001, lo)) * (0.45 + 0.5 * lit.x) * max(hi, lo); o = vec4(c * a, a);
+    }`],
+  // mist and spray: big soft puffs that thin out where they meet the ground instead of cutting into it
+  mist: [`layout(location=0) in vec2 tpl; layout(location=1) in vec4 at; layout(location=2) in vec4 sz; out vec2 q0; out vec3 vW; out float vY; flat out vec4 vS;
+    void main() {
+      vec3 p = at.xyz; float t = ctr.w * sz.w + at.w * 7.0; p.xy += vec2(sin(t), cos(t * 0.8 + at.w)) * sz.x * 0.35; p.z += sin(t * 0.7) * sz.y * 0.1;
+      p.xy += vec2(rot.x, -rot.y) * tpl.x * sz.x; p.z += tpl.y * sz.y; vec4 q = proj(p); gl_Position = clip(q.xy, q.w); q0 = tpl; vW = p; vY = q.y / scr.w; vS = vec4(at.w, sz.z, sz.x, 0.0); }`,
+  `in vec2 q0; in vec3 vW; in float vY; flat in vec4 vS; out vec4 o; uniform vec3 uAmt; ${GLSL_LIGHT}
+    void main() {
+      float r = dot(q0, q0); if (r > 1.0) discard;
+      float n = texture(uNoise, q0 * vec2(0.13, 0.1) * min(vS.z, 2.0) + vS.x + ctr.w * vec2(0.004, 0.0015)).r * 0.7 + texture(uNoise, q0 * 0.3 + vS.x * 3.0 - ctr.w * 0.005).a * 0.4;
+      float a = (1.0 - r) * (1.0 - r) * smoothstep(0.3, 0.75, n) * (vS.y < 0.5 ? uAmt.x : vS.y < 1.5 ? uAmt.y : uAmt.z);
+      if (vS.y < 1.5 && vS.y > 0.5) a *= smoothstep(0.0, 0.5, vW.z - groundH(vW.xy)); // soft against the ground
+      vec3 c = mix(skyAt(vY - 0.04), vec3(1.0) * lit.x * tint.rgb, 0.32) + lamps(vW, vec3(0.0, 0.0, 1.0)) * 0.25; o = vec4(c * a, a);
+    }`],
+  // canvas drawings turned into triangles; each one dims a little when it stands in shade
+  ink: [`layout(location=0) in vec3 pos; layout(location=1) in vec4 col; layout(location=2) in vec4 anc; ${GLSL_LIGHT_V} out vec4 vc;
+    void main() { gl_Position = clip(pos.xy, pos.z); float s = 1.0; if (anc.w > 0.5) s = mix(1.0, mix(0.72, 1.0, shadowAt(anc.xyz, 0.002, 2.5)), sun.w); vc = vec4(col.rgb * s, col.a); }`,
+  `in vec4 vc; out vec4 o; void main() { o = vc; }`],
+  // light shafts: walk each line of sight through the shadow map, a quarter size, only at golden hour
+  shafts: [`layout(location=0) in vec2 pos; out vec2 uv; void main() { uv = vec2(pos.x * 0.5 + 0.5, 0.5 - pos.y * 0.5); gl_Position = vec4(pos, 0.0, 1.0); }`,
+  `in vec2 uv; out vec4 o; uniform sampler2D uDepth, uEmis; uniform float uShaft; ${GLSL_LIGHT}
+    void main() {
+      vec2 s = uv * scr.zw, tuv = vec2(uv.x, 1.0 - uv.y); vec3 c = texture(uEmis, tuv).rgb;
+      if (uShaft > 0.01) {
+        float end = clamp((0.5 - texture(uDepth, tuv).r) * 80.0, -11.0, 11.0), j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), a = 0.0, all = 0.0;
+        const int N = 22; float st = (11.0 - end) / float(N);
+        for (int k = 0; k < N; k++) {
+          float d = 11.0 - (float(k) + j) * st, f = 1.0 + cam.x * (cam.y / max(4.0, cam.y - d) - 1.0), rx = (s.x - scr.x) / (cam.z * f), v = -(s.y - scr.y) / (cam.z * f);
+          float ry = d * rot.z - v * rot.w, z = d * rot.w + v * rot.z; vec3 p = vec3(rx * rot.x + ry * rot.y + ctr.x, -rx * rot.y + ry * rot.x + ctr.y, z / cam.w + ctr.z);
+          float r = length(p.xy - 8.7), den = smoothstep(9.3, 7.0, r) * exp(-max(p.z - 1.5, 0.0) * 0.42) * step(1.0, p.z); if (den < 0.01) continue;
+          vec3 q = (shM * vec4(p.xy, p.z * cam.w, 1.0)).xyz * 0.5 + 0.5; a += den * shadowTap(q, vec2(0.0)) * st; all += den * st;
+        }
+        // what counts is how much of the mist on this line is lit, so gaps between the trees read as beams
+        c += sunCol() * mix(vec3(1.0), sk3.rgb, 0.4) * (1.0 - exp(-all * 0.26)) * smoothstep(0.3, 1.0, a / max(all, 0.01)) * uShaft * (end < -10.9 ? 0.04 : 0.46);
+      }
+      o = vec4(c, 1.0);
+    }`],
+  blur: [`layout(location=0) in vec2 pos; out vec2 uv; void main() { uv = pos * 0.5 + 0.5; gl_Position = vec4(pos, 0.0, 1.0); }`,
+  `in vec2 uv; out vec4 o; uniform sampler2D uTex; uniform vec2 uStep;
+    void main() { vec3 c = texture(uTex, uv).rgb * 0.227; c += (texture(uTex, uv + uStep * 1.385).rgb + texture(uTex, uv - uStep * 1.385).rgb) * 0.316; c += (texture(uTex, uv + uStep * 3.231).rgb + texture(uTex, uv - uStep * 3.231).rgb) * 0.0703; o = vec4(c, 1.0); }`],
+  add: [`layout(location=0) in vec2 pos; out vec2 uv; void main() { uv = pos * 0.5 + 0.5; gl_Position = vec4(pos, 0.0, 1.0); }`,
+  `in vec2 uv; out vec4 o; uniform sampler2D uTex; uniform float uK; void main() { o = vec4(texture(uTex, uv).rgb * uK, 0.0); }`],
 };
+// ---------- the ink recorder: canvas calls in, triangles out ----------
+// Speaks the part of the canvas language the drawings use. Each drawing is given a place in the world first
+// (INK.place), so its triangles know how far away they are: standing things lean on an upright card at their feet,
+// floating things lie flat on the water.
+const INK = (() => {
+  let f32 = new Float32Array(8 * 40000), u32 = new Uint32Array(f32.buffer), n = 0;
+  let m = [1, 0, 0, 1, 0, 0], st = [], subs = [], cur = null, d0 = 0, y0 = 0, k = 0, ax = 0, ay = 0, ah = 0, aw = 0, add = false, clipP = null;
+  const css = new Map();
+  const parse = s => {
+    if (typeof s !== "string") return s;
+    let c = css.get(s); if (c) return c;
+    if (s[0] === "#") c = s.length < 7 ? [17 * parseInt(s[1], 16), 17 * parseInt(s[2], 16), 17 * parseInt(s[3], 16), 1] : [...hex(s), 1];
+    else { const q = s.match(/[\d.]+/g).map(Number); c = [q[0], q[1], q[2], q[3] ?? 1]; }
+    if (css.size > 4000) css.clear(); css.set(s, c); return c;
+  };
+  const b8 = v => v <= 0 ? 0 : v >= 255 ? 255 : v | 0;
+  // premultiplied colour; "lighter" drawings add light, so they carry no cover of their own
+  const pack = (c, a = 1) => { const al = clamp((c[3] ?? 1) * ctx2.globalAlpha * a, 0, 1); return (b8(add ? 0 : al * 255) << 24 | b8(c[2] * al) << 16 | b8(c[1] * al) << 8 | b8(c[0] * al)) >>> 0; };
+  const vert = (x, y, c) => {
+    if ((n + 1) * 8 > f32.length) { const g = new Float32Array(f32.length * 2); g.set(f32); f32 = g; u32 = new Uint32Array(g.buffer); }
+    const o = n++ * 8; f32[o] = x; f32[o + 1] = y; f32[o + 2] = d0 + (y0 - y) * k; u32[o + 3] = c; f32[o + 4] = ax; f32[o + 5] = ay; f32[o + 6] = ah; f32[o + 7] = aw;
+  };
+  const X = (x, y) => m[0] * x + m[2] * y + m[4], Y = (x, y) => m[1] * x + m[3] * y + m[5];
+  const put = (x, y) => { if (!cur) subs.push(cur = []); cur.push([x, y]); };
+  const mul = (a, b, c, d, e, f) => { m = [m[0] * a + m[2] * b, m[1] * a + m[3] * b, m[0] * c + m[2] * d, m[1] * c + m[3] * d, m[0] * e + m[2] * f + m[4], m[1] * e + m[3] * f + m[5]]; };
+  const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const area = p => { let s = 0; for (let q = 0; q < p.length; q++) { const a = p[q], b = p[(q + 1) % p.length]; s += a[0] * b[1] - b[0] * a[1]; } return s; };
+  const convex = p => { let s = 0; for (let q = 0; q < p.length; q++) { const c = cross(p[q], p[(q + 1) % p.length], p[(q + 2) % p.length]); if (Math.abs(c) < 1e-3) continue; if (s && Math.sign(c) !== s) return false; s = Math.sign(c); } return true; };
+  // cut polygon p to the inside of convex polygon c
+  const cut = (p, c) => {
+    const s = Math.sign(area(c)) || 1;
+    for (let q = 0; q < c.length && p.length; q++) {
+      const a = c[q], b = c[(q + 1) % c.length], out = [];
+      for (let e = 0; e < p.length; e++) { const u = p[e], v = p[(e + 1) % p.length], du = cross(a, b, u) * s, dv = cross(a, b, v) * s; if (du >= 0) out.push(u); if (du * dv < 0) { const t = du / (du - dv); out.push([u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t]); } }
+      p = out;
+    }
+    return p;
+  };
+  const tris = (p, c) => {
+    if (p.length < 3) return;
+    if (p.length < 4 || convex(p)) { for (let q = 1; q < p.length - 1; q++) { vert(p[0][0], p[0][1], c); vert(p[q][0], p[q][1], c); vert(p[q + 1][0], p[q + 1][1], c); } return; }
+    const s = Math.sign(area(p)) || 1, id = p.map((_, q) => q); let guard = 0;
+    while (id.length > 3 && guard++ < 400) {
+      let cutOne = false;
+      for (let q = 0; q < id.length; q++) {
+        const a = p[id[(q + id.length - 1) % id.length]], b = p[id[q]], d = p[id[(q + 1) % id.length]];
+        if (cross(a, b, d) * s < -1e-6) continue;
+        let clear = true;
+        for (const w of id) { const v = p[w]; if (v === a || v === b || v === d) continue; if (cross(a, b, v) * s > 1e-6 && cross(b, d, v) * s > 1e-6 && cross(d, a, v) * s > 1e-6) { clear = false; break; } }
+        if (!clear) continue;
+        vert(a[0], a[1], c); vert(b[0], b[1], c); vert(d[0], d[1], c); id.splice(q, 1); cutOne = true; break;
+      }
+      if (!cutOne) break;
+    }
+    if (id.length === 3) for (const w of id) vert(p[w][0], p[w][1], c);
+  };
+  const shape = (p, c) => { if (!clipP) return tris(p, c); tris(convex(p) ? cut(clipP, p) : p, c); };
+  const area2 = (p, c) => { if (clipP) return tris(cut(clipP, p), c); vert(p[0][0], p[0][1], c); vert(p[1][0], p[1][1], c); vert(p[2][0], p[2][1], c); vert(p[0][0], p[0][1], c); vert(p[2][0], p[2][1], c); vert(p[3][0], p[3][1], c); };
+  const gradFill = (g, p) => {
+    if (g.r) { // soft round glow: rings of falling light
+      const steps = 5, seg = clamp(Math.ceil(Math.sqrt(g.r1) * 3), 12, 40), c0 = parse(g.s[0][1]), c1 = parse(g.s[g.s.length - 1][1]);
+      const col = q => { const e = (1 - q) * (1 - q); return pack([lerp(c1[0], c0[0], e), lerp(c1[1], c0[1], e), lerp(c1[2], c0[2], e), lerp(c1[3], c0[3], e)]); };
+      const cx = X(g.x, g.y), cy = Y(g.x, g.y), sc = Math.hypot(m[0], m[1]);
+      for (let r = 0; r < steps; r++) { const r0 = r / steps, r1 = (r + 1) / steps, A = col(r0), B = col(r1), R0 = r0 * g.r1 * sc, R1 = r1 * g.r1 * sc;
+        for (let q = 0; q < seg; q++) { const a = q / seg * 6.28319, b = (q + 1) / seg * 6.28319, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+          vert(cx + ca * R0, cy + sa * R0, A); vert(cx + ca * R1, cy + sa * R1, B); vert(cx + cb * R1, cy + sb * R1, B);
+          if (r) { vert(cx + ca * R0, cy + sa * R0, A); vert(cx + cb * R1, cy + sb * R1, B); vert(cx + cb * R0, cy + sb * R0, A); } } }
+      return;
+    }
+    tris(p, pack(parse(g.s[0][1])));
+  };
+  const line = (p, w, c, cap, closed) => {
+    if (p.length < 2) return;
+    const N = p.length, L = [], R = [], h = Math.max(w, 0.7) / 2;
+    for (let q = 0; q < N; q++) {
+      const a = q ? p[q - 1] : closed ? p[N - 2] : null, b = p[q], d = q < N - 1 ? p[q + 1] : closed ? p[1] : null;
+      let n1 = null, n2 = null;
+      if (a) { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; n1 = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; }
+      if (d) { const l = Math.hypot(d[0] - b[0], d[1] - b[1]) || 1; n2 = [-(d[1] - b[1]) / l, (d[0] - b[0]) / l]; }
+      let nx = n1 && n2 ? n1[0] + n2[0] : (n1 || n2)[0], ny = n1 && n2 ? n1[1] + n2[1] : (n1 || n2)[1];
+      const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l; const r = n1 && n2 ? h / Math.max(0.45, nx * n1[0] + ny * n1[1]) : h;
+      L.push([b[0] + nx * r, b[1] + ny * r]); R.push([b[0] - nx * r, b[1] - ny * r]);
+    }
+    for (let q = 0; q < N - 1; q++) area2([L[q], L[q + 1], R[q + 1], R[q]], typeof c === "function" ? c(q) : c);
+    if (cap === "round" && w > 1.6 && !closed && !clipP) for (const [o, s, e] of [[p[0], L[0], R[0]], [p[N - 1], R[N - 1], L[N - 1]]]) {
+      const a0 = Math.atan2(s[1] - o[1], s[0] - o[0]), fan = Array.from({ length: 6 }, (_, q) => [o[0] + Math.cos(a0 + q / 5 * Math.PI) * h, o[1] + Math.sin(a0 + q / 5 * Math.PI) * h]); tris(fan, typeof c === "function" ? c(s === L[0] ? 0 : N - 2) : c);
+    }
+  };
+  // a few pen strokes are all the lettering needs ("</>" over my desk and the z's of sleeping animals)
+  const PEN = { z: [[0, 0], [1, 0], [0, 1], [1, 1]], "<": [[0.9, 0], [0.1, 0.5], [0.9, 1]], ">": [[0.1, 0], [0.9, 0.5], [0.1, 1]], "/": [[0.75, -0.15], [0.25, 1.15]] };
+  const ctx2 = {
+    fillStyle: "#000", strokeStyle: "#000", lineWidth: 1, lineCap: "butt", lineJoin: "miter", globalAlpha: 1, font: "", textAlign: "",
+    set globalCompositeOperation(v) { add = v === "lighter"; }, get globalCompositeOperation() { return add ? "lighter" : "source-over"; },
+    beginPath() { subs = []; cur = null; }, closePath() { if (cur && cur.length) { cur.push(cur[0]); cur.closed = true; const s = cur[0]; cur = null; void s; } },
+    moveTo(x, y) { cur = null; put(X(x, y), Y(x, y)); }, lineTo(x, y) { put(X(x, y), Y(x, y)); },
+    quadraticCurveTo(a, b, x, y) {
+      const p = cur ? cur[cur.length - 1] : [X(a, b), Y(a, b)], ax2 = X(a, b), ay2 = Y(a, b), x2 = X(x, y), y2 = Y(x, y), s = clamp(Math.ceil(Math.sqrt(Math.abs(ax2 - p[0]) + Math.abs(ay2 - p[1]) + Math.abs(x2 - ax2) + Math.abs(y2 - ay2)) * 0.9), 2, 12);
+      for (let q = 1; q <= s; q++) { const t = q / s, u = 1 - t; put(u * u * p[0] + 2 * u * t * ax2 + t * t * x2, u * u * p[1] + 2 * u * t * ay2 + t * t * y2); }
+    },
+    arc(x, y, r, a0, a1, ccw) { ctx2.ellipse(x, y, r, r, 0, a0, a1, ccw); },
+    ellipse(x, y, rx, ry, rot, a0, a1) {
+      if (a1 < a0) a1 += Math.PI * 2; const R = Math.max(rx, ry) * Math.hypot(m[0], m[1]), s = Math.max(2, Math.ceil(clamp(Math.sqrt(R) * 4.2, 6, 44) * (a1 - a0) / 6.28319)), c = Math.cos(rot), sn = Math.sin(rot), full = a1 - a0 > 6.27;
+      for (let q = 0; q <= s; q++) { const a = a0 + (a1 - a0) * q / s, ex = Math.cos(a) * rx, ey = Math.sin(a) * ry, u = x + ex * c - ey * sn, v = y + ex * sn + ey * c; put(X(u, v), Y(u, v)); }
+      if (full) cur.closed = true;
+    },
+    rect(x, y, w, h) { cur = null; for (const [u, v] of [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]]) put(X(u, v), Y(u, v)); cur.closed = true; cur = null; },
+    fill() { const g = ctx2.fillStyle; for (const s of subs) { if (s.length < 3) continue; const a = s[0], b = s[s.length - 1], p = Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-3 ? s.slice(0, -1) : s; if (g.s) gradFill(g, p); else shape(p, pack(parse(g))); } },
+    stroke() { const g = ctx2.strokeStyle, w = ctx2.lineWidth * Math.hypot(m[0], m[1]);
+      for (const s of subs) { if (g.s) { const A = parse(g.s[0][1]), B = parse(g.s[1][1]), a = s[0], b = s[s.length - 1], N = 8, p = Array.from({ length: N + 1 }, (_, q) => [lerp(a[0], b[0], q / N), lerp(a[1], b[1], q / N)]); line(p, w, q => pack([A[0], A[1], A[2], lerp(A[3], B[3], q / N)]), "butt"); } else line(s, w, pack(parse(g)), ctx2.lineCap, s.closed); } },
+    fillRect(x, y, w, h) { const c = pack(parse(ctx2.fillStyle)); shape([[X(x, y), Y(x, y)], [X(x + w, y), Y(x + w, y)], [X(x + w, y + h), Y(x + w, y + h)], [X(x, y + h), Y(x, y + h)]], c); },
+    fillText(s, x, y) { const u = parseFloat(ctx2.font.match(/([\d.]+)px/)?.[1] || 10) * 0.5, c = pack(parse(ctx2.fillStyle)); let ox = x - s.length * u * 0.6;
+      for (const ch of s) { const pen = PEN[ch]; if (pen) line(pen.map(([a, b]) => [X(ox + a * u, y - u + b * u), Y(ox + a * u, y - u + b * u)]), Math.max(1, u * 0.24), c, "round"); ox += u * 1.2; } },
+    clip() { clipP = subs[0]; }, save() { st.push([m, clipP, add, ctx2.globalAlpha, ctx2.fillStyle, ctx2.strokeStyle, ctx2.lineWidth, ctx2.lineCap]); },
+    restore() { const s = st.pop(); if (s) [m, clipP, add, ctx2.globalAlpha, ctx2.fillStyle, ctx2.strokeStyle, ctx2.lineWidth, ctx2.lineCap] = s; },
+    translate(x, y) { mul(1, 0, 0, 1, x, y); }, scale(x, y) { mul(x, 0, 0, y, 0, 0); }, rotate(a) { const c = Math.cos(a), s = Math.sin(a); mul(c, s, -s, c, 0, 0); },
+    createRadialGradient(x0, y0, r0, x, y, r1) { return { r: true, x, y, r1, s: [], addColorStop(o, c) { this.s.push([o, c]); } }; },
+    createLinearGradient() { return { s: [], addColorStop(o, c) { this.s.push([o, c]); } }; },
+  };
+  return {
+    ctx: ctx2, get n() { return n; }, get data() { return f32.subarray(0, n * 8); }, reset() { n = 0; st.length = 0; clipP = null; add = false; m = [1, 0, 0, 1, 0, 0]; ctx2.globalAlpha = 1; },
+    // how: "up" stands at x, y, h; "flat" lies level there; "face" keeps one distance; "sky" is behind everything
+    place(x, y, h, how = "up", bias = 0) {
+      if (how === "sky") { d0 = -39.9; k = 0; aw = 0; return; }
+      const p = P(x, y, h), dd = depthKey(x, y, h); d0 = dd + bias; y0 = p[1]; k = 0; ax = x; ay = y; ah = h + 0.15; aw = how === "face" ? 0 : 1;
+      if (how === "up") { const q = P(x, y, h + 1), e = p[1] - q[1]; if (e > 4) k = (depthKey(x, y, h + 1) - dd) / e; }
+      if (how === "flat") { const q = P(x + sinY * 0.5, y + cosY * 0.5, h), e = p[1] - q[1]; if (Math.abs(e) > 0.5) k = (depthKey(x + sinY * 0.5, y + cosY * 0.5, h) - dd) / e; }
+    },
+  };
+})();
+
+// ---------- mesh building ----------
+// While CAP is set, face() and friends collect their shapes here instead of painting them.
+class MeshBuilder {
+  constructor(tris = 2000) { this.n = 0; this.alloc(tris * 3); this.bias = 0; this.kind = 0; }
+  alloc(v) { const b = new ArrayBuffer(v * 28), f = new Float32Array(b), u = new Uint8Array(b), i8 = new Int8Array(b); if (this.u) u.set(this.u.subarray(0, this.n * 28)); this.cap = v; this.f = f; this.u = u; this.i8 = i8; }
+  tri(a, b, c, nn, col, glow = 0, peak = 0) {
+    if (this.n + 3 > this.cap) this.alloc(this.cap * 2);
+    for (const p of [a, b, c]) {
+      const o = this.n++, q = o * 7, w = o * 28;
+      this.f[q] = p[0]; this.f[q + 1] = p[1]; this.f[q + 2] = p[2];
+      this.i8[w + 12] = Math.round(nn[0] * 127); this.i8[w + 13] = Math.round(nn[1] * 127); this.i8[w + 14] = Math.round(nn[2] * 127);
+      this.u[w + 16] = clamp(col[0], 0, 255); this.u[w + 17] = clamp(col[1], 0, 255); this.u[w + 18] = clamp(col[2], 0, 255); this.u[w + 19] = Math.round(clamp(glow || peak, 0, 1) * 255);
+      this.f[q + 5] = this.bias; this.u[w + 24] = this.kind;
+    }
+  }
+  face(pts, col, boost = 1) {
+    const [a, b, c] = pts, e1 = [b[0] - a[0], b[1] - a[1], (b[2] - a[2]) * ZU], e2 = [c[0] - a[0], c[1] - a[1], (c[2] - a[2]) * ZU];
+    let nn = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]; const l = Math.hypot(...nn) || 1; nn = nn.map(v => v / l);
+    const glow = boost > 1.25 ? 1 : 0, k = glow ? 1 : boost;
+    for (let q = 1; q < pts.length - 1; q++) this.tri(pts[0], pts[q], pts[q + 1], nn, col.map(v => v * k), glow);
+  }
+  bytes() { return this.u.subarray(0, this.n * 28); }
+}
+// flat shapes and thin bars in world space, for the parts the 2D painter draws as plain polygons and strokes
+const flat3 = (pts, col, glow) => { const a = pts[0], b = pts[1], c = pts[2], up = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) >= 0; CAP.face(up ? pts : [...pts].reverse(), col, glow ? 2 : 1); };
+const both3 = (pts, col, glow) => { CAP.face(pts, col, glow ? 2 : 1); CAP.face([...pts].reverse(), col, glow ? 2 : 1); };
+function bar3(a, b, w, col, glow, wb = w) {
+  const d = [b[0] - a[0], b[1] - a[1], (b[2] - a[2]) * ZU], l = Math.hypot(...d) || 1, t = d.map(v => v / l), s = Math.abs(t[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1];
+  let u = [t[1] * s[2] - t[2] * s[1], t[2] * s[0] - t[0] * s[2], t[0] * s[1] - t[1] * s[0]]; const ul = Math.hypot(...u); u = u.map(v => v / ul);
+  const v = [t[1] * u[2] - t[2] * u[1], t[2] * u[0] - t[0] * u[2], t[0] * u[1] - t[1] * u[0]];
+  const at = (p, q, r) => { const c = [[1, 1], [-1, 1], [-1, -1], [1, -1]][q % 4]; return [p[0] + (u[0] * c[0] + v[0] * c[1]) * r / 2, p[1] + (u[1] * c[0] + v[1] * c[1]) * r / 2, p[2] + (u[2] * c[0] + v[2] * c[1]) * r / 2 / ZU]; };
+  for (let q = 0; q < 4; q++) CAP.face([at(a, q, w), at(a, q + 1, w), at(b, q + 1, wb), at(b, q, wb)], col, glow ? 2 : 1);
+}
+// a faceted ball, squashed by sx, sy, sz (sz in height units before the island's own height scale)
+function ball3(x, y, z, sx, sy, sz, col, glow, seg = 10, rings = 6) {
+  const at = (r, s) => { const a = r / rings * Math.PI, b = s / seg * Math.PI * 2; return [x + Math.sin(a) * Math.cos(b) * sx, y + Math.sin(a) * Math.sin(b) * sy, z + Math.cos(a) * sz / ZU]; };
+  for (let r = 0; r < rings; r++) for (let s = 0; s < seg; s++) {
+    const a = at(r, s), b = at(r + 1, s), c = at(r + 1, s + 1), d = at(r, s + 1);
+    if (r === 0) CAP.face([a, b, c], col, glow ? 2 : 1); else if (r === rings - 1) CAP.face([a, b, d], col, glow ? 2 : 1); else CAP.face([a, b, c, d], col, glow ? 2 : 1);
+  }
+}
+// where a point sits on the ground mesh itself (the smooth height hf() can differ a little between its corners)
+const GRID = (() => { let cells = null; const n = 42, s = MAP.size / n;
+  return (x, y) => {
+    if (!cells) { cells = Array.from({ length: n * n }, () => []); for (const t of tris) { const v = t.v.map(q => verts[q]), i0 = Math.floor((Math.min(...v.map(p => p.x)) - MAP.o) / s), i1 = Math.floor((Math.max(...v.map(p => p.x)) - MAP.o) / s), j0 = Math.floor((Math.min(...v.map(p => p.y)) - MAP.o) / s), j1 = Math.floor((Math.max(...v.map(p => p.y)) - MAP.o) / s); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) cells[j * n + i].push(t); } }
+    for (const t of cells[Math.floor((y - MAP.o) / s) * n + Math.floor((x - MAP.o) / s)] || []) {
+      const [a, b, c] = t.v.map(q => verts[q]), D = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y), u = ((b.y - c.y) * (x - c.x) + (c.x - b.x) * (y - c.y)) / D, v = ((c.y - a.y) * (x - c.x) + (a.x - c.x) * (y - c.y)) / D, w = 1 - u - v;
+      if (u >= -1e-6 && v >= -1e-6 && w >= -1e-6) return { h: u * a.h + v * b.h + w * c.h, t };
+    }
+    return null;
+  }; })();
+const meshH = (x, y) => GRID(x, y)?.h ?? hf(x, y);
+
+// ---------- set-up ----------
 (function initGL() {
   let want = null;
   try { const q = new URLSearchParams(location.search).get("gl"); if (q === "0") want = false; if (q === "1") want = true; } catch (_) {}
   if (want === false) return;
   const c = document.createElement("canvas");
-  const g = c.getContext("webgl", { alpha: true, antialias: true, premultipliedAlpha: true, depth: true });
+  const g = c.getContext("webgl2", { alpha: false, antialias: true, depth: true, powerPreference: "high-performance" });
   if (!g) return;
-  const inst = g.getExtension("ANGLE_instanced_arrays");
-  if (!inst) return;
   if (want !== true) {
-    // software WebGL is slower than the 2D canvas, so keep the 2D path there
+    // software WebGL is slower than the 2D canvas, so keep the 2D painter there
     const dbg = g.getExtension("WEBGL_debug_renderer_info"), r = dbg ? String(g.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : "";
     if (/swiftshader|llvmpipe|software|basic render/i.test(r)) return;
   }
-  const sh = (type, src) => { const o = g.createShader(type); g.shaderSource(o, src); g.compileShader(o); if (!g.getShaderParameter(o, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(o)); return o; };
   try {
-    for (const [name, [vs, fs]] of Object.entries(GL_SRC)) {
-      const prog = g.createProgram(); g.attachShader(prog, sh(g.VERTEX_SHADER, vs)); g.attachShader(prog, sh(g.FRAGMENT_SHADER, fs));
-      g.bindAttribLocation(prog, 0, (vs.match(/attribute vec\d (pos|tpl);/) || [])[1] || "pos"); g.linkProgram(prog);
-      if (!g.getProgramParameter(prog, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(prog));
-      const P2 = { prog, u: {}, a: {} };
-      for (let k = 0, n = g.getProgramParameter(prog, g.ACTIVE_UNIFORMS); k < n; k++) { const nm = g.getActiveUniform(prog, k).name; P2.u[nm] = g.getUniformLocation(prog, nm); }
-      for (let k = 0, n = g.getProgramParameter(prog, g.ACTIVE_ATTRIBUTES); k < n; k++) { const nm = g.getActiveAttrib(prog, k).name; P2.a[nm] = g.getAttribLocation(prog, nm); }
-      GL[name] = P2;
+    const sh = (type, src) => { const o = g.createShader(type); g.shaderSource(o, GLSL_FRAME + src); g.compileShader(o); return o; };
+    const made = Object.entries(GL_SRC).map(([name, [vs, fs]]) => { const prog = g.createProgram(), a = sh(g.VERTEX_SHADER, vs), b = sh(g.FRAGMENT_SHADER, fs); g.attachShader(prog, a); g.attachShader(prog, b); g.linkProgram(prog); return [name, prog, a, b]; });
+    for (const [name, prog, a, b] of made) {
+      if (!g.getProgramParameter(prog, g.LINK_STATUS)) throw new Error(name + ": " + (g.getShaderInfoLog(a) || g.getShaderInfoLog(b) || g.getProgramInfoLog(prog)));
+      const u = {}; for (let k = 0, n = g.getProgramParameter(prog, g.ACTIVE_UNIFORMS); k < n; k++) { const nm = g.getActiveUniform(prog, k).name; const l = g.getUniformLocation(prog, nm); if (l) u[nm] = l; }
+      const bi = g.getUniformBlockIndex(prog, "Frame"); if (bi !== g.INVALID_INDEX) g.uniformBlockBinding(prog, bi, 0);
+      g.useProgram(prog); for (const [nm, unit] of Object.entries({ uShadow: 0, uAO: 1, uGround: 2, uNoise: 3, uFlow: 4, uRefl: 5, uDepth: 6, uEmis: 7, uTex: 7, uTopH: 7, uShadowV: 8 })) if (u[nm]) g.uniform1i(u[nm], unit);
+      GL.p[name] = { prog, u };
     }
   } catch (e) { console.warn("Koi Valley: WebGL off", e); return; }
-  GL.g = g; GL.inst = inst;
-  const buf = (data, usage = g.STATIC_DRAW) => { const b = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, b); g.bufferData(g.ARRAY_BUFFER, data, usage); return b; };
-  GL.buf = buf;
-  // ground: three corners per triangle, a flat colour each
-  const all = under.concat(tris), pos = new Float32Array(all.length * 9);
-  all.forEach((t, k) => t.v.forEach((vi, m) => { const v = verts[vi]; pos[k * 9 + m * 3] = v.x; pos[k * 9 + m * 3 + 1] = v.y; pos[k * 9 + m * 3 + 2] = v.h; }));
-  const kp = new Float32Array(all.length * 9), kb = new Float32Array(all.length * 9);
-  all.forEach((t, k) => { const code = k < under.length ? 1 : t.role === "bed" ? 2 : t.role === "shore" ? 3 : 0; for (let m = 0; m < 3; m++) { kp.set([t.cx, t.cy, t.ch], k * 9 + m * 3); kb[k * 9 + m * 3 + 2] = code; } });
-  GL.ground = { list: all, n: all.length * 3, pos: buf(pos), kp: buf(kp), kb: buf(kb), col: g.createBuffer(), cols: new Uint8Array(all.length * 9) };
-  // shape templates: a leaf outline in 4 steps per side (s along the leaf, q across), and a 12-sided ellipse
-  const leafT = [], ring = [];
-  for (let k = 0; k < 4; k++) {
-    const s0 = -1 + k * 0.5, s1 = s0 + 0.5, q0 = (1 - s0 * s0) / 2, q1 = (1 - s1 * s1) / 2;
-    leafT.push(s0, q0, s1, q1, s0, -q0, s0, -q0, s1, q1, s1, -q1);
-  }
-  for (let k = 0; k < 12; k++) { const a0 = k / 12 * Math.PI * 2, a1 = (k + 1) / 12 * Math.PI * 2; ring.push(0, 0, Math.cos(a0), Math.sin(a0), Math.cos(a1), Math.sin(a1)); }
-  GL.leafT = { b: buf(new Float32Array(leafT)), n: leafT.length / 2 };
-  GL.ringT = { b: buf(new Float32Array(ring)), n: ring.length / 2 };
-  GL.lineT = { b: buf(new Float32Array([0, -1, 1, -1, 1, 1, 0, -1, 1, 1, 0, 1])), n: 6 };
-  // a square and the top half of a disc, for mushrooms
-  GL.boxT = { b: buf(new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1])), n: 6 };
-  { const half = []; for (let k = 0; k < 8; k++) { const a0 = Math.PI + k / 8 * Math.PI, a1 = a0 + Math.PI / 8; half.push(0, 0, Math.cos(a0), Math.sin(a0), Math.cos(a1), Math.sin(a1)); } GL.halfT = { b: buf(new Float32Array(half)), n: half.length / 2 }; }
-  // pond: a fan from the middle to the shoreline, and the rim as 120 short strokes
-  { const fan = [], pa = [], pb = [];
-    SHORE.forEach(([x, y], k) => { const [x1, y1] = SHORE[(k + 1) % SHORE.length]; fan.push(LAKE.cx, LAKE.cy, WATER_H, x, y, WATER_H, x1, y1, WATER_H); pa.push(x, y, WATER_H); pb.push(x1, y1, WATER_H); });
-    GL.pond = { fan: buf(new Float32Array(fan)), n: fan.length / 3, pa: buf(new Float32Array(pa)), pb: buf(new Float32Array(pb)), wf: buf(new Float32Array(SHORE.length).fill(1.2)), col: buf(new Uint8Array(SHORE.length * 3)), cols: new Uint8Array(SHORE.length * 3), nRim: SHORE.length }; }
-  // the sky moves to its own canvas underneath; the scene canvas on top keeps all the pointer handling
-  const sky = document.createElement("canvas");
-  for (const el of [sky, c]) { el.setAttribute("aria-hidden", "true"); Object.assign(el.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none" }); cv.parentNode.insertBefore(el, cv); }
-  cv.style.position = "relative";
-  GL.cv = c; GL.sky = sky; GL.skyCtx = sky.getContext("2d"); GL.on = true;
-  c.addEventListener("webglcontextlost", e => { e.preventDefault(); GL.on = false; c.remove(); sky.remove(); cv.style.position = ""; });
+  GL.g = g; GL.cv = c; GL.on = true;
+  GL.ubo = g.createBuffer(); GL.frame = new Float32Array(4 * (15 + 8 + 8 + 4)); g.bindBuffer(g.UNIFORM_BUFFER, GL.ubo); g.bufferData(g.UNIFORM_BUFFER, GL.frame.byteLength, g.DYNAMIC_DRAW); g.bindBufferBase(g.UNIFORM_BUFFER, 0, GL.ubo);
+  c.setAttribute("aria-hidden", "true"); Object.assign(c.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none" });
+  cv.parentNode.insertBefore(c, cv);
+  // the old canvas stays on top as the invisible sheet that takes taps and drags
+  cv.style.position = "relative"; cv.style.opacity = "0";
+  c.addEventListener("webglcontextlost", e => { e.preventDefault(); GL.on = false; c.remove(); cv.style.opacity = ""; resize(); });
 })();
-function glSize() {
-  for (const c of [GL.cv, GL.sky]) if (c.width !== cv.width || c.height !== cv.height) { c.width = cv.width; c.height = cv.height; }
+const glBuf = (data, usage) => { const g = GL.g, b = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, b); if (data) g.bufferData(g.ARRAY_BUFFER, data, usage || g.STATIC_DRAW); return b; };
+// a vertex layout: [slot, buffer, size, type, normalised, stride, offset, per-instance]
+function glVao(list, index) {
+  const g = GL.g, v = g.createVertexArray(); g.bindVertexArray(v);
+  for (const [loc, b, size, type, norm, stride = 0, off = 0, div = 0] of list) { g.bindBuffer(g.ARRAY_BUFFER, b); g.enableVertexAttribArray(loc); g.vertexAttribPointer(loc, size, type, !!norm, stride, off); if (div) g.vertexAttribDivisor(loc, div); }
+  if (index) g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, index);
+  g.bindVertexArray(null); return v;
 }
-// Which trees the graphics card draws: all but the swing's maple (its branch and ropes belong to the swing)
-const glTree = t => !t.gone && !t.swing;
-// Tree shapes in world space, the same maths as drawTree(); rebuilt when the season changes
-function glBuildTrees() {
-  const g = GL.g, solids = [], shadows = [], shadowT = [], leaves = [], lines = [], marks = [];
+const meshVao = b => { const g = GL.g, F = g.FLOAT, U = g.UNSIGNED_BYTE; return glVao([[0, b, 3, F, 0, 28, 0], [1, b, 3, g.BYTE, 1, 28, 12], [2, b, 4, U, 1, 28, 16], [3, b, 1, F, 0, 28, 20], [4, b, 4, U, 1, 28, 24]]); };
+function glTex(unit, w, h, ifmt, fmt, type, data, o = {}) {
+  const g = GL.g, t = g.createTexture(); g.activeTexture(g.TEXTURE0 + unit); g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, ifmt, w, h, 0, fmt, type, data);
+  const f = o.near ? g.NEAREST : g.LINEAR, wr = o.repeat ? g.REPEAT : g.CLAMP_TO_EDGE;
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, f); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, o.mip ? g.LINEAR_MIPMAP_LINEAR : f); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, wr); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, wr);
+  if (o.compare) g.texParameteri(g.TEXTURE_2D, g.TEXTURE_COMPARE_MODE, g.COMPARE_REF_TO_TEXTURE);
+  if (o.mip) g.generateMipmap(g.TEXTURE_2D);
+  return t;
+}
+function glTarget(color, depth, rb) {
+  const g = GL.g, f = g.createFramebuffer(); g.bindFramebuffer(g.FRAMEBUFFER, f);
+  if (color) g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, color, 0); else { g.drawBuffers([g.NONE]); g.readBuffer(g.NONE); }
+  if (depth) g.framebufferTexture2D(g.FRAMEBUFFER, g.DEPTH_ATTACHMENT, g.TEXTURE_2D, depth, 0);
+  if (rb) { const r = g.createRenderbuffer(); g.bindRenderbuffer(g.RENDERBUFFER, r); g.renderbufferStorage(g.RENDERBUFFER, g.DEPTH_COMPONENT16, rb[0], rb[1]); g.framebufferRenderbuffer(g.FRAMEBUFFER, g.DEPTH_ATTACHMENT, g.RENDERBUFFER, r); f.rb = r; }
+  g.bindFramebuffer(g.FRAMEBUFFER, null); return f;
+}
+const GL_PHONE = () => W < 640;
+function glInit() {
+  const g = GL.g, F = g.FLOAT, U = g.UNSIGNED_BYTE;
+  GL.ready = true;
+  GL.quad = glVao([[0, glBuf(new Float32Array([-1, -1, 3, -1, -1, 3])), 2, F]]);
+  // soft tileable noise: height, its slope (for ripples), and a second height
+  { const n = 256, A = new Float32Array(n * n), B = new Float32Array(n * n), px = new Uint8Array(n * n * 4);
+    for (const [T, sd] of [[A, 1], [B, 57]]) for (let o = 0, f = 4, a = 0.5; o < 5; o++, f *= 2, a *= 0.55) {
+      const L = Float32Array.from({ length: f * f }, (_, q) => hash(q % f + sd * 3.7 + o * 11, (q / f | 0) + sd));
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = x / n * f, v = y / n * f, i = u | 0, j = v | 0, s = u - i, t = v - j, ss = s * s * (3 - 2 * s), tt = t * t * (3 - 2 * t), i1 = (i + 1) % f, j1 = (j + 1) % f;
+        T[y * n + x] += a * lerp(lerp(L[j * f + i], L[j * f + i1], ss), lerp(L[j1 * f + i], L[j1 * f + i1], ss), tt); } }
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const q = y * n + x, dx = A[y * n + (x + 1) % n] - A[y * n + (x + n - 1) % n], dy = A[((y + 1) % n) * n + x] - A[((y + n - 1) % n) * n + x]; px[q * 4] = clamp((A[q] / 1.05 - 0.5) * 1.5 + 0.5, 0, 1) * 255; px[q * 4 + 1] = clamp(0.5 + dx * 5, 0, 1) * 255; px[q * 4 + 2] = clamp(0.5 + dy * 5, 0, 1) * 255; px[q * 4 + 3] = clamp((B[q] / 1.05 - 0.5) * 1.5 + 0.5, 0, 1) * 255; }
+    GL.noise = glTex(3, n, n, g.RGBA8, g.RGBA, U, px, { repeat: true, mip: true }); }
+  // flow map of the pond: a slow turn around the middle that follows the banks, plus the push where the stream comes in
+  { const n = 64, px = new Uint8Array(n * n * 4), e = RIBBON[RIBBON.length - 1], ex = (e.x - LAKE.cx) / LAKE.rx, ey = (e.y - LAKE.cy) / LAKE.ry;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = ((i + 0.5) / n - 0.5) / 0.4, y = ((j + 0.5) / n - 0.5) / 0.4, r = Math.hypot(x, y), s = 0.55 * Math.max(0, 1 - r * r * 0.7) * r;
+      let fx = -y / (r || 1) * s, fy = x / (r || 1) * s; const d = Math.hypot(x - ex, y - ey), p = 0.8 * Math.exp(-d * 1.5); fx += (x - ex) / (d || 1) * p; fy += (y - ey) / (d || 1) * p;
+      px.set([(clamp(fx, -1, 1) * 0.5 + 0.5) * 255, (clamp(fy, -1, 1) * 0.5 + 0.5) * 255, 0, 255], (j * n + i) * 4); }
+    GL.flow = glTex(4, n, n, g.RGBA8, g.RGBA, U, px); }
+  // shadow map, height pictures, contact shading
+  const sm = GL.smN = GL_PHONE() ? 1024 : 2048, D = [g.DEPTH_COMPONENT24, g.DEPTH_COMPONENT, g.UNSIGNED_INT];
+  GL.shadow = glTex(0, sm, sm, ...D, null, { compare: true }); GL.shadowF = glTarget(null, GL.shadow);
+  // the same map as plain depth, for the shaders that compare by themselves
+  { const s = g.createSampler(); g.samplerParameteri(s, g.TEXTURE_MIN_FILTER, g.NEAREST); g.samplerParameteri(s, g.TEXTURE_MAG_FILTER, g.NEAREST); g.samplerParameteri(s, g.TEXTURE_COMPARE_MODE, g.NONE); g.bindSampler(8, s); g.activeTexture(g.TEXTURE8); g.bindTexture(g.TEXTURE_2D, GL.shadow); }
+  GL.ground = glTex(2, MAP.n, MAP.n, ...D, null, { near: true }); GL.groundF = glTarget(null, GL.ground);
+  GL.topH = glTex(7, MAP.n, MAP.n, ...D, null, { near: true }); GL.topF = glTarget(null, GL.topH);
+  GL.ao = glTex(1, MAP.n, MAP.n, g.RGBA8, g.RGBA, U, null); GL.aoF = glTarget(GL.ao);
+  // leaf outline in 4 steps per side, a 12-sided disc, a tuft of three blades, a square
+  const leafT = [], ring = [0, 0]; for (let k = 0; k <= 4; k++) { const s = -1 + k * 0.5, q = (1 - s * s) / 2; leafT.push(s, q, s, -q); }
+  GL.leafT = glBuf(new Float32Array(leafT)); for (let k = 0; k <= 12; k++) ring.push(Math.cos(k / 12 * 6.28319), Math.sin(k / 12 * 6.28319)); GL.ringT = glBuf(new Float32Array(ring));
+  const tuft = []; for (const q of [-1, 0, 1]) tuft.push(-1, 0, q, 1, 0, q, 0, 1 - Math.abs(q) * 0.15, q); GL.tuftT = glBuf(new Float32Array(tuft));
+  GL.boxT = glBuf(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]));
+  { const half = [0, 0]; for (let k = 0; k <= 8; k++) { const a = Math.PI + k / 8 * Math.PI; half.push(Math.cos(a), Math.sin(a)); } GL.halfT = glBuf(new Float32Array(half)); }
+  { const d = [0, 0]; for (let k = 0; k <= 48; k++) d.push(Math.cos(k / 48 * 6.28319), Math.sin(k / 48 * 6.28319)); GL.pond = glVao([[0, glBuf(new Float32Array(d)), 2, F]]); GL.pondN = 50; }
+  // stream ribbon: 5 points across so the edges can fade
+  { const v = []; let len = 0; const R = RIBBON, row = k => { const a = R[k], q = R[Math.min(k + 1, R.length - 1)], p = R[Math.max(k - 1, 0)], st = clamp((p.h - q.h) / (Math.hypot(q.x - p.x, q.y - p.y) || 0.01) / 2.4, 0, 1); if (k) len += Math.hypot(a.x - p.x, a.y - p.y, (a.h - p.h) * ZU);
+      return [-1, -0.5, 0, 0.5, 1].map(u => [a.x + a.nx * a.w * 1.25 * u, a.y + a.ny * a.w * 1.25 * u, a.h, u, len, st, smooth(0, 3, k)]); };
+    let A = row(0); for (let k = 1; k < R.length; k++) { const B = row(k); for (let q = 0; q < 4; q++) v.push(...A[q], ...A[q + 1], ...B[q], ...B[q], ...A[q + 1], ...B[q + 1]); A = B; }
+    const b = glBuf(new Float32Array(v)); GL.river = glVao([[0, b, 3, F, 0, 28, 0], [1, b, 4, F, 0, 28, 12]]); GL.riverN = v.length / 7; }
+  // mist: kind 0 lies under and around the island, 1 over the low ground and pond, 2 is spray where the stream lands
+  { const v = [], few = GL_PHONE(), e = RIBBON[RIBBON.length - 1];
+    for (let k = 0; k < (few ? 9 : 16); k++) { const a = k / (few ? 9 : 16) * 6.283 + hash(k, 3), r = 5.5 + hash(k, 5) * 4.5; v.push(ICX + Math.cos(a) * r, ICY + Math.sin(a) * r, -4.6 - hash(k, 7) * 5, hash(k, 1), 3.4 + hash(k, 9) * 2.2, 2.2 + hash(k, 2), 0, 0.05); }
+    for (let k = 0; k < (few ? 9 : 18); k++) { const a = hash(k, 13) * 6.283, r = k % 3 ? 5 + hash(k, 15) * 3.4 : hash(k, 15) * 2.4, x = (k % 3 ? ICX : LAKE.cx) + Math.cos(a) * r, y = (k % 3 ? ICY : LAKE.cy) + Math.sin(a) * r; v.push(x, y, Math.max(WATER_H, Math.min(4, insideIsland(x, y) ? hf(x, y) : 1)) + 0.35, hash(k, 11), 1.5 + hash(k, 19) * 1.3, 0.8 + hash(k, 12) * 0.5, 1, 0.07); }
+    for (let k = 0; k < 7; k++) v.push(e.x + (hash(k, 23) - 0.5) * 0.4, e.y + (hash(k, 25) - 0.5) * 0.4, WATER_H + 0.12 + hash(k, 22) * 0.35, hash(k, 21), 0.22 + hash(k, 27) * 0.16, 0.3 + hash(k, 28) * 0.2, 2, 0.35);
+    const b = glBuf(new Float32Array(v)); GL.mist = glVao([[0, GL.boxT, 2, F], [1, b, 4, F, 0, 32, 0, 1], [2, b, 4, F, 0, 32, 16, 1]]); GL.mistN = v.length / 8; }
+  GL.dynB = glBuf(); GL.dyn = meshVao(GL.dynB); GL.dynM = new MeshBuilder(1500);
+  GL.inkB = glBuf(); GL.ink = glVao([[0, GL.inkB, 3, F, 0, 32, 0], [1, GL.inkB, 4, U, 1, 32, 12], [2, GL.inkB, 4, F, 0, 32, 16]]);
+}
+// ground, buildings and every tree's wood as one mesh; leaves, grass and small ground things as instances
+function glBuildSeason() {
+  const g = GL.g, F = g.FLOAT, U = g.UNSIGNED_BYTE;
+  const M = new MeshBuilder(6000);
+  for (const t of tris) { const v = t.v.map(q => { const p = verts[q]; return [p.x, p.y, p.h]; }); M.kind = t.role === "bed" ? 3 : 1; M.tri(...v, t.n, t.col, 0, t.peak || 0); }
+  GL.topN = M.n;
+  M.kind = 2; for (const t of under) M.tri(...t.v.map(q => { const p = verts[q]; return [p.x, p.y, p.h]; }), t.n, t.col);
+  GL.landN = M.n; M.kind = 0;
+  CAP = M; INKON = true; const pc = ctx; ctx = INK.ctx;
+  // wood of the trees
+  const leaves = [];
   for (const t of trees) {
-    if (!glTree(t)) continue;
-    const k = t.s * 2.78, R0 = t.s * Math.SQRT2;
-    { const x = t.i + 0.05, y = t.j + 0.05, r = (t.kind === "ginkgo" ? 0.17 : t.kind === "bush" ? 0.2 : 0.24) * t.s;
-      for (let q = 0; q < 12; q++) { const a0 = q / 12 * Math.PI * 2, a1 = (q + 1) / 12 * Math.PI * 2; shadows.push(x, y, t.h, x + Math.cos(a1) * r, y + Math.sin(a1) * r, t.h, x + Math.cos(a0) * r, y + Math.sin(a0) * r, t.h); shadowT.push(t); } }
-    const lx = t.lean * t.s * 1.4, ly = t.lean * t.s * 0.6;
-    // leafy trees draw their wood between the leaves behind and in front of the crown's middle; pines keep depth
-    const woodMid = ["maple", "ginkgo", "birch", "bare"].includes(t.kind) ? k * 0.5 : -1;
-    const solid = (list, c, col, boost) => {
-      for (const tri of list) {
-        const [a, b, d] = tri, e1 = [b[0] - a[0], b[1] - a[1], (b[2] - a[2]) * ZU], e2 = [d[0] - a[0], d[1] - a[1], (d[2] - a[2]) * ZU];
-        const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-        const m = [(a[0] + b[0] + d[0]) / 3 - c[0], (a[1] + b[1] + d[1]) / 3 - c[1], ((a[2] + b[2] + d[2]) / 3 - c[2]) * ZU];
-        const out = n[0] * m[0] + n[1] * m[1] + n[2] * m[2] >= 0, nl = Math.hypot(...n) || 1;
-        const pts = out ? [a, b, d] : [a, d, b], nn = (out ? n : n.map(v => -v)).map(v => v / nl);
-        solids.push({ pts, n: nn, col, boost, t, mid: woodMid });
-      }
-    };
-    const trunk = (z, col, w) => {
-      const r0 = w * R0 * 0.36, r1 = r0 * 0.55, zt = t.h + z * k, tx = t.i + lx, ty = t.j + ly, list = [];
-      const B = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [t.i + a * r0, t.j + b * r0, t.h - 0.02]);
-      const T = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [tx + a * r1, ty + b * r1, zt]);
-      for (let q = 0; q < 4; q++) { const q1 = (q + 1) % 4; list.push([B[q], B[q1], T[q1]], [B[q], T[q1], T[q]]); }
-      solid(list, [(t.i + tx) / 2, (t.j + ty) / 2, (t.h + zt) / 2], col, 1);
-      return [tx, ty, zt];
-    };
+    if (t.gone) continue;
+    const k = t.s * 2.78, R0 = t.s * Math.SQRT2, lx = t.lean * t.s * 1.4, ly = t.lean * t.s * 0.6, foot = Math.min(t.h, meshH(t.i, t.j)) - 0.06;
+    const trunk = (z, col, w) => { const top = [t.i + lx, t.j + ly, t.h + z * k], r = w * R0 * 0.72; bar3([t.i, t.j, foot], top, r, col, false, r * 0.6); return top; };
     const blobs = top => {
-      const bs = SEASON === "winter" ? 0.82 : 1;
-      if (!t.leaves) t.leaves = makeLeaves(t);
-      const cl = t.blobs.map(([bx, bz, br, col, ry], q) => {
-        const a = hash(t.i * 5.1 + q, t.j * 2.3 - q) * 6.28, off = Math.abs(bx) * R0, R = br * R0 * bs * 1.05;
-        return { x: t.i + Math.cos(a) * off + lx * bz * 2, y: t.j + Math.sin(a) * off + ly * bz * 2, z: t.h + bz * k, R, Hh: R * (ry || 1) / ZU * 0.8, col };
-      });
-      for (const L of t.leaves) { const c = cl[L.q]; leaves.push({ x: c.x + L.dx * c.R, y: c.y + L.dy * c.R, z: c.z + L.dz * c.Hh, s: L.s * c.R, rot: L.rot, L, col: c.col, t }); }
-      if (top) for (const c of cl) lines.push({ a: top, b: [c.x, c.y, c.z - c.Hh * 0.25], wf: t.s * 0.028, t, mid: k * 0.5 });
+      const bs = SEASON === "winter" ? 0.82 : 1; if (!t.leaves) t.leaves = makeLeaves(t);
+      const cl = t.blobs.map(([bx, bz, br, col, ry], q) => { const a = hash(t.i * 5.1 + q, t.j * 2.3 - q) * 6.28, off = Math.abs(bx) * R0, R = br * R0 * bs * 1.05; return { x: t.i + Math.cos(a) * off + lx * bz * 2, y: t.j + Math.sin(a) * off + ly * bz * 2, z: t.h + bz * k, R, Hh: R * (ry || 1) / ZU * 0.8, col }; });
+      for (const L of t.leaves) { const c = cl[L.q]; leaves.push(c.x + L.dx * c.R, c.y + L.dy * c.R, c.z + L.dz * c.Hh, L.s * c.R, L.dx * L.out, L.dy * L.out, L.dz * L.out, L.rot, ...c.col, 128 + L.j / 0.14 * 250); }
+      if (top) for (const c of cl) bar3(top, [c.x, c.y, c.z - c.Hh * 0.25], t.s * 0.032, C.bark.map(v => v * 0.85), false, t.s * 0.018);
     };
     if (t.kind === "maple") blobs(trunk(0.36, C.bark, 0.07));
     else if (t.kind === "ginkgo") blobs(trunk(0.42, C.bark, 0.055));
-    else if (t.kind === "birch") { const top = trunk(0.72, [230, 226, 216], 0.05); marks.push({ t, top }); blobs(top); }
     else if (t.kind === "bush") blobs(null);
     else if (t.kind === "bare") blobs(trunk(0.55, [92, 66, 50], 0.05));
-    else {
-      const col = t.pcol, L = t.layers, n = 7, a0 = hash(t.i, t.j) * 6.28;
-      trunk(0.2, C.bark, 0.05);
-      for (let q = 0; q < L; q++) {
-        const z0 = t.h + (0.12 + q * 0.6 / L) * k, z1 = z0 + (0.36 * 3 / L + 0.04) * k, w = (0.27 - q * (0.18 / L)) * R0;
-        const lc = SEASON === "winter" ? mix(col, [236, 240, 246], q === L - 1 ? 0.8 : 0.32) : col;
-        const apex = [t.i + lx * q / L, t.j + ly * q / L, z1], rim = Array.from({ length: n }, (_, m) => { const a = a0 + q * 0.4 + m / n * Math.PI * 2, j = 0.88 + 0.24 * hash(t.i * 3 + m, t.j + q); return [t.i + Math.cos(a) * w * j, t.j + Math.sin(a) * w * j, z0 - 0.04 * k]; });
-        const c = [t.i, t.j, z0 + 0.0001], list = [];
-        for (let m = 0; m < n; m++) list.push([apex, rim[m], rim[(m + 1) % n]], [c, rim[(m + 1) % n], rim[m]]);
-        solid(list, [t.i, t.j, (z0 + z1) / 2], lc, 1.02);
-      }
+    else if (t.kind === "birch") { const top = trunk(0.72, [230, 226, 216], 0.05), r = 0.05 * R0 * 0.72 * 1.1;
+      for (const q of [0.2, 0.38, 0.5, 0.68, 0.82]) { const at = u => [lerp(t.i, top[0], u), lerp(t.j, top[1], u), lerp(foot, top[2], u)]; bar3(at(q), at(q + 0.014), r * (1 - 0.38 * q), [60, 52, 50]); }
+      blobs(top); }
+    else { M.kind = 4; drawPine(t); M.kind = 0; }
+    if (t.swing) drawSwingBranch(t.swing);
+  }
+  // buildings and props; a small bias keeps their feet clear of the ground mesh
+  const put = (bias, fn) => { M.bias = bias; fn(); M.bias = 0; };
+  for (const m of MARKS) put(0.1, () => drawMark(m));
+  put(0.25, () => { for (let q = 0; q < 10; q++) drawRunwaySeg(q, 10); }); put(0.1, drawTower);
+  put(0.18, () => drawDeskSpot()); put(0.18, drawMiniPond); put(0.1, drawDockParts);
+  for (const s2 of STONES) put(0.12, () => drawStone(s2));
+  put(0.12, () => { drawZen(); ZEN_ROCKS.forEach((_, k) => drawZenRock(k)); drawZenFront(); });
+  if (SEASON === "winter") { if (XMAS) put(0.05, () => { M.kind = 4; bar3([XMAS.i, XMAS.j, XMAS.h - 0.1], [XMAS.i, XMAS.j, XMAS.h + 0.5], 0.09, C.bark); drawPine(XMAS); M.kind = 0; }); put(0.1, drawChimneyBox); if (SNOWMAN) put(0.05, () => snowman3(SNOWMAN)); }
+  if (SEASON === "autumn") for (const p of PUMPKINS) put(0.08, () => pumpkin3(p));
+  ctx = pc; INKON = false; CAP = null;
+  const up = (k, data) => { if (!GL[k]) GL[k] = glBuf(); g.bindBuffer(g.ARRAY_BUFFER, GL[k]); g.bufferData(g.ARRAY_BUFFER, data, g.STATIC_DRAW); return GL[k]; };
+  up("meshB", M.bytes()); GL.meshN = M.n; if (!GL.mesh) GL.mesh = meshVao(GL.meshB);
+  // instances as 48-byte rows: two vec4s and a colour
+  const rows = (k, list, stride) => { const n = list.length / stride, b = new ArrayBuffer(n * 36), f = new Float32Array(b), u = new Uint8Array(b);
+    for (let q = 0; q < n; q++) { for (let m = 0; m < stride - 4; m++) f[q * 9 + m] = list[q * stride + m]; for (let m = 0; m < 4; m++) u[q * 36 + 32 + m] = clamp(list[q * stride + stride - 4 + m], 0, 255); }
+    up(k + "B", u); GL[k + "N"] = n; };
+  rows("leaf", leaves, 12);
+  if (!GL.leaf) GL.leaf = glVao([[0, GL.leafT, 2, F], [1, GL.leafB, 4, F, 0, 36, 0, 1], [2, GL.leafB, 4, F, 0, 36, 16, 1], [3, GL.leafB, 4, U, 1, 36, 32, 1]]);
+  const grass = glGrass(); rows("grass", grass, 8); if (!GL.grass) GL.grass = glVao([[0, GL.tuftT, 3, F], [1, GL.grassB, 4, F, 0, 36, 0, 1], [2, GL.grassB, 4, U, 1, 36, 32, 1]]);
+  // small things on the ground, one batch per outline
+  const discs = [], boxes = [], halves = [];
+  if (SEASON === "autumn") {
+    for (const f of FALLEN) discs.push(f.x, f.y, meshH(f.x, f.y) + 0.015, 0, Math.sin(f.a) * 0.5, 1.2, 0, 0, ...(f.b[5] || LEAF_FALL_COLS[((f.a * 10) | 0) % 4]), 255);
+    for (const m of MUSHROOMS) { const s = m.s, at = [m.x, m.y, meshH(m.x, m.y)]; boxes.push(...at, 1, 0.21 * s, 0.42 * s, 0, -0.42 * s, 240, 230, 210, 255); halves.push(...at, 1, 0.71 * s, 0.5 * s, 0, -0.83 * s, ...(m.red ? [210, 50, 40] : [180, 130, 80]), 255); if (m.red) for (const dx of [-0.3, 0.2]) discs.push(...at, 2, 0.11 * s, 0.11 * s, dx * s, -1.04 * s, 250, 250, 250, 255); }
+  }
+  if (SEASON === "spring") for (const f of FLOWERS) for (let q = 0; q < 3; q++) { const a = f.a + q * 2.1, x = f.x + Math.cos(a) * 0.07, y = f.y + Math.sin(a) * 0.07, at = [x, y, meshH(x, y)]; boxes.push(...at, 1, 0.05, 0.5, 0, -0.5, 92, 140, 70, 255); discs.push(...at, 1, 0.56, 0.52, 0, -1.12, ...f.col, 255); discs.push(...at, 2, 0.2, 0.19, 0, -1.12, 255, 220, 120, 255); }
+  for (const [k, list, t] of [["disc", discs, GL.ringT], ["box", boxes, GL.boxT], ["half", halves, GL.halfT]]) { rows(k, list, 12); if (!GL[k]) GL[k] = glVao([[0, t, 2, F], [1, GL[k + "B"], 4, F, 0, 36, 0, 1], [2, GL[k + "B"], 4, F, 0, 36, 16, 1], [3, GL[k + "B"], 4, U, 1, 36, 32, 1]]); }
+  GL.season = SEASON; GL.night = S.light < 0.7; GL.lightV = -1; GL.reflKey = "";
+  glBake();
+}
+// where grass grows: open meadow, thicker in patches, clear of paths, buildings and steep rock
+let GRASS_SPOTS = null;
+function glGrass() {
+  if (!GRASS_SPOTS) {
+    GRASS_SPOTS = []; const n = GL_PHONE() ? 5200 : 15000;
+    for (let k = 0; k < n; k++) {
+      const x = ICX + (hash(k * 1.37, 2.1) * 2 - 1) * 9.8, y = ICY + (hash(k * 0.73, 7.9) * 2 - 1) * 9.8;
+      if (!insideIsland(x, y, 0.975) || lakeD(x, y) < 1.18 || runwayD(x, y) < 0.3 || zenD(x, y) < 0.12 || riverInfo(x, y)[0] < 0.32) continue;
+      if (MARKS.some(m => Math.abs(m.i + 0.5 - x) < 0.6 && Math.abs(m.j + 0.55 - y) < 0.66) || Math.hypot(x - CAVE.x, y - CAVE.y) < 0.85 || Math.hypot(x - MINI.x, y - MINI.y) < 0.5 || Math.hypot(x - TOWER[0], y - TOWER[1]) < 0.26 || STONES.some(s => Math.hypot(s.x - x, s.y - y) < s.r + 0.05)) continue;
+      const m = GRID(x, y); if (!m || m.t.n[2] < 0.72 || m.h > 4.9) continue;
+      const patch = Math.sin(x * 1.9 + 0.7) * Math.cos(y * 2.3) + 0.6 * Math.sin(x * 4.1 - y * 3.3); if (hash(k, 3.3) > 0.42 + patch * 0.4 - smooth(3.4, 4.9, m.h) * 0.4) continue;
+      GRASS_SPOTS.push([x, y, m.h - 0.01, 0.6 + hash(k, 5.5) * 0.65, m.t, hash(k, 8.1)]);
     }
   }
-  const T = GL.trees || (GL.trees = { solidPos: g.createBuffer(), solidCol: g.createBuffer(), shadowPos: g.createBuffer(), shadowCol: g.createBuffer(), leafAt: g.createBuffer(), leafSr: g.createBuffer(), leafCol: g.createBuffer(), linePa: g.createBuffer(), linePb: g.createBuffer(), lineWf: g.createBuffer(), lineCol: g.createBuffer(), markPa: g.createBuffer(), markPb: g.createBuffer(), markWf: g.createBuffer(), markCol: g.createBuffer(), fallAt: g.createBuffer(), fallSr: g.createBuffer(), fallCol: g.createBuffer(), kp: {}, kb: {}, mush: [0, 1, 2].map(() => ({ at: g.createBuffer(), sr: g.createBuffer(), of: g.createBuffer(), col: g.createBuffer() })) });
-  const up = (b, data, usage = g.STATIC_DRAW) => { g.bindBuffer(g.ARRAY_BUFFER, b); g.bufferData(g.ARRAY_BUFFER, data, usage); };
-  T.solids = solids; T.leaves = leaves; T.marks = marks;
-  // painter sort keys: each tree part sorts with its tree (key = its foot + 0.35, keeping 1% of its own depth so
-  // leaves still sort inside the crown); its shadow sits just behind it, as the 2D path draws it first
-  const keys = (name, list, per, bias, keep) => {
-    const P3 = new Float32Array(list.length * per * 3), B3 = new Float32Array(list.length * per * 3);
-    list.forEach((o, q) => { for (let m = 0; m < per; m++) { P3.set([o.x, o.y, o.h], (q * per + m) * 3); B3.set([bias, keep, o.mid >= 0 ? 4 + o.mid : 0], (q * per + m) * 3); } });
-    up(T.kp[name] || (T.kp[name] = g.createBuffer()), P3); up(T.kb[name] || (T.kb[name] = g.createBuffer()), B3);
-  };
-  const foot = (t, mid = -1) => ({ x: t.i, y: t.j, h: t.h, mid });
-  keys("solid", solids.map(s => foot(s.t, s.mid)), 3, 0.35, 0.01);
-  keys("shadow", shadowT.map(t => foot(t)), 3, 0.31, 0);
-  keys("leaf", leaves.map(l => foot(l.t)), 1, 0.35, 0.01);
-  keys("line", lines.map(l => foot(l.t, l.mid)), 1, 0.35, 0.01);
-  keys("mark", marks.flatMap(m => { const f = foot(m.t, m.t.s * 2.78 * 0.5); return [f, f, f]; }), 1, 0.35, 0.01);
-  keys("fall", FALLEN, 1, 0.01, 0);
-  up(T.solidPos, new Float32Array(solids.flatMap(s => s.pts.flat()))); T.nSolid = solids.length * 3;
-  up(T.shadowPos, new Float32Array(shadows)); up(T.shadowCol, new Uint8Array(shadows.length)); T.nShadow = shadows.length / 3;
-  up(T.leafAt, new Float32Array(leaves.flatMap(l => [l.x, l.y, l.z]))); up(T.leafSr, new Float32Array(leaves.flatMap(l => [l.s, l.rot]))); T.nLeaf = leaves.length;
-  up(T.linePa, new Float32Array(lines.flatMap(l => l.a))); up(T.linePb, new Float32Array(lines.flatMap(l => l.b))); up(T.lineWf, new Float32Array(lines.map(l => l.wf))); T.nLine = lines.length; T.lineCols = new Uint8Array(lines.length * 3);
-  for (const f of FALLEN) f.glFall = true;
-  up(T.fallAt, new Float32Array(FALLEN.flatMap(f => [f.x, f.y, f.h + 0.015]))); up(T.fallSr, new Float32Array(FALLEN.flatMap(f => [0, Math.sin(f.a) * 0.5]))); T.nFall = FALLEN.length;
-  // mushrooms (autumn): stems, caps and the white spots on red caps, sized like drawMushroom (u = TW * zoom * 0.05 * s)
-  { const parts = [[], [], []];
-    for (const m of MUSHROOMS) { m.glMush = true; const s = m.s;
-      parts[0].push({ m, sr: [0.25 * s, 0.5 * s], of: [0, -0.5 * s], col: [240, 230, 210] });
-      parts[1].push({ m, sr: [0.85 * s, 0.6 * s], of: [0, -s], col: m.red ? [210, 50, 40] : [180, 130, 80] });
-      if (m.red) for (const dx of [-0.35, 0.25]) parts[2].push({ m, sr: [0.13 * s, 0.13 * s], of: [dx * s, -1.25 * s], col: [250, 250, 250] }); }
-    parts.forEach((L, q) => { const B = T.mush[q]; B.list = L; B.n = L.length;
-      up(B.at, new Float32Array(L.flatMap(p => [p.m.x, p.m.y, p.m.h]))); up(B.sr, new Float32Array(L.flatMap(p => p.sr))); up(B.of, new Float32Array(L.flatMap(p => p.of)));
-      B.cols = new Uint8Array(L.length * 3); up(B.col, B.cols); keys("mush" + q, L.map(p => p.m), 1, 0.05, 0); }); }
-  T.markPaA = new Float32Array(marks.length * 9); T.markPbA = new Float32Array(marks.length * 9); T.markWfA = new Float32Array(marks.length * 3);
-  marks.forEach((m, q) => T.markWfA.fill(m.t.s * 0.02, q * 3, q * 3 + 3)); up(T.markWf, T.markWfA); T.nMark = marks.length * 3;
-  GL.treeSeason = SEASON; GL.treeV = -1;
+  const out = [], win = SEASON === "winter", tip = { spring: [150, 196, 92], summer: [112, 170, 70], autumn: [214, 176, 84], winter: [198, 184, 150] }[SEASON];
+  for (const [x, y, h, s, t, q] of GRASS_SPOTS) { if (win && q > 0.1) continue; const c = win ? tip : mix(t.col, tip, 0.25 + q * 0.3); out.push(x, y, h, s * (win ? 0.75 : 1), ...c.map(v => v * (0.92 + q * 0.16)), 255); }
+  return out;
 }
-// colours follow the light: the same shades as the 2D drawing
-function glColourTrees() {
-  const T = GL.trees, g = GL.g, up = (b, data) => { g.bindBuffer(g.ARRAY_BUFFER, b); g.bufferData(g.ARRAY_BUFFER, data, g.DYNAMIC_DRAW); };
-  const sc = new Uint8Array(T.solids.length * 9);
-  T.solids.forEach((s, q) => { const c = lit(s.col, (0.6 + 0.46 * Math.max(0, s.n[0] * SUN[0] + s.n[1] * SUN[1] + s.n[2] * SUN[2])) * s.boost); for (let m = 0; m < 3; m++) sc.set([c[0], c[1], c[2]], q * 9 + m * 3); });
-  up(T.solidCol, sc);
-  const lc = new Uint8Array(T.leaves.length * 3);
-  T.leaves.forEach((l, q) => {
-    const L = l.L, sh = clamp(0.62 + 0.42 * Math.max(0, L.dx * SUN[0] + L.dy * SUN[1] + L.dz * SUN[2]) * L.out + 0.16 * L.dz + L.j, 0.45, 1.2);
-    const c = lit(l.col, Math.round(sh * 12) / 12); lc[q * 3] = c[0]; lc[q * 3 + 1] = c[1]; lc[q * 3 + 2] = c[2];
-  });
-  up(T.leafCol, lc);
-  const bark = lit(C.bark, 0.8), lic = new Uint8Array(T.nLine * 3); for (let q = 0; q < T.nLine; q++) lic.set(bark, q * 3); up(T.lineCol, lic);
-  const mk = lit([60, 52, 50]), mc = new Uint8Array(T.nMark * 3); for (let q = 0; q < T.nMark; q++) mc.set(mk, q * 3); up(T.markCol, mc);
-  const fc = new Uint8Array(T.nFall * 3); FALLEN.forEach((f, q) => fc.set(lit(f.b[5] || LEAF_FALL_COLS[((f.a * 10) | 0) % 4], 0.92).map(v => v | 0), q * 3)); up(T.fallCol, fc);
-  for (const B of T.mush) { B.list.forEach((p, q) => B.cols.set(lit(p.col).map(v => Math.round(v)), q * 3)); up(B.col, B.cols); }
-  GL.treeV = LIGHT_V;
-}
-function glUse(P2) {
-  const g = GL.g;
-  g.useProgram(P2.prog);
-  g.uniform4f(P2.u.rot, cosY, sinY, cosP, sinP); g.uniform4f(P2.u.cam, cam.persp, DP, SC, ZU);
-  g.uniform4f(P2.u.scr, OX, OY, W, H); g.uniform3f(P2.u.ctr, CX, CY, CZ); g.uniform1f(P2.u.lakeK, depthKey(LAKE.cx, LAKE.cy, WATER_H));
-  glKey(P2, 0, 0, 0, 0, 1);
-}
-// one sort key for everything a draw call sends (unless kp/kb come per piece)
-function glKey(P2, x, y, h, bias, keep = 0) { const g = GL.g; if (P2.a.kp >= 0) g.vertexAttrib3f(P2.a.kp, x, y, h); if (P2.a.kb >= 0) g.vertexAttrib3f(P2.a.kb, bias, keep, 0); }
-function glKeys(P2, name, div) { const T = GL.trees, F = GL.g.FLOAT; glAttr(P2, "kp", T.kp[name], 3, F, false, div); glAttr(P2, "kb", T.kb[name], 3, F, false, div); }
-// bind an attribute; per-instance when div is 1
-function glAttr(P2, name, b, size, type, norm, div) {
-  const g = GL.g, a = P2.a[name]; if (a === undefined || a < 0) return;
-  g.bindBuffer(g.ARRAY_BUFFER, b); g.enableVertexAttribArray(a); g.vertexAttribPointer(a, size, type, norm, 0, 0); GL.inst.vertexAttribDivisorANGLE(a, div);
-  (GL.used || (GL.used = new Set())).add(a);
-}
-function glDone() { const g = GL.g; if (GL.used) for (const a of GL.used) { GL.inst.vertexAttribDivisorANGLE(a, 0); g.disableVertexAttribArray(a); } GL.used = null; }
-function glDraw() {
-  const g = GL.g, G2 = GL.ground;
-  glSize();
-  if (GL.colV !== LIGHT_V) {
-    // colours change only with the light or the season: the same flat colour per triangle as the 2D path
-    G2.list.forEach((t, k) => { if (t.fillV !== LIGHT_V) triFill(t); const c = t.c3; for (let m = 0; m < 3; m++) { G2.cols[k * 9 + m * 3] = c[0]; G2.cols[k * 9 + m * 3 + 1] = c[1]; G2.cols[k * 9 + m * 3 + 2] = c[2]; } });
-    g.bindBuffer(g.ARRAY_BUFFER, G2.col); g.bufferData(g.ARRAY_BUFFER, G2.cols, g.DYNAMIC_DRAW); GL.colV = LIGHT_V;
+function drawPine(t) {
+  const k = t.s * 2.78, R0 = t.s * Math.SQRT2, lx = t.lean * t.s * 1.4, ly = t.lean * t.s * 0.6, col = t.pcol, L = t.layers, n = 9, a0 = hash(t.i, t.j) * 6.28;
+  bar3([t.i, t.j, t.h - 0.15], [t.i, t.j, t.h + 0.2 * k], 0.05 * R0 * 0.72, C.bark);
+  for (let q = 0; q < L; q++) {
+    const z0 = t.h + (0.12 + q * 0.6 / L) * k, z1 = z0 + (0.36 * 3 / L + 0.04) * k, w = (0.27 - q * (0.18 / L)) * R0, snow = SEASON === "winter";
+    const apex = [t.i + lx * q / L, t.j + ly * q / L, z1], rim = Array.from({ length: n }, (_, m) => { const a = a0 + q * 0.4 + m / n * Math.PI * 2, j = (m % 2 ? 0.86 : 1.06) + 0.12 * hash(t.i * 3 + m, t.j + q); return [t.i + Math.cos(a) * w * j, t.j + Math.sin(a) * w * j, z0 - (m % 2 ? 0.015 : 0.06) * k]; });
+    const c = [t.i, t.j, z0 + 0.05 * k], at = (p, u) => p.map((v, e) => lerp(apex[e], v, u)), cap = q === L - 1 ? 0.8 : 0.5;
+    for (let m = 0; m < n; m++) { const A = rim[m], B = rim[(m + 1) % n];
+      // in winter snow sits on the upper part of every tier and the needles show below it
+      if (snow) { CAP.face([apex, at(A, cap + (m % 2) * 0.16), at(B, cap + ((m + 1) % n % 2) * 0.16)], [240, 244, 250]); CAP.face([at(A, cap + (m % 2) * 0.16), A, B, at(B, cap + ((m + 1) % n % 2) * 0.16)], mix(col, [236, 240, 246], 0.16)); }
+      else CAP.face([apex, A, B], col.map(v => v * (0.94 + hash(m, q + t.i) * 0.14)));
+      CAP.face([c, B, A], col.map(v => v * 0.6)); }
   }
-  if (GL.treeSeason !== SEASON || !GL.trees) glBuildTrees();
-  if (GL.treeV !== LIGHT_V) glColourTrees();
-  const T = GL.trees, F = g.FLOAT, UB = g.UNSIGNED_BYTE;
-  g.viewport(0, 0, GL.cv.width, GL.cv.height);
-  g.clearColor(0, 0, 0, 0); g.clearDepth(1); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
+}
+function snowman3(sm) {
+  const { x, y } = sm, h = meshH(x, y), u = 0.22, f = [Math.SQRT1_2, Math.SQRT1_2], s = [Math.SQRT1_2, -Math.SQRT1_2], at = (a, b, z) => [x + f[0] * a * u + s[0] * b * u, y + f[1] * a * u + s[1] * b * u, h + z * u / ZU], w = [246, 248, 252], ink = [36, 36, 42], red = [200, 50, 50];
+  for (const [z, r] of [[0.8, 1.0], [2.15, 0.76], [3.2, 0.55]]) ball3(x, y, h + z * u / ZU, r * u, r * u, r * u, w, false, 12, 8);
+  for (const b of [-0.2, 0.2]) ball3(...at(0.5, b, 3.34), 0.08 * u, 0.08 * u, 0.08 * u, ink, false, 6, 4);
+  for (const z of [1.85, 2.2, 2.52]) ball3(...at(0.75 - Math.abs(z - 2.15) * 0.25, 0, z), 0.08 * u, 0.08 * u, 0.08 * u, ink, false, 6, 4);
+  bar3(at(0.45, 0, 3.18), at(1.15, 0.05, 3.12), 0.17 * u, [240, 130, 40], false, 0.02 * u);
+  const ring = (r, z0, z1, c, r1 = r) => { for (let q = 0; q < 12; q++) { const a = q / 12 * 6.28319, b = (q + 1) / 12 * 6.28319, p = (e, z, R) => [x + Math.cos(e) * R * u, y + Math.sin(e) * R * u, h + z * u / ZU]; CAP.face([p(a, z0, r), p(b, z0, r), p(b, z1, r1), p(a, z1, r1)], c); CAP.face([[x, y, h + z1 * u / ZU], p(a, z1, r1), p(b, z1, r1)], c); } };
+  ring(0.6, 2.66, 2.88, red, 0.56); ring(0.62, 3.6, 3.7, ink); ring(0.41, 3.7, 3.84, red); ring(0.4, 3.84, 4.4, ink);
+  bar3(at(0.6, 0.22, 2.78), at(0.82, 0.3, 2.2), 0.2 * u, red);
+  for (const b of [-1, 1]) { bar3(at(0, b * 0.65, 2.2), at(0.1, b * 1.6, 2.8), 0.1 * u, [100, 70, 50]); bar3(at(0.1, b * 1.6, 2.8), at(0.1, b * 1.8, 3.15), 0.07 * u, [100, 70, 50]); bar3(at(0.1, b * 1.6, 2.8), at(0.3, b * 1.95, 2.85), 0.06 * u, [100, 70, 50]); }
+}
+function pumpkin3(p) {
+  const { x, y } = p, r = 0.142 * p.sc, h = meshH(x, y), z = h + r * 0.68 / ZU, or = [228, 118, 34];
+  for (let q = 0; q < 6; q++) { const a = q / 6 * 6.28319; ball3(x + Math.cos(a) * r * 0.42, y + Math.sin(a) * r * 0.42, z, r * 0.62, r * 0.62, r * 0.74, or.map(v => v * (q % 2 ? 0.95 : 1.04)), false, 8, 6); }
+  bar3([x, y, z + r * 0.6 / ZU], [x + r * 0.16, y - r * 0.1, z + r * 1.15 / ZU], r * 0.24, [92, 112, 52], false, r * 0.17);
+  if (!p.carved) return;
+  const lit2 = S.light < 0.7, c = lit2 ? [255, 206, 96] : [60, 30, 20], f = [Math.SQRT1_2, Math.SQRT1_2], s = [Math.SQRT1_2, -Math.SQRT1_2], at = (b, v) => { const o = 1.07 - b * b * 0.35 - Math.max(0, v) * 0.18; return [x + (f[0] * o + s[0] * b) * r, y + (f[1] * o + s[1] * b) * r, z + v * r / ZU]; };
+  for (const e of [-1, 1]) both3([at(e * 0.33, 0.36), at(e * 0.14, 0.1), at(e * 0.52, 0.1)], c, lit2);
+  for (const [a, b] of [[-0.5, -0.2], [-0.2, 0.2], [0.2, 0.5]]) both3([at(a, a < -0.3 ? -0.1 : -0.2), at(b, b > 0.3 ? -0.1 : -0.2), at(b, b > 0.3 ? -0.14 : -0.38), at(a, a < -0.3 ? -0.14 : -0.38)], c, lit2);
+}
+// height pictures from straight above, then how much sky each spot of ground sees
+function glBake() {
+  const g = GL.g, u = GL.p; g.disable(g.CULL_FACE); g.enable(g.DEPTH_TEST); g.depthMask(true); g.depthFunc(g.LEQUAL); g.disable(g.BLEND); g.viewport(0, 0, MAP.n, MAP.n);
+  glFrame(0);
+  g.useProgram(u.depthMesh.prog); g.uniform1f(u.depthMesh.u.uTop, 1); g.bindVertexArray(GL.mesh);
+  g.bindFramebuffer(g.FRAMEBUFFER, GL.groundF); g.clear(g.DEPTH_BUFFER_BIT); g.drawArrays(g.TRIANGLES, 0, GL.topN);
+  g.bindFramebuffer(g.FRAMEBUFFER, GL.topF); g.clear(g.DEPTH_BUFFER_BIT); g.drawArrays(g.TRIANGLES, 0, GL.topN); g.drawArrays(g.TRIANGLES, GL.landN, GL.meshN - GL.landN);
+  g.useProgram(u.depthLeaf.prog); g.uniform1f(u.depthLeaf.u.uTop, 1); g.uniform3f(u.depthLeaf.u.uR, 1, 0, 0); g.uniform3f(u.depthLeaf.u.uU, 0, 1, 0); g.bindVertexArray(GL.leaf); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 10, GL.leafN);
+  g.bindFramebuffer(g.FRAMEBUFFER, GL.aoF); g.disable(g.DEPTH_TEST); g.useProgram(u.bakeAO.prog); g.activeTexture(g.TEXTURE7); g.bindTexture(g.TEXTURE_2D, GL.topH); g.activeTexture(g.TEXTURE2); g.bindTexture(g.TEXTURE_2D, GL.ground);
+  g.bindVertexArray(GL.quad); g.drawArrays(g.TRIANGLES, 0, 3); g.bindFramebuffer(g.FRAMEBUFFER, null);
+}
+// the sun's own view of the island, fitted tightly around it
+function glShadow() {
+  const g = GL.g, L = SUN, rl = Math.hypot(L[0], L[1]) || 1, r = [-L[1] / rl, L[0] / rl, 0], u = [L[1] * r[2] - L[2] * r[1], L[2] * r[0] - L[0] * r[2], L[0] * r[1] - L[1] * r[0]];
+  if (!GL.fit) { GL.fit = rimIds.map(i => [verts[i].x, verts[i].y, verts[i].h * ZU]); for (const t of trees) if (!t.gone) GL.fit.push([t.i, t.j, (t.h + t.s * 3.3) * ZU]); for (const v of verts) if (!v.under && v.h > 6) GL.fit.push([v.x, v.y, v.h * ZU]); }
+  const ax = [r, u, L].map(a => { let lo = 1e9, hi = -1e9; for (const p of GL.fit) { const d = p[0] * a[0] + p[1] * a[1] + p[2] * a[2]; if (d < lo) lo = d; if (d > hi) hi = d; } return [(lo + hi) / 2, (hi - lo) / 2 + 0.5]; });
+  const M = GL.shM = new Float32Array(16); [r, u, L].forEach((a, k) => { const s = (k === 2 ? -1 : 1) / ax[k][1]; M[k] = a[0] * s; M[4 + k] = a[1] * s; M[8 + k] = a[2] * s; M[12 + k] = -ax[k][0] * s; }); M[15] = 1;
+  GL.depthSpan = ax[2][1]; glFrame(0);
+  const p = GL.p; g.bindFramebuffer(g.FRAMEBUFFER, GL.shadowF); g.viewport(0, 0, GL.smN, GL.smN); g.enable(g.DEPTH_TEST); g.depthMask(true); g.depthFunc(g.LEQUAL); g.disable(g.CULL_FACE); g.clear(g.DEPTH_BUFFER_BIT);
+  g.enable(g.POLYGON_OFFSET_FILL); g.polygonOffset(1.5, 2);
+  g.useProgram(p.depthMesh.prog); g.uniform1f(p.depthMesh.u.uTop, 0); g.bindVertexArray(GL.mesh); g.drawArrays(g.TRIANGLES, 0, GL.topN); g.drawArrays(g.TRIANGLES, GL.landN, GL.meshN - GL.landN);
+  g.useProgram(p.depthLeaf.prog); g.uniform1f(p.depthLeaf.u.uTop, 0); g.uniform3f(p.depthLeaf.u.uR, ...r); g.uniform3f(p.depthLeaf.u.uU, ...u); g.bindVertexArray(GL.leaf); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 10, GL.leafN);
+  g.disable(g.POLYGON_OFFSET_FILL); g.bindFramebuffer(g.FRAMEBUFFER, null);
+}
+// ---------- each frame ----------
+const GLOW = { shaft: 0, bloom: 0 };
+function glFrame(t) {
+  const F = GL.frame, c = v => [v[0] / 255, v[1] / 255, v[2] / 255], h = hourNow, bump = (m, w) => Math.exp(-(((h - m) / w) ** 2)), night = clamp((0.75 - S.light) / 0.4, 0, 1);
+  const dusk = Math.max(bump(6.6, 0.9), bump(17.9, 1.1)), sunUp = h > 5.5 && h < 19.5;
+  // the sun hands over to the moon while its shadows are faded out, so they never jump
+  const hand = clamp(Math.min(Math.abs(h - 5.5), Math.abs(h - 19.5)) / 0.7, 0, 1), sunK = (sunUp ? 1 : 0.75) * hand * hand * (3 - 2 * hand), wind = reduceMotion ? 0 : rainOn ? 1.6 : 1;
+  GLOW.shaft = (dusk * 0.85 + bump(8, 0.8) * 0.25) * hand * (SEASON === "summer" ? 0.8 : 1); GLOW.bloom = night;
+  let o = 0; const put = (...v) => { F.set(v, o); o += 4; };
+  put(cosY, sinY, cosP, sinP); put(cam.persp, DP, SC, ZU); put(OX, OY, W, H); put(CX, CY, CZ, (t / 1000) % 3600);
+  put(...SUN, sunK); put(S.light * (1 + 0.12 * night), night, ALPEN, SEASON === "winter" ? 1 : 0); put(...S.tint, wind);
+  const mist = 0.05 + dusk * 0.13 + night * 0.1 + (SEASON === "winter" ? 0.04 : 0) + (rainOn ? 0.1 : 0), shade2 = sunUp ? 0.16 : 0.08, warm = Math.max(dusk, bump(16.8, 1) * 0.7);
+  [mist, 0.62, shade2, warm].forEach((w, k) => put(...c(S.stops[k]), w));
+  const Lp = GL.lamps || [], none = [0, 0, -99, 0.1]; for (let k = 0; k < 8; k++) put(...(Lp[k]?.p || none)); for (let k = 0; k < 8; k++) put(...(Lp[k]?.c || [0, 0, 0, 0]));
+  const e = RIBBON[RIBBON.length - 1]; put(LAKE.cx, LAKE.cy, LAKE.rx, LAKE.ry); put(WATER_H, e.x, e.y, GL.mirror ? 1 : 0.8); put(...V, DPR); if (GL.shM) F.set(GL.shM, o);
+  const g = GL.g; g.bindBuffer(g.UNIFORM_BUFFER, GL.ubo); g.bufferSubData(g.UNIFORM_BUFFER, 0, F);
+}
+function glLamps() {
+  const out = []; for (const m of MARKS) (m.glowW || []).forEach((w, k) => out.push({ p: [w[0], w[1], w[2] - (m.kind === "pavilion" ? 0.25 : 0.1), m.kind === "cabin" ? 0.95 : 1.15], c: [1, 0.62, 0.28, m.kind === "cabin" ? 0.55 : m.kind === "pavilion" ? 0.7 : 0.75] }));
+  const desk = CW([0.1, 0, 0.45]); out.push({ p: [...desk, 0.7], c: [0.5, 0.7, 1, 0.45] });
+  if (SEASON === "autumn" && PUMPKINS[0]) out.push({ p: [PUMPKINS[0].x + 0.12, PUMPKINS[0].y + 0.12, PUMPKINS[0].h + 0.12, 0.55], c: [1, 0.6, 0.25, 0.5] });
+  if (SEASON === "winter" && XMAS) out.push({ p: [XMAS.i + 0.3, XMAS.j + 0.3, XMAS.h + 0.8, 1.1], c: [1, 0.75, 0.45, 0.32] });
+  GL.lamps = out;
+}
+const LEAF_ON = () => { const g = GL.g; g.bindVertexArray(GL.leaf); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 10, GL.leafN); };
+// ground, buildings and leaves, for the picture, the mirror image and the glow picture alike
+function glSolids(pass, mirror) {
+  const g = GL.g, p = GL.p; g.enable(g.CULL_FACE); g.cullFace(g.BACK); g.frontFace(mirror ? g.CCW : g.CW);
+  g.useProgram(p.mesh.prog); g.uniform1f(p.mesh.u.uPass, pass); g.uniform1f(p.mesh.u.uMirror, mirror ? 1 : 0); g.bindVertexArray(GL.mesh);
+  if (mirror) { g.drawArrays(g.TRIANGLES, 0, GL.topN); g.drawArrays(g.TRIANGLES, GL.landN, GL.meshN - GL.landN); } else g.drawArrays(g.TRIANGLES, 0, GL.meshN);
+  if (GL.dynN) { g.bindVertexArray(GL.dyn); g.drawArrays(g.TRIANGLES, 0, GL.dynN); }
+  g.disable(g.CULL_FACE); g.useProgram(p.leaf.prog); g.uniform1f(p.leaf.u.uPass, pass); g.uniform1f(p.leaf.u.uMirror, mirror ? 1 : 0); LEAF_ON();
+}
+function glSmallTargets() {
+  const g = GL.g, w = Math.max(8, Math.round(W * 0.6)), h = Math.max(8, Math.round(H * 0.6)), key = w + "x" + h; if (GL.tKey === key) return; GL.tKey = key; GL.reflKey = "";
+  for (const f of [GL.reflF, GL.lowF, GL.aF, GL.bF]) if (f) { if (f.rb) g.deleteRenderbuffer(f.rb); g.deleteFramebuffer(f); } for (const t of [GL.refl, GL.lowC, GL.lowD, GL.a, GL.b]) if (t) g.deleteTexture(t);
+  GL.rw = w; GL.rh = h; GL.refl = glTex(5, w, h, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, null); GL.reflF = glTarget(GL.refl, null, [w, h]);
+  const lw = GL.lw = Math.max(8, Math.round(W / 2)), lh = GL.lh = Math.max(8, Math.round(H / 2));
+  GL.lowC = glTex(7, lw, lh, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, null); GL.lowD = glTex(6, lw, lh, g.DEPTH_COMPONENT24, g.DEPTH_COMPONENT, g.UNSIGNED_INT, null, { near: true }); GL.lowF = glTarget(GL.lowC, GL.lowD);
+  GL.a = glTex(7, lw, lh, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, null); GL.aF = glTarget(GL.a); GL.b = glTex(7, lw, lh, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, null); GL.bF = glTarget(GL.b);
+}
+const glFull = () => { GL.g.bindVertexArray(GL.quad); GL.g.drawArrays(GL.g.TRIANGLES, 0, 3); };
+function glRender(t) {
+  const g = GL.g, p = GL.p;
+  if (!GL.ready) glInit();
+  if (GL.cv.width !== Math.round(W * DPR) || GL.cv.height !== Math.round(H * DPR)) { GL.cv.width = Math.round(W * DPR); GL.cv.height = Math.round(H * DPR); }
+  glSmallTargets();
+  if (GL.season !== SEASON || GL.night !== S.light < 0.7) { glBuildSeason(); glLamps(); }
+  for (const [u, tx] of [[1, GL.ao], [2, GL.ground], [3, GL.noise], [4, GL.flow]]) { g.activeTexture(g.TEXTURE0 + u); g.bindTexture(g.TEXTURE_2D, tx); }
+  if (GL.lightV !== LIGHT_V) { g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, null); glShadow(); GL.lightV = LIGHT_V; GL.reflKey = ""; }
+  g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, GL.shadow);
+  // moving things: me at my desk, the plane, the swing and the windsock as meshes, all other drawings as ink
+  const D = GL.dynM; D.n = 0; D.bias = 0.1; D.kind = 0; INK.reset(); INKON = true; const pc = ctx; ctx = INK.ctx;
+  CAP = D; if (GL.deskSeen = !occluded(...CW([0, 0, 0.6]))) drawMe(t); D.bias = 0.3; drawPlane(); D.bias = 0.12; drawSwing(); drawWindsock(); CAP = null;
+  const cuts = glInk(t); ctx = pc; INKON = false; GL.dynN = D.n;
+  g.bindBuffer(g.ARRAY_BUFFER, GL.dynB); g.bufferData(g.ARRAY_BUFFER, D.bytes(), g.STREAM_DRAW); g.bindBuffer(g.ARRAY_BUFFER, GL.inkB); g.bufferData(g.ARRAY_BUFFER, INK.data, g.STREAM_DRAW);
+  // can the pond be seen at all? its mirror image is only redrawn when the view or light changes
+  GL.mirror = V[2] < 0.97; glFrame(t);
   g.enable(g.DEPTH_TEST); g.depthFunc(g.LEQUAL); g.depthMask(true); g.disable(g.BLEND);
-  // ground, culled like the 2D path: clockwise in GL is its front (its y points down)
-  g.enable(g.CULL_FACE); g.frontFace(g.CW); g.cullFace(g.BACK);
-  glUse(GL.flat); g.uniform1f(GL.flat.u.alpha, 1);
-  glAttr(GL.flat, "pos", G2.pos, 3, F, false, 0); glAttr(GL.flat, "col", G2.col, 3, UB, true, 0); glAttr(GL.flat, "kp", G2.kp, 3, F, false, 0); glAttr(GL.flat, "kb", G2.kb, 3, F, false, 0);
-  g.drawArrays(g.TRIANGLES, 0, G2.n); glDone();
-  // trunks and pine cones: faces turned outward, so the same culling hides their far sides
-  glAttr(GL.flat, "pos", T.solidPos, 3, F, false, 0); glAttr(GL.flat, "col", T.solidCol, 3, UB, true, 0); glKeys(GL.flat, "solid", 0);
-  g.drawArrays(g.TRIANGLES, 0, T.nSolid); glDone();
-  g.disable(g.CULL_FACE);
-  // fallen leaves lie on the ground, pulled a little toward the camera so the slope doesn't cut them
-  if (SEASON === "autumn" && T.nFall) {
-    glUse(GL.sprite); g.uniform1f(GL.sprite.u.mode, 1); glKeys(GL.sprite, "fall", 1); g.uniform1f(GL.sprite.u.fallU, TW * cam.zoom * 0.06);
-    glAttr(GL.sprite, "tpl", GL.ringT.b, 2, F, false, 0); glAttr(GL.sprite, "at", T.fallAt, 3, F, false, 1); glAttr(GL.sprite, "sr", T.fallSr, 2, F, false, 1); glAttr(GL.sprite, "col", T.fallCol, 3, UB, true, 1);
-    GL.inst.drawArraysInstancedANGLE(g.TRIANGLES, 0, GL.ringT.n, T.nFall); glDone();
-    // mushrooms: stem, then cap, then spots, at the same depth (LEQUAL lets each draw over the last)
-    glUse(GL.sprite); g.uniform1f(GL.sprite.u.mode, 2); g.uniform1f(GL.sprite.u.fallU, TW * cam.zoom * 0.05);
-    [GL.boxT, GL.halfT, GL.ringT].forEach((tp, q) => { const B = T.mush[q]; if (!B.n) return;
-      glAttr(GL.sprite, "tpl", tp.b, 2, F, false, 0); glAttr(GL.sprite, "at", B.at, 3, F, false, 1); glAttr(GL.sprite, "sr", B.sr, 2, F, false, 1); glAttr(GL.sprite, "of", B.of, 2, F, false, 1); glAttr(GL.sprite, "col", B.col, 3, UB, true, 1); glKeys(GL.sprite, "mush" + q, 1);
-      GL.inst.drawArraysInstancedANGLE(g.TRIANGLES, 0, tp.n, B.n); glDone(); });
+  const box = [[-1.2, 0], [1.2, 0], [0, -1.2], [0, 1.2], [-0.9, -0.9], [0.9, 0.9], [-0.9, 0.9], [0.9, -0.9]].map(([a, b]) => P(LAKE.cx + a * LAKE.rx, LAKE.cy + b * LAKE.ry, WATER_H));
+  const bx0 = Math.min(...box.map(q => q[0])) - 12, bx1 = Math.max(...box.map(q => q[0])) + 12, by0 = Math.min(...box.map(q => q[1])) - 12, by1 = Math.max(...box.map(q => q[1])) + 12;
+  const rk = [cosY, sinP, SC, OX, OY, cam.persp].map(v => v.toFixed(3)).join();
+  if (GL.mirror && bx1 > 0 && bx0 < W && by1 > 0 && by0 < H && GL.reflKey !== rk) {
+    GL.reflKey = rk; const k = GL.rw / W; g.activeTexture(g.TEXTURE5); g.bindTexture(g.TEXTURE_2D, null);
+    g.bindFramebuffer(g.FRAMEBUFFER, GL.reflF); g.viewport(0, 0, GL.rw, GL.rh); g.enable(g.SCISSOR_TEST); g.scissor(Math.floor(bx0 * k), Math.floor((H - by1) * k), Math.ceil((bx1 - bx0) * k), Math.ceil((by1 - by0) * k));
+    g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT); const dn = GL.dynN; GL.dynN = 0; glSolids(0, true); GL.dynN = dn; g.disable(g.SCISSOR_TEST);
   }
-  // tree shadows: see-through, on top of the ground and the fallen leaves. They and the pond write their sort key
-  // too, so canvas things behind them stay under them, as with the painter
+  g.activeTexture(g.TEXTURE5); g.bindTexture(g.TEXTURE_2D, GL.refl);
+  // what glows after dark, and the light shafts, at a quarter of the size
+  const glowOn = GLOW.bloom > 0.02 || (GLOW.shaft > 0.03 && !GL.lite);
+  if (glowOn) {
+    for (const u of [6, 7]) { g.activeTexture(g.TEXTURE0 + u); g.bindTexture(g.TEXTURE_2D, null); }
+    g.bindFramebuffer(g.FRAMEBUFFER, GL.lowF); g.viewport(0, 0, GL.lw, GL.lh); g.clearColor(0, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT); glSolids(1, false);
+    g.disable(g.DEPTH_TEST);
+    g.bindFramebuffer(g.FRAMEBUFFER, GL.aF); g.activeTexture(g.TEXTURE6); g.bindTexture(g.TEXTURE_2D, GL.lowD); g.activeTexture(g.TEXTURE7); g.bindTexture(g.TEXTURE_2D, GL.lowC);
+    g.useProgram(p.shafts.prog); g.uniform1f(p.shafts.u.uShaft, GL.lite ? 0 : GLOW.shaft); glFull();
+    g.useProgram(p.blur.prog); for (const [f, tx, x, y] of [[GL.bF, GL.a, 1, 0], [GL.aF, GL.b, 0, 1], [GL.bF, GL.a, 2.2, 0], [GL.aF, GL.b, 0, 2.2]]) { g.bindTexture(g.TEXTURE_2D, null); g.bindFramebuffer(g.FRAMEBUFFER, f); g.bindTexture(g.TEXTURE_2D, tx); g.uniform2f(p.blur.u.uStep, x / GL.lw, y / GL.lh); glFull(); }
+  }
+  // the picture itself: solids front, then sky where nothing covers it, then everything see-through
+  g.bindFramebuffer(g.FRAMEBUFFER, null); g.viewport(0, 0, GL.cv.width, GL.cv.height); g.enable(g.DEPTH_TEST); g.depthMask(true); g.clear(g.DEPTH_BUFFER_BIT);
+  glSolids(0, false);
+  g.useProgram(p.grass.prog); g.bindVertexArray(GL.grass); g.drawArraysInstanced(g.TRIANGLES, 0, 9, GL.grassN);
+  g.useProgram(p.sprite.prog); g.uniform1f(p.sprite.u.uUnit, TW * cam.zoom * 0.05); for (const [k, m, n] of [["disc", g.TRIANGLE_FAN, 14], ["box", g.TRIANGLE_STRIP, 4], ["half", g.TRIANGLE_FAN, 10]]) if (GL[k + "N"]) { g.bindVertexArray(GL[k]); g.drawArraysInstanced(m, 0, n, GL[k + "N"]); }
+  g.depthMask(false); g.useProgram(p.sky.prog); g.uniform1f(p.sky.u.uAurora, SEASON === "winter" ? clamp((0.62 - S.light) / 0.2, 0, 1) : 0); glFull();
   g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
-  glUse(GL.flat); g.uniform1f(GL.flat.u.alpha, 0.15 * S.light);
-  glAttr(GL.flat, "pos", T.shadowPos, 3, F, false, 0); glAttr(GL.flat, "col", T.shadowCol, 3, UB, true, 0); glKeys(GL.flat, "shadow", 0);
-  g.drawArrays(g.TRIANGLES, 0, T.nShadow); glDone();
-  // the pond's surface and rim, see-through like the 2D path (the same colours as drawLakeSurface)
-  { const ice = SEASON === "winter", Pd = GL.pond, c = P(LAKE.cx, LAKE.cy, WATER_H);
-    const deep = lit(mix(ice ? [170, 202, 220] : [40, 98, 126], S.top, 0.2)), shallow = lit(mix(ice ? [206, 226, 236] : [78, 140, 156], S.bot, 0.25));
-    glUse(GL.lake); glKey(GL.lake, LAKE.cx, LAKE.cy, WATER_H, 0);
-    g.uniform4f(GL.lake.u.deep, deep[0] / 255, deep[1] / 255, deep[2] / 255, ice ? 0.8 : 0.86); g.uniform4f(GL.lake.u.shallow, shallow[0] / 255, shallow[1] / 255, shallow[2] / 255, ice ? 0.9 : 0.78);
-    g.uniform3f(GL.lake.u.mid, c[0], c[1], Math.max(TW * 3, 40) * cam.zoom);
-    glAttr(GL.lake, "pos", Pd.fan, 3, F, false, 0); g.drawArrays(g.TRIANGLES, 0, Pd.n); glDone();
-    const rim = lit([236, 244, 246]); for (let q = 0; q < Pd.nRim; q++) Pd.cols.set(rim, q * 3);
-    g.bindBuffer(g.ARRAY_BUFFER, Pd.col); g.bufferData(g.ARRAY_BUFFER, Pd.cols, g.DYNAMIC_DRAW);
-    glUse(GL.line); glKey(GL.line, LAKE.cx, LAKE.cy, WATER_H, 0); g.uniform1f(GL.line.u.pxw, 1); g.uniform1f(GL.line.u.alpha, 0.35);
-    glAttr(GL.line, "tpl", GL.lineT.b, 2, F, false, 0); glAttr(GL.line, "pa", Pd.pa, 3, F, false, 1); glAttr(GL.line, "pb", Pd.pb, 3, F, false, 1); glAttr(GL.line, "wf", Pd.wf, 1, F, false, 1); glAttr(GL.line, "col", Pd.col, 3, UB, true, 1);
-    GL.inst.drawArraysInstancedANGLE(g.TRIANGLES, 0, GL.lineT.n, Pd.nRim); glDone(); }
-  g.disable(g.BLEND); g.depthMask(true);
-  // branches, then birch bark marks on the side facing the camera (they move with the view, so they're refreshed here)
-  glUse(GL.line); g.uniform1f(GL.line.u.pxw, TW * cam.zoom); g.uniform1f(GL.line.u.alpha, 1);
-  glAttr(GL.line, "tpl", GL.lineT.b, 2, F, false, 0); glAttr(GL.line, "pa", T.linePa, 3, F, false, 1); glAttr(GL.line, "pb", T.linePb, 3, F, false, 1); glAttr(GL.line, "wf", T.lineWf, 1, F, false, 1); glAttr(GL.line, "col", T.lineCol, 3, UB, true, 1); glKeys(GL.line, "line", 1);
-  GL.inst.drawArraysInstancedANGLE(g.TRIANGLES, 0, GL.lineT.n, T.nLine);
-  if (T.nMark) {
-    const fx = Math.sin(cam.yaw), fy = Math.cos(cam.yaw);
-    T.marks.forEach(({ t, top: [tx, ty, zt] }, q) => {
-      const r = 0.05 * t.s * Math.SQRT2 * 0.5;
-      [0.25, 0.45, 0.65].forEach((u, m) => {
-        const px = t.i + (tx - t.i) * u + fx * r, py = t.j + (ty - t.j) * u + fy * r, pz = t.h + (zt - t.h) * u, o = (q * 3 + m) * 3;
-        T.markPaA[o] = px - fy * r * 0.8; T.markPaA[o + 1] = py + fx * r * 0.8; T.markPaA[o + 2] = pz;
-        T.markPbA[o] = px + fy * r * 0.6; T.markPbA[o + 1] = py - fx * r * 0.6; T.markPbA[o + 2] = pz;
-      });
-    });
-    g.bindBuffer(g.ARRAY_BUFFER, T.markPa); g.bufferData(g.ARRAY_BUFFER, T.markPaA, g.DYNAMIC_DRAW);
-    g.bindBuffer(g.ARRAY_BUFFER, T.markPb); g.bufferData(g.ARRAY_BUFFER, T.markPbA, g.DYNAMIC_DRAW);
-    glAttr(GL.line, "pa", T.markPa, 3, F, false, 1); glAttr(GL.line, "pb", T.markPb, 3, F, false, 1); glAttr(GL.line, "wf", T.markWf, 1, F, false, 1); glAttr(GL.line, "col", T.markCol, 3, UB, true, 1); glKeys(GL.line, "mark", 1);
-    GL.inst.drawArraysInstancedANGLE(g.TRIANGLES, 0, GL.lineT.n, T.nMark);
+  const ink = (a, b) => { if (b > a) { g.useProgram(p.ink.prog); g.bindVertexArray(GL.ink); g.drawArrays(g.TRIANGLES, a, b - a); } };
+  ink(0, cuts[0]);
+  g.useProgram(p.cloud.prog); { const s = sunSpot(); g.uniform3f(p.cloud.u.uDir, s ? (s[0] - W / 2) / W : -0.4, s ? (s[1] - H * 0.3) / H : -0.6, 0); } glFull();
+  { const ice = SEASON === "winter", n3 = v => v.map(q => q / 255), deep = n3(lit(mix(ice ? [146, 186, 210] : [34, 92, 122], S.top, 0.2))), shal = n3(lit(mix(ice ? [206, 226, 236] : [86, 152, 162], S.bot, 0.22)));
+    g.useProgram(p.water.prog); g.uniform4f(p.water.u.uDeep, ...deep, ice ? 0.93 : 0.92); g.uniform4f(p.water.u.uShallow, ...shal, ice ? 0.93 : 0.6); g.uniform1f(p.water.u.uLayer, 0); g.bindVertexArray(GL.pond); g.drawArrays(g.TRIANGLE_FAN, 0, GL.pondN);
+    ink(cuts[0], cuts[1]);
+    g.useProgram(p.water.prog); g.uniform1f(p.water.u.uLayer, 1); g.bindVertexArray(GL.pond); g.drawArrays(g.TRIANGLE_FAN, 0, GL.pondN); }
+  g.useProgram(p.river.prog); g.bindVertexArray(GL.river); g.drawArrays(g.TRIANGLES, 0, GL.riverN);
+  ink(cuts[1], cuts[2]);
+  { const h = hourNow, dawn = Math.max(Math.exp(-(((h - 6.4) / 1.3) ** 2)), 0.7 * Math.exp(-(((h - 18.9) / 1.2) ** 2))); g.useProgram(p.mist.prog); g.uniform3f(p.mist.u.uAmt, 0.42 + 0.3 * dawn, 0.05 + 0.24 * dawn + 0.14 * GLOW.bloom + (rainOn ? 0.15 : 0), SEASON === "winter" ? 0 : 0.34); g.bindVertexArray(GL.mist); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, GL.mistN); }
+  if (glowOn) { g.disable(g.DEPTH_TEST); g.activeTexture(g.TEXTURE7); g.bindTexture(g.TEXTURE_2D, GL.a); g.useProgram(p.add.prog); g.uniform1f(p.add.u.uK, 0.75); glFull(); }
+  g.disable(g.DEPTH_TEST); ink(cuts[2], INK.n);
+  g.bindVertexArray(null);
+}
+const sunSpot = () => { const sp = (hourNow - 6) / 13; return sp > -0.05 && sp < 1.05 ? [W * (0.08 + 0.84 * sp), H * 0.62 - Math.sin(sp * Math.PI) * H * 0.5, sp] : null; };
+// every drawing that still speaks canvas, in four groups: sky, under the water's surface, among the scenery, over everything
+function glInk(t) {
+  const at = INK.place, cuts = [], night = clamp((0.72 - S.light) / 0.36, 0, 1), nl = clamp((0.75 - S.light) / 0.4, 0, 1);
+  at(0, 0, 0, "sky"); drawStars(t, night); drawSkyExtras(t, night); drawSunMoon(night);
+  cuts.push(INK.n);
+  const flat = (b = 0.02) => at(LAKE.cx, LAKE.cy, WATER_H, "flat", b), winter = SEASON === "winter";
+  for (const f of koi) { at(f.x, f.y, WATER_H, "flat", 0.03); if (winter) ctx.globalAlpha = 0.32; drawKoi(f); ctx.globalAlpha = 1; }
+  cuts.push(INK.n);
+  flat(); drawWater(t);
+  const list = [], add = (x, y, h, fn, how, bias = 0.12) => list.push([depthKey(x, y, h), x, y, h, how, bias, fn]);
+  const walk = (a, fn) => add(a.x, a.y, hf(a.x, a.y), fn, "up", 0.2);
+  add(MINI.x, MINI.y, MINI.h, () => drawMiniFish(t), "flat", 0.25);
+  if (GL.deskSeen) add(...CW([0.1, 0, 0]), () => drawDeskCode(t), "up", 0.4);
+  for (const f of foxes) walk(f, () => drawFox(f));
+  if (SEASON === "autumn") { for (const b of bears) walk(b, () => drawBear(b)); if (SCARECROW) add(SCARECROW.x, SCARECROW.y, SCARECROW.h, () => drawScarecrow(SCARECROW, t)); }
+  if (SEASON === "spring") { for (const r of rabbits) walk(r, () => drawRabbit(r)); if (S.light > 0.6) for (const b of butterflies) add(b.x, b.y, b.z, () => drawButterfly(b)); for (const pt of POND_PETALS) add(LAKE.cx, LAKE.cy, WATER_H, () => drawPondPetal(pt, t), "flat", 0.04); }
+  if (SEASON === "summer") {
+    for (const [d, o] of [[doe, { antlers: false, ears: true, fur: [168, 112, 70], furD: [130, 84, 52] }], [fawn, { antlers: false, ears: true, spots: true, scale: 0.65, fur: [184, 124, 78], furD: [146, 96, 60] }]]) walk(d, () => drawReindeer(d, o));
+    if (S.light < 0.6) for (const l of LANTERNS) add(LAKE.cx, LAKE.cy, WATER_H, () => drawPondLantern(l, t), "flat", 0.3);
+    if (S.light > 0.55 && KITE) add(KITE.x, KITE.y, KITE.h, () => drawKiteFlyer(t));
   }
-  glDone();
-  // leaves
-  glUse(GL.sprite); g.uniform1f(GL.sprite.u.mode, 0);
-  glAttr(GL.sprite, "tpl", GL.leafT.b, 2, F, false, 0); glAttr(GL.sprite, "at", T.leafAt, 3, F, false, 1); glAttr(GL.sprite, "sr", T.leafSr, 2, F, false, 1); glAttr(GL.sprite, "col", T.leafCol, 3, UB, true, 1); glKeys(GL.sprite, "leaf", 1);
-  GL.inst.drawArraysInstancedANGLE(g.TRIANGLES, 0, GL.leafT.n, T.nLeaf); glDone();
-}
-// the screen box a tree's picture takes, as in drawTreeCached()
-function treeBox(t) {
-  const [bx, by, f] = P(t.i, t.j, t.h), sz = Math.max(4, t.s * TW * cam.zoom * f), w = sz * 2.4, h = sz * 3.6;
-  return [bx - w / 2, by - h * 0.86, bx + w / 2, by + h * 0.14];
-}
-// The scene canvas sits over the WebGL picture and holds everything the graphics card doesn't draw (animals,
-// buildings, koi, water rings...), in painter order. Each one notes the screen squares it covers and how far back
-// it sits. A ground triangle or tree that the painter would draw after something already in one of its squares (a
-// rise hiding a fox, the near bank over the pond, a maple in front of the cabin) is drawn again on the canvas,
-// clipped to just those squares; only the leaves that reach them are drawn.
-function drawSeqGL(seq) {
-  glDraw();
-  const cs = GL.cell / DPR, gw = Math.ceil(cv.width / GL.cell), gh = Math.ceil(cv.height / GL.cell);
-  if (!GL.near || GL.gw !== gw || GL.gh !== gh) { GL.gw = gw; GL.gh = gh; GL.near = new Float32Array(gw * gh); }
-  const near = GL.near, boxes = [], runs = []; near.fill(Infinity);
-  const span = b => [Math.max(0, Math.floor((b[0] - 1) / cs)), Math.max(0, Math.floor((b[1] - 1) / cs)), Math.min(gw - 1, Math.floor((b[2] + 1) / cs)), Math.min(gh - 1, Math.floor((b[3] + 1) / cs))];
-  // the squares of box b holding something that sits behind key, as runs along each row
-  const behind = (b, key) => {
-    runs.length = 0; const [i0, j0, i1, j1] = span(b);
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      if (!(near[j * gw + i] < key)) continue;
-      const r = runs[runs.length - 1]; if (r && r[1] === j && r[2] === i - 1) r[2] = i; else runs.push([i, j, i]);
-    }
-    return runs.length > 0;
-  };
-  const again = draw => {
-    const x = mainCtx, bb = runs.map(([i, j, i2]) => [i * cs, j * cs, (i2 + 1) * cs, (j + 1) * cs]); x.save(); x.beginPath();
-    for (const b of bb) x.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
-    x.clip(); LEAF_BOX = bb; try { draw(); } finally { x.restore(); LEAF_BOX = null; }
-  };
-  for (const e of seq) {
-    const st = e[2], key = e[0];
-    if (st && st.tri) { if (behind(triBox(st), key - GL_SLACK)) again(e[1]); continue; }
-    if (st && st.blobs && glTree(st)) { if (behind(treeBox(st), key)) again(() => drawTree(st)); continue; }
-    if (st && (st.glFall || st.glMush || st === LAKE)) continue;
-    boxes.length = 0; tracked(e[1], mainCtx, boxes);
-    for (const b of boxes) { const [i0, j0, i1, j1] = span(b); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (near[j * gw + i] > key) near[j * gw + i] = key; }
+  if (winter) {
+    for (const r of reindeer) walk(r, () => drawReindeer(r));
+    if (S.light > 0.55) for (const sk of SKATERS) { const [x, y] = skaterPos(sk, t); add(x, y, WATER_H, () => drawSkater(sk, t)); }
+    if (XMAS) add(XMAS.i, XMAS.j, XMAS.h, () => drawBaubles(XMAS), "up", 0.5);
+    const m = MARKS[0]; add(m.i + 0.5, V[1] > 0 ? m.j + 0.98 : m.j + 0.02, m.h + 1.08, drawEaveLights, "up", 0.35);
+    for (const q of smoke) add(q.x, q.y, q.z, () => drawPuff(q), "face", 0.2);
   }
+  for (const l of leaves) add(l.x, l.y, l.z, () => drawLeaf(l), "face", 0.08);
+  if (nl > 0) glNightInk(t, nl, add);
+  list.sort((a, b) => a[0] - b[0]); for (const [, x, y, h, how, bias, fn] of list) { at(x, y, h, how, bias); fn(); }
+  if (SEASON === "summer") { at(ICX, ICY, 14, "face"); drawBirds(t); }
+  if (bursts.length) { at(ICX, ICY, 11, "face", -6); drawFireworks(); }
+  cuts.push(INK.n);
+  at(0, 0, 0, "face"); drawRain();
+  return cuts;
 }
-// ground a little in front of something standing on it doesn't cut it (the slope under a fox's feet)
-const GL_SLACK = 0.3;
+// fireflies, runway edge lights, the tower's beacon and a faint warmth on the koi; hills hide them by themselves
+function glNightInk(t, night, add) {
+  const spot = (x, y, h, r, c, a, b = 0.15) => add(x, y, h, () => { const [sx, sy] = P(x, y, h); ctx.globalCompositeOperation = "lighter"; glow(sx, sy, r, c, a); ctx.globalCompositeOperation = "source-over"; }, "face", b);
+  if (SEASON !== "winter") for (const f of flies) spot(f.i + Math.sin(t * 0.0004 * f.sp + f.ph) * 0.6, f.j + Math.cos(t * 0.0003 * f.sp + f.ph * 1.3) * 0.6, f.h + Math.sin(t * 0.001 + f.ph) * 0.3, 8 * GLOW_K, [220, 255, 150], night * (0.4 + 0.6 * Math.max(0, Math.sin(t * 0.003 * f.sp + f.ph))), 0.8);
+  const u = TW * cam.zoom; if (Math.sin(t * 0.004) > 0.2) spot(TOWER[0], TOWER[1], hf(...TOWER) + 1.6, u * 0.3, [255, 70, 50], 0.8 * night);
+  for (let q = 0; q <= 8; q++) for (const sd of [-1, 1]) spot(lerp(RUNWAY.a[0], RUNWAY.b[0], q / 8) + RUNWAY.rad[0] * RW * 1.15 * sd, lerp(RUNWAY.a[1], RUNWAY.b[1], q / 8) + RUNWAY.rad[1] * RW * 1.15 * sd, RUNWAY.h + 0.08, 5.5 * GLOW_K * Math.sqrt(cam.zoom), [255, 200, 120], 0.85 * night);
+}
 
 // ---------- tags (HTML buttons over the scene) ----------
 const tagsEl = document.getElementById("tags");
@@ -2563,14 +3194,20 @@ for (const t of TAGS) {
   b.addEventListener("click", e => { e.stopPropagation(); if (t.mini) goPond(); else if (t.grove) goForest(); else if (t.swing) goSwing(); else openPlace(t.key); });
   t.el = b; tagsEl.appendChild(b);
 }
+// this runs for every label each frame, so it reads the ground from a grid worked out once (-99 off the island)
+const HGRID = (() => { const n = 128, s = 20 / n, a = new Float32Array((n + 1) * (n + 1)); for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = i * s - 1, y = j * s - 1; a[j * (n + 1) + i] = insideIsland(x, y) ? hf(x, y) : -99; } return { n, s, a }; })();
+function gridH(x, y) {
+  const { n, s, a } = HGRID, u = (x + 1) / s, v = (y + 1) / s, i = Math.floor(u), j = Math.floor(v); if (i < 0 || j < 0 || i >= n || j >= n) return -99;
+  const f = u - i, g = v - j, q = j * (n + 1) + i; return lerp(lerp(a[q], a[q + 1], f), lerp(a[q + n + 1], a[q + n + 2], f), g);
+}
 function occluded(x, y, h) {
   for (let d = 0.45; d < 18; d += 0.35) {
-    const px = x + V[0] * d, py = y + V[1] * d, ph = h + V[2] * d / ZU;
-    if (ph > 11) return false;
-    if (insideIsland(px, py) && hf(px, py) > ph) return true;
+    const ph = h + V[2] * d / ZU; if (ph > 11) return false;
+    if (gridH(x + V[0] * d, y + V[1] * d) > ph) return true;
   }
   return false;
 }
+let tagsMeasured = -1e9, tagsW = 0;
 function placeTags() {
   for (const t of TAGS) {
     let x, y, hidden;
@@ -2600,7 +3237,9 @@ function placeTags() {
   // labels that land on top of each other (Projects and About on a phone) slide apart sideways,
   // so each still points at its own place
   const shown = TAGS.filter(t => t.x !== undefined && !t.far);
-  for (const t of shown) { t.w = t.el.offsetWidth; t.h = t.el.offsetHeight; t.dx = 0; }
+  // label sizes only change with the window or the fonts, and asking for them makes the browser lay the page out again
+  const now = performance.now(); if (now - tagsMeasured > 2000 || tagsW !== W) { tagsMeasured = now; tagsW = W; for (const t of TAGS) { t.w = t.el.offsetWidth; t.h = t.el.offsetHeight; } }
+  for (const t of shown) t.dx = 0;
   for (let pass = 0; pass < 3; pass++)
     for (let a = 0; a < shown.length; a++) for (let b = a + 1; b < shown.length; b++) {
       const A = shown[a], B = shown[b], [L, R] = A.x + A.dx <= B.x + B.dx ? [A, B] : [B, A];
@@ -2610,7 +3249,8 @@ function placeTags() {
   for (const t of TAGS) {
     if (t.x === undefined) continue;
     const dx = t.far ? 0 : t.dx || 0;
-    t.el.style.left = (t.x + dx).toFixed(1) + "px"; t.el.style.top = t.y.toFixed(1) + "px";
+    const X = (t.x + dx).toFixed(1), Y = t.y.toFixed(1), key = X + "," + Y + "," + dx.toFixed(1); if (key === t.at) continue; t.at = key; // still labels cost nothing
+    t.el.style.left = X + "px"; t.el.style.top = Y + "px";
     t.el.style.setProperty("--dx", dx.toFixed(1) + "px");
   }
 }
@@ -2790,7 +3430,7 @@ let sd2 = 20251; const r2 = () => (sd2 = (sd2 * 16807) % 2147483647, (sd2 - 1) /
 function okGround(x, y) {
   if (!insideIsland(x, y, 0.9) || lakeD(x, y) < 1.45 || riverInfo(x, y)[0] < 0.45 || runwayD(x, y) < 0.5 || zenD(x, y) < 0.25 || Math.hypot(x - CAVE.x, y - CAVE.y) < 1.4) return false;
   if (MARKS.some(m => Math.hypot(m.i + 0.5 - x, m.j + 0.5 - y) < 0.8)) return false;
-  const h = hf(x, y); return h > WATER_H + 0.2 && h < 4.6;
+  CRAGS = false; const h = hf(x, y); CRAGS = true; return h > WATER_H + 0.2 && h < 4.6;
 }
 function scatter(n, minGap) {
   const out = [];
@@ -2864,7 +3504,9 @@ const XMAS = (() => {
 })();
 const BAUBLE_COLS = [[230, 50, 50], [250, 200, 60], [70, 140, 240], [240, 240, 250]];
 function drawXmasTree(t) {
-  drawTree(t);
+  drawTree(t); drawBaubles(t);
+}
+function drawBaubles(t) {
   const [x, y, f] = P(t.i, t.j, t.h), s = t.s * TW * f * cam.zoom, k = t.s * 2.78, L = t.layers, up = z => P(t.i, t.j, t.h + z * k);
   if (cosP < 0.35) return;
   const now = performance.now(), night = S.light < 0.7;
@@ -2983,7 +3625,7 @@ function stepSkyExtras(dt) {
 }
 function drawSkyExtras(t, night) {
   // northern lights on winter nights
-  if (SEASON === "winter" && night > 0.2) {
+  if (SEASON === "winter" && night > 0.2 && !GL.on) { // (the WebGL sky draws its own)
     ctx.save(); ctx.globalCompositeOperation = "lighter";
     for (let b = 0; b < 3; b++) {
       const base = H * (0.16 + b * 0.06), col = b === 1 ? [150, 110, 255] : [80, 255, 170];
@@ -3081,11 +3723,16 @@ function stepSmoke(dt) {
   if (Math.random() < dt * 2.2 && smoke.length < 20) smoke.push({ x: CHIMNEY.x, y: CHIMNEY.y, z: CHIMNEY.z1, t: 0, dx: (Math.random() - 0.5) * 0.1 });
   for (let k = smoke.length - 1; k >= 0; k--) { const p = smoke[k]; p.t += dt; p.z += dt * 0.45; p.x += dt * (0.12 + p.dx); p.y -= dt * 0.05; if (p.t > 4.5) smoke.splice(k, 1); }
 }
-function drawChimney() {
+function drawChimney() { drawChimneyBox(); for (const p of smoke) { const [x, y] = P(p.x, p.y, p.z), r = TW * cam.zoom * (0.06 + p.t * 0.05); ctx.fillStyle = rgba(lit([230, 232, 236]), 0.45 * (1 - p.t / 4.5)); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); } }
+// one puff of smoke with a soft edge
+function drawPuff(p) {
+  const [x, y] = P(p.x, p.y, p.z), r = TW * cam.zoom * (0.09 + p.t * 0.075), c = lit([236, 238, 242]), g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, rgba(c, 0.6 * Math.min(1, p.t * 3) * (1 - p.t / 4.5))); g.addColorStop(1, rgba(c, 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+}
+function drawChimneyBox() {
   const c = CHIMNEY;
   box(c.x - 0.08, c.y - 0.08, c.x + 0.08, c.y + 0.08, c.z0, c.z1, [150, 90, 70]);
   box(c.x - 0.1, c.y - 0.1, c.x + 0.1, c.y + 0.1, c.z1 - 0.02, c.z1 + 0.05, [244, 246, 250]);
-  for (const p of smoke) { const [x, y] = P(p.x, p.y, p.z), r = TW * cam.zoom * (0.06 + p.t * 0.05); ctx.fillStyle = rgba(lit([230, 232, 236]), 0.45 * (1 - p.t / 4.5)); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
 }
 // spring: petals on the pond and a duck family
 const POND_PETALS = Array.from({ length: 26 }, (_, k) => ({ a: r2() * 6.28, r: Math.sqrt(r2()) * 0.85, rot: r2() * 6.28, sp: 0.02 + r2() * 0.03, col: [[248, 196, 210], [252, 220, 230], [242, 174, 196]][k % 3] }));
@@ -3201,18 +3848,15 @@ function frame(now) {
   if (dirty) { sunUpdate(); LIGHT_V++; dirty = false; }
   stepCamera(dt);
   adaptRes(now);
-  treeCacheKey();
-  if (GL.on) { glSize(); ctx = GL.skyCtx; }
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  drawSky(now);
   stepKoi(reduceMotion ? dt * 0.4 : dt); stepLeaves(dt); stepFoxes(dt); stepSwing(now, dt); stepPlane(dt); stepSeasonal(dt);
-  drawFireworks();
-  if (GL.on) { ctx = mainCtx; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.setTransform(DPR, 0, 0, DPR, 0, 0); }
-  renderScene(now);
-  if (SEASON === "summer") drawBirds(now);
-  drawLeaves();
-  drawNightLights(now);
-  drawRain();
+  if (GL.on) glRender(now);
+  else {
+    treeCacheKey();
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    drawSky(now); drawFireworks(); renderScene(now);
+    if (SEASON === "summer") drawBirds(now);
+    drawLeaves(); drawNightLights(now); drawRain();
+  }
   placeTags();
   requestAnimationFrame(frame);
 }

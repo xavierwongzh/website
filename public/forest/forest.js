@@ -84,6 +84,8 @@
 
   const NL = 5;
   const PAD = 60;
+  // Where the sun or moon stands behind the far trees, across and down the screen.
+  const SUN = [0.66, 0.2];
   const GROUND = [0.6, 0.64, 0.69, 0.77, 0.9];
   const HILL = [0.012, 0.016, 0.02, 0.022, 0.03];
   const layers = [];
@@ -102,6 +104,29 @@
     b.fillStyle = r.fillStyle = "#fff";
     const R = rng(1000 + i * 77 + Math.round(W / 50));
     const d = depthOf(i);
+    // The light and shade inside the layer, at half size, for the graphics card: red is how lit a spot is
+    // (the middle value leaves it as it was), green is leaves that take the season's colour, blue is moss.
+    // R2 is its own run of chance, so none of this moves a tree.
+    const detail = document.createElement("canvas"), dc = detail.getContext("2d"), R2 = rng(500 + i * 31), k2 = DPR * 0.5;
+    detail.width = Math.ceil(w * k2); detail.height = Math.ceil(H * k2);
+    dc.fillStyle = "rgb(128,0,0)"; dc.fillRect(0, 0, detail.width, detail.height);
+    dc.setTransform(k2, 0, 0, k2, PAD * k2, 0);
+    const near = 1 - d, sunX = W * SUN[0];
+    const soft = (x, y, rx, ry, col, a) => {
+      dc.save(); dc.translate(x, y); dc.scale(1, ry / rx);
+      const g = dc.createRadialGradient(0, 0, 0, 0, 0, rx);
+      g.addColorStop(0, rgba(col, a)); g.addColorStop(0.5, rgba(col, a * 0.5)); g.addColorStop(1, rgba(col, 0));
+      dc.fillStyle = g; dc.fillRect(-rx, -rx, rx * 2, rx * 2); dc.restore();
+    };
+    // the floor of the wood: pools of light, low tussocks and fallen leaves, lit along the brow of each rise
+    for (let k = 0; k < 9; k++) { const x = R2() * W; soft(x, groundY(i, x) + H * (0.01 + R2() * 0.08) * (0.4 + near), U * (0.05 + R2() * 0.09), U * (0.008 + R2() * 0.012) * (0.6 + near), [215, 0, 40], 0.55); }
+    for (let k = 0; k < 900; k++) {
+      const x = R2() * w - PAD, v = R2(), y = groundY(i, x) + v * H * (0.05 + 0.1 * near), s = U * (0.002 + 0.0045 * near) * (0.6 + v);
+      dc.fillStyle = R2() < 0.5 ? rgba([172, R2() < 0.4 ? 150 : 0, 30], 0.55) : rgba([88, 0, 0], 0.5);
+      dc.beginPath(); dc.ellipse(x, y, s * (1 + R2() * 1.6), s * 0.45, (R2() - 0.5) * 0.6, 0, TAU); dc.fill();
+    }
+    dc.lineWidth = U * (0.003 + 0.004 * near); dc.strokeStyle = rgba([190, 0, 50], 0.6);
+    dc.beginPath(); for (let x = -PAD; x <= W + PAD; x += 8) dc.lineTo(x, groundY(i, x) + dc.lineWidth * 0.5); dc.stroke();
     // Ground
     b.beginPath();
     b.moveTo(-PAD, H + 2);
@@ -127,6 +152,17 @@
       else x = (k + 0.15 + R() * 0.7) / count * (W + PAD) - PAD / 2;
       trees.push({ x, w: tw * (0.7 + R() * 0.6), lean: (R() - 0.5) * 0.06, seed: R() * 100 });
     }
+    // the light stands behind the trees, so each trunk throws a long soft shadow toward us, darkest at its foot
+    for (const t of trees) {
+      const gy = groundY(i, t.x), len = H * (0.05 + 0.16 * near), lean = (t.x - sunX) * 0.3 * (0.4 + near), hw = t.w * 0.75;
+      for (let k = 0; k < 4; k++) {
+        const g = dc.createLinearGradient(0, gy, 0, gy + len), e = hw * (0.7 + k * 0.2);
+        g.addColorStop(0, rgba([20, 0, 0], 0.26)); g.addColorStop(1, rgba([20, 0, 0], 0));
+        dc.fillStyle = g; dc.beginPath(); dc.moveTo(t.x - e, gy - 2); dc.lineTo(t.x + e, gy - 2);
+        dc.lineTo(t.x + lean + e * 1.5, gy + len); dc.lineTo(t.x + lean - e * 1.5, gy + len); dc.closePath(); dc.fill();
+      }
+      soft(t.x, gy + 2, t.w * 1.9, t.w * 0.3, [10, 0, 0], 0.7);
+    }
     for (const t of trees) {
       const gy = groundY(i, t.x) + 4;
       const top = -20;
@@ -148,13 +184,34 @@
       for (let s = right.length - 1; s >= 0; s--) b.lineTo(right[s][0], right[s][1]);
       b.closePath();
       b.fill();
-      // Moonlit edge on the left side of the trunk, for roundness.
-      r.beginPath();
-      r.moveTo(left[0][0], left[0][1]);
-      for (const p of left) r.lineTo(p[0], p[1]);
-      for (let s = left.length - 1; s >= 0; s--) r.lineTo(mix(left[s][0], right[s][0], 0.22), left[s][1]);
-      r.closePath();
-      r.fill();
+      // Lit edge on the left side of the trunk, fading round it, for roundness.
+      const band = (c, f0, f1) => {
+        c.beginPath();
+        for (let s = 0; s <= steps; s++) c.lineTo(mix(left[s][0], right[s][0], f0), left[s][1]);
+        for (let s = steps; s >= 0; s--) c.lineTo(mix(left[s][0], right[s][0], f1), left[s][1]);
+        c.closePath(); c.fill();
+      };
+      for (let k = 0; k < 7; k++) { r.fillStyle = `rgba(255,255,255,${0.2 - k * 0.012})`; band(r, 0, 0.04 + 0.045 * k); }
+      // the bark: rounder in shade toward the right with a little light coming back at the edge,
+      // long furrows, and moss low down on the lit side
+      for (let k = 0; k < 10; k++) { const f = k / 10; dc.fillStyle = rgba([[168, 160, 150, 138, 124, 110, 98, 90, 92, 116][k], 0, 0]); band(dc, f, f + 0.115); }
+      if (i > 0) {
+        dc.lineCap = "round";
+        for (let k = 0, n = 5 + i * 2; k < n; k++) {
+          const f = 0.06 + ((k + R2() * 0.7) / n) * 0.88, v0 = R2() * 0.7, v1 = v0 + 0.15 + R2() * 0.5;
+          for (const [o, col, a] of [[0, [54, 0, 0], 0.5], [-0.035, [200, 0, 0], 0.3 * (1 - f)]]) {
+            dc.strokeStyle = rgba(col, a); dc.lineWidth = t.w * 0.03;
+            dc.beginPath();
+            for (let s = Math.floor(v0 * steps); s <= Math.min(steps, v1 * steps); s++) dc.lineTo(mix(left[s][0], right[s][0], clamp(f + o + noise1(s * 0.5 + k * 9, 11) * 0.04, 0, 1)), left[s][1]);
+            dc.stroke();
+          }
+        }
+        for (let k = 0; k < 40; k++) {
+          const v = R2() * R2() * 0.4, s = Math.min(steps, Math.round(v * steps)), f = R2() * R2() * 0.8, z = t.w * (0.03 + R2() * 0.06);
+          dc.fillStyle = rgba([150, 0, 190], 0.5 * (1 - v * 2));
+          dc.beginPath(); dc.ellipse(mix(left[s][0], right[s][0], f), mix(gy, top, v), z, z * 0.7, 0, 0, TAU); dc.fill();
+        }
+      }
       // A few branches reaching out of the upper trunk.
       const nb = i === NL - 1 ? 0 : 2 + Math.floor(R() * 3);
       for (let k = 0; k < nb; k++) {
@@ -176,9 +233,27 @@
         const rr = U * (0.025 + R() * 0.04) * (1 + (1 - d) * 1.2);
         const cy = H * mix(0.1, -0.02, 1 - d) - rr * 0.3 + R() * rr * 0.8;
         const cx = t.x + t.lean * (gy - cy) + (R() - 0.5) * U * 0.16 * (1 + (1 - d));
+        // a heart of shade with leaves all round it, so its edge is leafy and lets light through
         b.beginPath();
-        b.arc(cx, cy, rr, 0, TAU);
+        b.arc(cx, cy, rr * 0.82, 0, TAU);
         b.fill();
+        const nl = Math.round(70 + 60 * near), z = U * (0.0045 + 0.0055 * near);
+        b.beginPath();
+        for (let q = 0; q < nl; q++) {
+          const a = R2() * TAU, rho = rr * (0.74 + 0.36 * R2() * (0.5 + R2())), x = cx + Math.cos(a) * rho, y = cy + Math.sin(a) * rho, l = z * (0.7 + R2() * 0.9), ang = a + (R2() - 0.5) * 2;
+          b.moveTo(x + Math.cos(ang) * l, y + Math.sin(ang) * l); b.ellipse(x, y, l, l * 0.5, ang, 0, TAU);
+        }
+        b.fill();
+        // the leaves in front of it: lit on top and toward the light, dark below
+        soft(cx, cy + rr * 0.35, rr * 1.1, rr * 0.8, [70, 0, 0], 0.6);
+        for (let q = 0; q < nl; q++) {
+          const a = R2() * TAU, rho = rr * Math.sqrt(R2()) * 1.05, ox = Math.cos(a) * rho, oy = Math.sin(a) * rho, l = z * (0.6 + R2() * 0.8);
+          const up = clamp(0.5 - oy / rr * 0.45 + ((sunX - cx) / W) * (ox / rr) * 0.6 + (R2() - 0.5) * 0.5, 0, 1);
+          dc.fillStyle = rgba([70 + up * 130, up * up * 230, 0], 0.7);
+          dc.beginPath(); dc.ellipse(cx + ox, cy + oy, l, l * 0.5, R2() * TAU, 0, TAU); dc.fill();
+          // in winter a dusting of snow on some of the topmost leaves
+          if (up > 0.7 && oy < 0 && R2() < 0.6) { sn.globalAlpha = 0.3; sn.beginPath(); sn.ellipse(cx + ox, cy + oy - l * 0.2, l * 0.9, l * 0.35, (R2() - 0.5) * 0.8, 0, TAU); sn.fill(); sn.globalAlpha = 1; }
+        }
       }
     }
     // Ferns and grass along the near grounds.
@@ -196,13 +271,20 @@
           b.quadraticCurveTo(x + Math.cos(a) * size * 0.4, gy + Math.sin(a) * size * 0.9 - size * 0.2, ex, ey);
           b.quadraticCurveTo(x + Math.cos(a) * size * 0.5, gy + Math.sin(a) * size * 0.6, x + size * 0.03, gy);
           b.fill();
+          // light along the back of each frond, and shade where they meet the ground
+          const lit = clamp(0.55 + Math.cos(a) * Math.sign(sunX - x) * 0.35 + (R2() - 0.5) * 0.3, 0, 1);
+          const cx = Math.cos(a) * size, cy = Math.sin(a) * size, g = dc.createLinearGradient(x, gy, ex, ey);
+          g.addColorStop(0, rgba([70, 0, 0])); g.addColorStop(0.5, rgba([104 + lit * 20, 0, 30 * lit])); g.addColorStop(1, rgba([128 + lit * 44, lit * 40, 60 * lit]));
+          dc.fillStyle = g; dc.beginPath(); dc.moveTo(x - size * 0.03, gy); dc.quadraticCurveTo(x + cx * 0.4, gy + cy * 0.9 - size * 0.2, ex, ey); dc.quadraticCurveTo(x + cx * 0.5, gy + cy * 0.6, x + size * 0.03, gy); dc.fill();
+          dc.strokeStyle = rgba([130 + lit * 70, lit * 60, lit * 70], 0.6); dc.lineWidth = size * 0.022;
+          dc.beginPath(); dc.moveTo(x, gy); dc.quadraticCurveTo(x + cx * 0.45, gy + cy * 0.75 - size * 0.1, ex, ey); dc.stroke();
         }
       }
     }
     const tint = document.createElement("canvas");
     tint.width = base.width;
     tint.height = base.height;
-    return { base, rim, snow, tint, trees, key: "" };
+    return { base, rim, snow, detail, tint, trees, key: "" };
   }
 
   // Colour a layer's masks for the current light. Cheap enough to redo while the day is scrubbed.
@@ -518,6 +600,14 @@
     }
     const blend = L.night ? "lighter" : "screen";
     const r0 = Math.max(1.6, sh.u * 0.02);
+    // a faint light inside the body and on the ground under it, so the shape holds together, most of all by day
+    const body = mixc(cols[0], [255, 255, 255], 0.25), ba = L.night ? 0.05 : 0.11;
+    if (!s.perch) D.mist(s.x, spiritY(s) + sh.u * 0.03, sh.u * 0.75, sh.u * 0.09, body, ba * 1.6);
+    for (const q of sh.parts) {
+      if (q.d) continue;
+      const len = Math.hypot(q.bx - q.ax, q.by - q.ay), r = Math.max(q.ra, q.rb) * 1.9, n = Math.min(6, 1 + Math.floor(len / (r * 0.7)));
+      for (let k = 0; k < n; k++) { const v = n > 1 ? k / (n - 1) : 0.5; D.glow(mix(q.ax, q.bx, v), mix(q.ay, q.by, v), mix(q.ra, q.rb, v) * 1.9, body, ba * q.k, blend); }
+    }
     for (const p of s.particles) {
       const q = sh.parts[p.pi];
       if (!q) continue;
@@ -531,7 +621,7 @@
       p.ox += p.vx * dt;
       p.oy += p.vy * dt;
       const tw = 0.55 + 0.45 * Math.sin(t * 0.002 + p.tw);
-      D.glow(x0 + p.ox, y0 + p.oy, r0 * p.sz, p.col, (p.d ? 0.5 : 0.55) * tw * q.k * str, blend);
+      D.glow(x0 + p.ox, y0 + p.oy, r0 * p.sz, p.col, (p.d ? 0.5 : 0.55) * tw * q.k * str * (L.night ? 1 : 1.35), blend);
     }
     for (const [x, y] of sh.eyes) D.glow(x, y, sh.u * (s.kind === "owl" ? 0.04 : 0.035), s.kind === "owl" ? [255, 214, 130] : [255, 255, 255], 0.8 * str, blend);
   }
@@ -628,6 +718,8 @@
 
   /* ── drawing: the same picture on WebGL or on the 2D canvas ──────── */
 
+  // The colour the season gives the lit leaves; the wood itself stays deep green.
+  const LEAF = { spring: [150, 196, 96], summer: [112, 168, 70], autumn: [214, 128, 48], winter: [150, 176, 170] };
   const OPS = { over: "source-over", lighter: "lighter", screen: "screen" };
 
   // The 2D canvas, one shape at a time (the original renderer, kept for devices without WebGL).
@@ -671,20 +763,19 @@
         ctx.fillRect(-h, -h, h * 2, h * 2);
         ctx.restore();
       },
-      shaft(x0, w, a, col) {
-        ctx.globalCompositeOperation = "lighter";
+      shaft(x0, y0, w0, x1, y1, w1, a, col) {
+        ctx.globalCompositeOperation = "screen";
         ctx.globalAlpha = 1;
-        const sg = ctx.createLinearGradient(0, 0, 0, H * 0.85);
-        sg.addColorStop(0, rgba(col, a));
-        sg.addColorStop(1, rgba(col, 0));
-        ctx.fillStyle = sg;
-        ctx.beginPath();
-        ctx.moveTo(x0, 0);
-        ctx.lineTo(x0 + w, 0);
-        ctx.lineTo(x0 - W * 0.12 + w * 2.4, H * 0.85);
-        ctx.lineTo(x0 - W * 0.12, H * 0.85);
-        ctx.closePath();
-        ctx.fill();
+        // a few beams inside one another, so the sides are soft
+        for (let k = 1; k <= 3; k++) {
+          const sg = ctx.createLinearGradient(0, y0, 0, y1), e = k / 3.4;
+          sg.addColorStop(0, rgba(col, 0)); sg.addColorStop(0.2, rgba(col, a / 3)); sg.addColorStop(0.45, rgba(col, a / 3)); sg.addColorStop(1, rgba(col, 0));
+          ctx.fillStyle = sg;
+          ctx.beginPath();
+          ctx.moveTo(x0 - w0 * e, y0); ctx.lineTo(x0 + w0 * e, y0); ctx.lineTo(x1 + w1 * e, y1); ctx.lineTo(x1 - w1 * e, y1);
+          ctx.closePath();
+          ctx.fill();
+        }
       },
       rect(x, y, w, h, col) {
         ctx.globalCompositeOperation = "source-over";
@@ -771,24 +862,33 @@
       uniform vec2 view; varying vec2 vUv; varying vec4 vC; varying vec2 vM;
       void main() { gl_Position = vec4(p.x / view.x * 2.0 - 1.0, 1.0 - p.y / view.y * 2.0, 0.0, 1.0); vUv = uv; vC = c; vM = m; }`;
     // Shapes: m.x picks the look. 0 solid, 1 glow (the sprite's gradient stops), 2 round dot with a soft
-    // edge m.y pixels wide, 3 mist (fading straight out from the middle).
+    // edge m.y pixels wide, 3 mist (fading out softly from the middle), 4 a beam
+    // of light, soft along both sides.
     const shapes = program(VS, `varying vec2 vUv; varying vec4 vC; varying vec2 vM;
       void main() {
         float d = length(vUv), a = vC.a;
         if (vM.x > 0.5 && vM.x < 1.5) a *= d < 0.25 ? mix(1.0, 0.45, d / 0.25) : d < 0.6 ? mix(0.45, 0.1, (d - 0.25) / 0.35) : mix(0.1, 0.0, clamp((d - 0.6) / 0.4, 0.0, 1.0));
         else if (vM.x > 1.5 && vM.x < 2.5) a *= clamp((1.0 - d) * vM.y + 0.5, 0.0, 1.0);
-        else if (vM.x > 2.5) a *= max(0.0, 1.0 - d);
+        else if (vM.x > 2.5 && vM.x < 3.5) { float e = max(0.0, 1.0 - d); a *= e * e * (3.0 - 2.0 * e); }
+        else if (vM.x > 3.5) { float e = 1.0 - abs(vUv.x); a *= e * e * (3.0 - 2.0 * e); }
         gl_FragColor = vec4(vC.rgb * a, a);
       }`);
     // A tree layer: red is the trees and ground, green the lit edge of the trunks, blue the ground for snow.
-    const layerP = program(VS, `uniform sampler2D tex; uniform vec3 col, fog, rim, snow; uniform float fogA, g0, g1, winter;
+    const layerP = program(VS, `uniform sampler2D tex, det; uniform vec3 col, fog, rim, snow, lit, leaf, moss; uniform float fogA, g0, g1, winter, sun;
       varying vec2 vUv;
       void main() {
         vec3 k = texture2D(tex, vUv).rgb;
         float ga = clamp((vUv.y - g0) / (g1 - g0), 0.0, 1.0) * fogA;
-        vec4 o = vec4(mix(col, fog, ga) * k.r, k.r);
-        o = vec4(rim * k.g, k.g) + o * (1.0 - k.g);
-        if (winter > 0.5) o = vec4(snow * k.b, k.b) + o * (1.0 - k.b);
+        vec3 t = texture2D(det, vUv).rgb;
+        // nearer the light, more of it: things under the sun or moon are lit most
+        float by = 0.55 + 0.75 * exp(-pow((vUv.x - sun) / 0.3, 2.0)), s = t.r * 2.0 - 1.0;
+        vec3 c = mix(col, fog, ga);
+        c = mix(c, moss, t.b * 0.5 * by);
+        c = s > 0.0 ? mix(c, lit, min(1.0, s * by)) : c * (1.0 + s * 0.6);
+        c = mix(c, leaf, t.g * t.g * 0.6 * by);
+        vec4 o = vec4(c * k.r, k.r);
+        o = vec4(rim * k.g, k.g) * by + o * (1.0 - k.g * by);
+        if (winter > 0.5) o = vec4(snow * (1.0 + s * 0.3) * k.b, k.b) + o * (1.0 - k.b);
         gl_FragColor = o;
       }`);
     // Sky: three stops like the 2D gradient, with a whisper of noise so the dark blues don't band.
@@ -808,7 +908,7 @@
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibuf);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
     const quad = new Float32Array(16);
-    let nq = 0, blend = "over", tex = [];
+    let nq = 0, blend = "over", tex = [], det = [];
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
 
@@ -868,6 +968,17 @@
     }
     const qc = (x0, y0, cx, cy, x1, y1, t) => [mix(mix(x0, cx, t), mix(cx, x1, t), t), mix(mix(y0, cy, t), mix(cy, y1, t), t)];
     const unit = (c) => [c[0] / 255, c[1] / 255, c[2] / 255];
+    function upload(cv) {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return t;
+    }
     const quadIdx = (P) => { gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibuf); gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0); };
 
     return {
@@ -902,14 +1013,26 @@
         gl.uniform1f(U2.g0, GROUND[i] - 0.2);
         gl.uniform1f(U2.g1, GROUND[i] + 0.02);
         gl.uniform1f(U2.winter, season === "winter" ? 1 : 0);
-        gl.uniform1i(U2.tex, 0);
+        gl.uniform3fv(U2.lit, unit(mixc(col, L.shaft, (L.night ? 0.16 : 0.3) * (0.75 + 0.25 * d))));
+        gl.uniform3fv(U2.leaf, unit(mixc(col, mixc(LEAF[season], L.shaft, 0.12), L.night ? 0.16 : 0.42 * (0.6 + 0.4 * (1 - d)))));
+        gl.uniform3fv(U2.moss, unit(mixc(col, [92, 140, 58], L.night ? 0.12 : 0.34)));
+        gl.uniform1f(U2.sun, (W * SUN[0] - off) / (W + PAD * 2));
+        gl.uniform1i(U2.tex, 0); gl.uniform1i(U2.det, 1);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, det[i]); gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, tex[i]);
         setBlend("over");
         quadIdx();
       },
       glow(x, y, r, col, a, b) { if (a > 0.001) box(x, y, r, r, col, a, 1, 0, b); },
       mist(x, y, w, h, col, a) { box(x, y, w, h, col, a, 3, 0, "over"); },
-      shaft(x0, w, a, col) { q4(x0, 0, x0 + w, 0, x0 - W * 0.12 + w * 2.4, H * 0.85, x0 - W * 0.12, H * 0.85, col, a, a, 0, 0, 0, 0, "lighter"); },
+// A beam from (x0, y0) to (x1, y1), w0 wide at the top and w1 at the foot, coming in and fading out softly.
+      shaft(x0, y0, w0, x1, y1, w1, a, col) {
+        const N = 8, at = (t) => a * smooth(0, 0.2, t) * (1 - smooth(0.35, 1, t));
+        for (let k = 0; k < N; k++) {
+          const t = k / N, u = (k + 1) / N, xa = mix(x0, x1, t), xb = mix(x0, x1, u), wa = mix(w0, w1, t), wb = mix(w0, w1, u);
+          q4(xa - wa, mix(y0, y1, t), xa + wa, mix(y0, y1, t), xb + wb, mix(y0, y1, u), xb - wb, mix(y0, y1, u), col, at(t), at(t), at(u), at(u), 4, 0, "screen");
+        }
+      },
       rect(x, y, w, h, col) { q4(x, y, x + w, y, x + w, y + h, x, y + h, col, 1, 1, 1, 1, 0, 0, "over"); },
       // The top half of an ellipse: the corners' shape coordinates run -1..1 across and -1..0 down.
       cap(x, y, rx, ry, col) {
@@ -948,8 +1071,8 @@
       end() { flush(); },
       // Pack each layer's three masks into one texture (red, green, blue) and let the 2D copies go.
       setLayers(list) {
-        for (const t of tex) if (t) gl.deleteTexture(t);
-        tex = [];
+        for (const t of tex.concat(det)) if (t) gl.deleteTexture(t);
+        tex = []; det = [];
         const max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
         const comp = document.createElement("canvas"), tmp = document.createElement("canvas");
         for (const ly of list) {
@@ -967,16 +1090,8 @@
             r.fillRect(0, 0, tmp.width, tmp.height);
             c.drawImage(tmp, 0, 0);
           }
-          const t = gl.createTexture();
-          gl.bindTexture(gl.TEXTURE_2D, t);
-          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, comp);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-          tex.push(t);
-          for (const cv of [ly.base, ly.rim, ly.snow, ly.tint]) cv.width = cv.height = 0;
+          tex.push(upload(comp)); det.push(upload(ly.detail));
+          for (const cv of [ly.base, ly.rim, ly.snow, ly.detail, ly.tint]) cv.width = cv.height = 0;
         }
         comp.width = comp.height = tmp.width = tmp.height = 0;
       },
@@ -1016,7 +1131,7 @@
     // Sky between the trunks.
     D.sky(L.skyHi, L.skyLo, L.fog);
     // Moon or sun behind the far trees.
-    const sx = W * 0.66, sy = H * 0.2;
+    const sx = W * SUN[0], sy = H * SUN[1];
     D.glow(sx, sy, U * 0.22, L.shaft, L.night ? 0.12 : 0.25, "over");
     if (L.night) D.glow(sx, sy, U * 0.03, [235, 240, 255], 0.7, "over");
 
@@ -1036,7 +1151,7 @@
           D.mist(m.x, groundY(i, m.x) - m.h * 0.3, m.w, m.h, L.fog, L.night ? 0.16 : 0.22);
         }
       }
-      if (i === 1) drawShafts(t);
+      drawShafts(i, t);
       // Glowing mushrooms on this ground.
       for (const m of mushrooms) {
         if (m.layer !== i) continue;
@@ -1072,11 +1187,21 @@
     D.perch(x0, y, s.x, sh.u, col);
   }
 
-  function drawShafts(t) {
-    for (let k = 0; k < 4; k++) {
-      const x0 = W * (0.42 + k * 0.12), w = W * (0.03 + 0.02 * (k % 2));
-      const a = (L.night ? 0.035 : 0.06) * (0.7 + 0.3 * Math.sin(t * 0.0003 + k * 2));
-      D.shaft(x0, w, a, L.shaft);
+  // Beams of sun or moonlight slanting down through gaps in the leaves, a few behind each row of trees so the
+  // trunks stand in front of some and behind others, each ending in a soft pool of light on the ground.
+  const BEAMS = [[0.34, 0, 0.03, 0], [0.45, 1, 0.022, 1.7], [0.53, 0, 0.036, 3.1], [0.6, 2, 0.026, 4.4], [0.68, 1, 0.04, 0.9], [0.77, 0, 0.026, 2.3], [0.85, 2, 0.034, 5.2], [0.95, 1, 0.026, 3.8]];
+  const beamA = (k, t) => 0.62 + 0.38 * Math.sin(t * 0.00022 + BEAMS[k][3]);
+  const beamX = (k, t, v) => { const x = BEAMS[k][0] + 0.006 * Math.sin(t * 0.00013 + k * 2.1); return W * (x + v * ((x - SUN[0]) * 0.55 - 0.1)); };
+  function drawShafts(i, t) {
+    // strongest when the light comes in low, morning and late afternoon
+    const low = Math.max(Math.exp(-(((hour - 8) / 1.8) ** 2)), Math.exp(-(((hour - 17) / 1.6) ** 2)));
+    const str = L.night ? 0.07 : 0.2 + 0.08 * low;
+    for (let k = 0; k < BEAMS.length; k++) {
+      const [, layer, w] = BEAMS[k];
+      if (layer !== i) continue;
+      const a = str * beamA(k, t) * (1 - i * 0.12), y = H * (GROUND[i + 1] + 0.015), x = beamX(k, t, 1);
+      D.shaft(beamX(k, t, 0), -H * 0.02, W * w * 0.7, x, y + H * 0.05, W * w * 1.7, a, L.shaft);
+      D.mist(x, groundY(i, x) + H * 0.022, W * w * 2.1, H * 0.016, L.shaft, a * 0.8);
     }
   }
 
