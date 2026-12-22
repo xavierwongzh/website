@@ -2313,7 +2313,7 @@ const GLSL_LIGHT = `
   vec3 skyLight(vec3 n) {
     vec3 up = mix(sk0.rgb, sk1.rgb, 0.6), side = mix(sk2.rgb, sk3.rgb, 0.4), low = vec3(0.62, 0.54, 0.44) * luma(side);
     vec3 e = n.z > 0.0 ? mix(side, up, n.z) : mix(side, low, -n.z);
-    return mix(vec3(1.0), e / max(0.02, luma(e)), 0.24) * (n.z > 0.0 ? 1.0 : 1.0 + 0.12 * n.z);
+    return mix(vec3(1.0), e / max(0.02, luma(e)), 0.17) * (n.z > 0.0 ? 1.0 : 1.0 + 0.12 * n.z);
   }
   vec3 sunCol() { return mix(vec3(1.0, 0.985, 0.95), vec3(1.16, 0.97, 0.74), sk3.w); }
   vec3 lamps(vec3 wp, vec3 n) {
@@ -2366,8 +2366,9 @@ const GL_SRC = {
         if (lit.w > 0.5) { float w = 0.45 + 0.55 * s; alb = mix(mix(alb, vec3(0.69, 0.73, 0.894), peak * 0.22 * (1.0 - s)), vec3(1.0, 0.627, 0.596), peak * 0.55 * w); day = 1.0 + peak * 0.38 * w; }
         else { alb = mix(alb, vec3(1.0, 0.667, 0.612), peak * 0.42); day = 1.0 + peak * 0.3; }
       }
-      vec3 c = shade(alb, n, vW, 0.62 * ao * day, (0.52 + 0.3 * sk3.w) * ndl * sh * day);
+      vec3 c = shade(alb, n, vW, 0.64 * ao * day, (0.58 + 0.3 * sk3.w) * ndl * sh * day);
       if (kind < 0.5) c = mix(c, vC.rgb * 1.12, vC.a); // lit windows and paper lanterns keep their own colour
+      c = min(c, 0.8 + 0.2 * (1.0 - exp(-max(c - 0.8, 0.0) * 5.0))); // bright snow keeps its facets
       o = vec4(fog(c, vW, vY), 1.0);
     }`],
   // shapes seen from the sun (shadow map) or from straight above (height picture)
@@ -2450,10 +2451,11 @@ const GL_SRC = {
         }
         c.a *= smoothstep(-0.02, 0.03, dep); o = vec4(c.rgb * c.a, c.a); return;
       }
-      float vz = max(view.z, 0.05), fr = (0.2 + 0.6 * pow(1.0 - vz, 2.0)) * lake2.w;
+      float vz = max(view.z, 0.05), fr = (0.18 + 0.6 * pow(1.0 - vz, 2.0)) * lake2.w;
       vec4 r = texture(uRefl, vec2(vS.x, 1.0 - vS.y) + N * vec2(0.022, 0.05));
       vec3 sky = mix(skyAt(0.55 + N.y * 0.8), skyAt(0.1), vz * 0.6);
       vec3 rc = r.a > 0.001 ? mix(sky, r.rgb / r.a, r.a) : sky;
+      rc *= mix(vec3(0.74, 0.97, 1.02), vec3(1.0), ice); // teal water tints its mirror image
       fr *= mix(shore, 1.0, 0.3) * (1.0 - ice * 0.55) * mix(0.75, 1.25, r.a);
       vec4 c = vec4(rc * fr, fr);
       if (ice < 0.5) {
@@ -2529,15 +2531,16 @@ const GL_SRC = {
     void main() {
       vec2 s = uv * scr.zw, tuv = vec2(uv.x, 1.0 - uv.y); vec3 c = texture(uEmis, tuv).rgb;
       if (uShaft > 0.01) {
-        float end = clamp((0.5 - texture(uDepth, tuv).r) * 80.0, -11.0, 11.0), j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), a = 0.0;
+        float end = clamp((0.5 - texture(uDepth, tuv).r) * 80.0, -11.0, 11.0), j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), a = 0.0, all = 0.0;
         const int N = 22; float st = (11.0 - end) / float(N);
         for (int k = 0; k < N; k++) {
           float d = 11.0 - (float(k) + j) * st, f = 1.0 + cam.x * (cam.y / max(4.0, cam.y - d) - 1.0), rx = (s.x - scr.x) / (cam.z * f), v = -(s.y - scr.y) / (cam.z * f);
           float ry = d * rot.z - v * rot.w, z = d * rot.w + v * rot.z; vec3 p = vec3(rx * rot.x + ry * rot.y + ctr.x, -rx * rot.y + ry * rot.x + ctr.y, z / cam.w + ctr.z);
-          float r = length(p.xy - 8.7), den = smoothstep(10.0, 7.5, r) * exp(-max(p.z - 1.5, 0.0) * 0.42) * step(1.0, p.z); if (den < 0.01) continue;
-          vec3 q = (shM * vec4(p.xy, p.z * cam.w, 1.0)).xyz * 0.5 + 0.5; a += den * shadowTap(q, vec2(0.0)) * st;
+          float r = length(p.xy - 8.7), den = smoothstep(9.3, 7.0, r) * exp(-max(p.z - 1.5, 0.0) * 0.42) * step(1.0, p.z); if (den < 0.01) continue;
+          vec3 q = (shM * vec4(p.xy, p.z * cam.w, 1.0)).xyz * 0.5 + 0.5; a += den * shadowTap(q, vec2(0.0)) * st; all += den * st;
         }
-        c += sunCol() * mix(vec3(1.0), sk3.rgb, 0.4) * (1.0 - exp(-a * 0.16)) * uShaft;
+        // what counts is how much of the mist on this line is lit, so gaps between the trees read as beams
+        c += sunCol() * mix(vec3(1.0), sk3.rgb, 0.4) * (1.0 - exp(-all * 0.26)) * smoothstep(0.3, 1.0, a / max(all, 0.01)) * uShaft * (end < -10.9 ? 0.25 : 0.62);
       }
       o = vec4(c, 1.0);
     }`],
@@ -2888,7 +2891,7 @@ function glBuildSeason() {
     for (const f of FALLEN) discs.push(f.x, f.y, meshH(f.x, f.y) + 0.015, 0, Math.sin(f.a) * 0.5, 1.2, 0, 0, ...(f.b[5] || LEAF_FALL_COLS[((f.a * 10) | 0) % 4]), 255);
     for (const m of MUSHROOMS) { const s = m.s, at = [m.x, m.y, meshH(m.x, m.y)]; boxes.push(...at, 1, 0.21 * s, 0.42 * s, 0, -0.42 * s, 240, 230, 210, 255); halves.push(...at, 1, 0.71 * s, 0.5 * s, 0, -0.83 * s, ...(m.red ? [210, 50, 40] : [180, 130, 80]), 255); if (m.red) for (const dx of [-0.3, 0.2]) discs.push(...at, 2, 0.11 * s, 0.11 * s, dx * s, -1.04 * s, 250, 250, 250, 255); }
   }
-  if (SEASON === "spring") for (const f of FLOWERS) for (let q = 0; q < 3; q++) { const a = f.a + q * 2.1, x = f.x + Math.cos(a) * 0.07, y = f.y + Math.sin(a) * 0.07, at = [x, y, meshH(x, y)]; boxes.push(...at, 1, 0.05, 0.5, 0, -0.5, 92, 140, 70, 255); discs.push(...at, 1, 0.46, 0.42, 0, -1.08, ...f.col, 255); discs.push(...at, 2, 0.17, 0.16, 0, -1.08, 255, 220, 120, 255); }
+  if (SEASON === "spring") for (const f of FLOWERS) for (let q = 0; q < 3; q++) { const a = f.a + q * 2.1, x = f.x + Math.cos(a) * 0.07, y = f.y + Math.sin(a) * 0.07, at = [x, y, meshH(x, y)]; boxes.push(...at, 1, 0.05, 0.5, 0, -0.5, 92, 140, 70, 255); discs.push(...at, 1, 0.56, 0.52, 0, -1.12, ...f.col, 255); discs.push(...at, 2, 0.2, 0.19, 0, -1.12, 255, 220, 120, 255); }
   for (const [k, list, t] of [["disc", discs, GL.ringT], ["box", boxes, GL.boxT], ["half", halves, GL.halfT]]) { rows(k, list, 12); if (!GL[k]) GL[k] = glVao([[0, t, 2, F], [1, GL[k + "B"], 4, F, 0, 36, 0, 1], [2, GL[k + "B"], 4, F, 0, 36, 16, 1], [3, GL[k + "B"], 4, U, 1, 36, 32, 1]]); }
   GL.season = SEASON; GL.night = S.light < 0.7; GL.lightV = -1; GL.reflKey = "";
   glBake();
@@ -3108,8 +3111,8 @@ function glInk(t) {
 }
 // fireflies, runway edge lights, the tower's beacon and a faint warmth on the koi; hills hide them by themselves
 function glNightInk(t, night, add) {
-  const spot = (x, y, h, r, c, a) => add(x, y, h, () => { const [sx, sy] = P(x, y, h); ctx.globalCompositeOperation = "lighter"; glow(sx, sy, r, c, a); ctx.globalCompositeOperation = "source-over"; }, "face", 0.15);
-  if (SEASON !== "winter") for (const f of flies) spot(f.i + Math.sin(t * 0.0004 * f.sp + f.ph) * 0.6, f.j + Math.cos(t * 0.0003 * f.sp + f.ph * 1.3) * 0.6, f.h + Math.sin(t * 0.001 + f.ph) * 0.3, 8 * GLOW_K, [220, 255, 150], night * (0.4 + 0.6 * Math.max(0, Math.sin(t * 0.003 * f.sp + f.ph))));
+  const spot = (x, y, h, r, c, a, b = 0.15) => add(x, y, h, () => { const [sx, sy] = P(x, y, h); ctx.globalCompositeOperation = "lighter"; glow(sx, sy, r, c, a); ctx.globalCompositeOperation = "source-over"; }, "face", b);
+  if (SEASON !== "winter") for (const f of flies) spot(f.i + Math.sin(t * 0.0004 * f.sp + f.ph) * 0.6, f.j + Math.cos(t * 0.0003 * f.sp + f.ph * 1.3) * 0.6, f.h + Math.sin(t * 0.001 + f.ph) * 0.3, 8 * GLOW_K, [220, 255, 150], night * (0.4 + 0.6 * Math.max(0, Math.sin(t * 0.003 * f.sp + f.ph))), 0.8);
   const u = TW * cam.zoom; if (Math.sin(t * 0.004) > 0.2) spot(TOWER[0], TOWER[1], hf(...TOWER) + 1.6, u * 0.3, [255, 70, 50], 0.8 * night);
   for (let q = 0; q <= 8; q++) for (const sd of [-1, 1]) spot(lerp(RUNWAY.a[0], RUNWAY.b[0], q / 8) + RUNWAY.rad[0] * RW * 1.15 * sd, lerp(RUNWAY.a[1], RUNWAY.b[1], q / 8) + RUNWAY.rad[1] * RW * 1.15 * sd, RUNWAY.h + 0.08, 5.5 * GLOW_K * Math.sqrt(cam.zoom), [255, 200, 120], 0.85 * night);
 }
