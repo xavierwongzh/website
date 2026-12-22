@@ -480,6 +480,9 @@ CAVE.h = hRaw(CAVE.x, CAVE.y);
 // zen garden on the right of the island
 const ZEN = { x0: 14.3, x1: 16.2, y0: 5.4, y1: 6.9 };
 ZEN.cx = (ZEN.x0 + ZEN.x1) / 2; ZEN.cy = (ZEN.y0 + ZEN.y1) / 2; ZEN.h = hRaw(ZEN.cx, ZEN.cy);
+// the sand's free outline: how far it reaches at angle a, and how far outside it a spot is
+const zenR = a => { const c = Math.abs(Math.cos(a)) / 0.99, d = Math.abs(Math.sin(a)) / 0.79; return Math.pow(c ** 2.5 + d ** 2.5, -0.4) * (0.965 + 0.05 * Math.sin(a * 2 + 0.6) + 0.045 * Math.sin(a * 3 + 2.1) + 0.02 * Math.sin(a * 5)); };
+const zenOut = (x, y) => Math.hypot(x - ZEN.cx, y - ZEN.cy) - zenR(Math.atan2(y - ZEN.cy, x - ZEN.cx));
 const zenD = (x, y) => Math.hypot(Math.max(ZEN.x0 - x, 0, x - ZEN.x1), Math.max(ZEN.y0 - y, 0, y - ZEN.y1));
 // a trail sweeps in from the grass by the cabin and forks: level on to the pavilion, or up a flight of logs to the gate
 const bez = (a, c, b, t) => [(1 - t) * (1 - t) * a[0] + 2 * (1 - t) * t * c[0] + t * t * b[0], (1 - t) * (1 - t) * a[1] + 2 * (1 - t) * t * c[1] + t * t * b[1]];
@@ -1264,34 +1267,16 @@ const DOCK = (() => {
   const [sx, sy] = SHORE[k], d = [LAKE.cx - sx, LAKE.cy - sy], dl = Math.hypot(...d);
   return { x: sx, y: sy, ax: d[0] / dl, ay: d[1] / dl };
 })();
-// zen garden: raked gravel, a few rocks with rings, a wooden border
+// zen garden: an open patch of raked sand, a few rocks with rings around them, moss and stones along its edge
 const ZEN_ROCKS = [[14.9, 6.0, 0.22, 0.28], [15.75, 5.8, 0.15, 0.2], [15.55, 6.5, 0.12, 0.14]];
-function drawZen(t) {
-  const h = ZEN.h + 0.12, G = (x, y) => P(x, y, h);
-  if (CAP) return void place3(model("zen" + SEASON, S2 => makeZen(S2, SEASON)), ZEN.cx, ZEN.cy, ZEN.h);
-  poly([G(ZEN.x0, ZEN.y0), G(ZEN.x1, ZEN.y0), G(ZEN.x1, ZEN.y1), G(ZEN.x0, ZEN.y1)], rgb(lit([228, 222, 206])));
-  ctx.lineWidth = 1; ctx.strokeStyle = rgba(lit([186, 178, 160]), 0.9);
-  for (let y = ZEN.y0 + 0.1; y < ZEN.y1 - 0.05; y += 0.1) { ctx.beginPath(); for (let x = ZEN.x0 + 0.05; x <= ZEN.x1 - 0.04; x += 0.1) { const w = y + Math.sin(x * 3 + y) * 0.015; const [X, Y] = G(x, w); x === ZEN.x0 + 0.05 ? ctx.moveTo(X, Y) : ctx.lineTo(X, Y); } ctx.stroke(); }
-  for (const [rx, ry, rr] of ZEN_ROCKS) {
-    const ring = R => { ctx.beginPath(); for (let q = 0; q <= 28; q++) { const a = q / 28 * Math.PI * 2, [X, Y] = G(rx + Math.cos(a) * R, ry + Math.sin(a) * R); q ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); } };
-    ring(rr + 0.32); ctx.fillStyle = rgb(lit([228, 222, 206])); ctx.fill();
-    for (const R of [rr + 0.1, rr + 0.2, rr + 0.3]) { ring(R); ctx.stroke(); }
+function drawZen() {
+  if (CAP) place3(model("sand" + SEASON, S2 => makeZenSand(S2, SEASON)), ZEN.cx, ZEN.cy, ZEN.h);
+  else {
+    const G = (x, y) => P(x, y, ZEN.h + 0.04), edge = Array.from({ length: 48 }, (_, k) => { const a = k / 48 * 6.2832, q = zenR(a); return G(ZEN.cx + Math.cos(a) * q, ZEN.cy + Math.sin(a) * q); });
+    poly(edge, rgb(lit(SEASON === "winter" ? [234, 237, 243] : [228, 222, 206]))); ctx.lineWidth = 1; ctx.strokeStyle = rgba(lit([186, 178, 160]), 0.9);
+    for (const [rx, ry, rr] of ZEN_ROCKS) for (const R of [0.1, 0.18, 0.26]) { ctx.beginPath(); for (let q = 0; q <= 28; q++) { const a = q / 28 * Math.PI * 2, [X, Y] = G(rx + Math.cos(a) * (rr + R), ry + Math.sin(a) * (rr + R)); q ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); } ctx.stroke(); }
   }
-  const W = [124, 92, 62];
-  box(ZEN.x0 - 0.06, ZEN.y0 - 0.06, ZEN.x1 + 0.06, ZEN.y0, ZEN.h - 0.1, h + 0.06, W);
-  box(ZEN.x0 - 0.06, ZEN.y0, ZEN.x0, ZEN.y1, ZEN.h - 0.1, h + 0.06, W);
-}
-function drawZenFront() {
-  const h = ZEN.h + 0.12, W = [124, 92, 62];
-  box(ZEN.x0 - 0.06, ZEN.y1, ZEN.x1 + 0.06, ZEN.y1 + 0.06, ZEN.h - 0.1, h + 0.06, W);
-  box(ZEN.x1, ZEN.y0, ZEN.x1 + 0.06, ZEN.y1, ZEN.h - 0.1, h + 0.06, W);
-}
-function drawZenRock(k) {
-  const [x, y, r, hh] = ZEN_ROCKS[k], h = ZEN.h + 0.12, n = 7, col = [128, 122, 118];
-  const base = Array.from({ length: n }, (_, q) => { const a = q / n * Math.PI * 2 + k; return [x + Math.cos(a) * r * (0.85 + hash(q, k) * 0.3), y + Math.sin(a) * r * (0.85 + hash(k, q) * 0.3)]; });
-  const top = base.map(([bx, by]) => [x + (bx - x) * 0.45, y + (by - y) * 0.45]), th = h + hh;
-  for (let q = 0; q < n; q++) { const q1 = (q + 1) % n; face([[...base[q], h], [...base[q1], h], [...top[q1], th], [...top[q], th]], col); }
-  face(top.map(([a, b]) => [a, b, th]), col.map(c => c * 1.08));
+  place3(model("zen" + SEASON, S2 => makeZen(S2, SEASON)), ZEN.cx, ZEN.cy, ZEN.h);
 }
 // after dark the animals settle down and sleep where they stop; each has its own bedtime so they don't all drop at once
 const bedtime = a => S.light < (a.nap ??= 0.43 + Math.random() * 0.07);
@@ -1669,7 +1654,7 @@ function renderScene(t) {
   items.push([depthKey(SWING.x, SWING.y, SWING.z - SWING.rope) + 0.35, drawSwing]);
   items.push([depthKey(DOCK.x + DOCK.ax * 0.4, DOCK.y + DOCK.ay * 0.4, WATER_H) + 0.35, drawDockParts, DOCK]);
   const zk = frontKey([[ZEN.x0 - 0.1, ZEN.y0 - 0.1], [ZEN.x1 + 0.1, ZEN.y0 - 0.1], [ZEN.x1 + 0.1, ZEN.y1 + 0.1], [ZEN.x0 - 0.1, ZEN.y1 + 0.1]], ZEN.h) + 0.05;
-  items.push([zk, () => { drawZen(t); ZEN_ROCKS.map((r, k) => [depthKey(r[0], r[1], ZEN.h), k]).sort((a, b) => a[0] - b[0]).forEach(([, k]) => drawZenRock(k)); drawZenFront(); }, ZEN]);
+  items.push([zk, drawZen, ZEN]);
   for (const c of creatures()) { const [a, fn] = c; items.push([depthKey(a.x, a.y, hf(a.x, a.y)) + bias, () => { shadeUnder(c); fn(); if (asleep(a)) drawZs(a); }]); }
   const pp = planePose(), pg = groundAt(pp.x, pp.y), airborne = pg === null || pp.h - pg > 1.2;
   if (!airborne) items.push([Math.max(depthKey(pp.x, pp.y, pp.h) + bias + 0.1, rk + 0.01), drawPlane]);
@@ -3038,30 +3023,36 @@ function boulder(S2, x, y, z, rx, ry, rz, seed, col, { turn = 0, snow = false, m
     (i, j) => { const u = i / rings + 0.12 * (hash(j, seed) - 0.5); return snow && u < 0.36 ? SNOW : moss && !snow && u < 0.34 ? shadeC(green, 0.88 + 0.24 * hash(i, j + seed)) : shadeC(col, 0.94 + 0.12 * hash(i * 3, j + seed)); }, () => [0, 0, 0], true), { rz: turn });
 }
 // ---------- the zen garden ----------
-// raked gravel whose ridges run straight and circle the rocks, in a jointed timber frame, with the rake laid across it
+// raked sand whose ridges circle the rocks and sweep past them in long curves, thinning out at the edge
+function makeZenSand(S2, season) {
+  const snow = season === "winter", SAND = snow ? [234, 237, 243] : [232, 225, 208], LOW = snow ? [198, 206, 220] : [196, 186, 164], rocks = ZEN_ROCKS.map(([x, y, q]) => [x - ZEN.cx, y - ZEN.cy, q]), nx = 80, ny = 84;
+  // a square net bent into the outline of the patch, and how far up a ridge a spot is, 0 to 1
+  const spot = (i, j) => { const u = i / nx * 2 - 1, v = j / ny * 2 - 1, x = u * Math.sqrt(1 - v * v / 2), y = v * Math.sqrt(1 - u * u / 2), q = zenR(Math.atan2(y, x)); return [x * q, y * q, Math.hypot(x, y)]; };
+  const ridge = (x, y, m) => { let e = 9; for (const [rx, ry, q] of rocks) e = Math.min(e, Math.hypot(x - rx, y - ry) - q); const u = e < 0.31 ? e / 0.078 : (y + 0.16 * Math.sin(x * 2.1 + 0.5) + 0.1 * x) / 0.078; return lerp(0.6, 0.5 + 0.5 * Math.cos(u * 6.2832), smooth(1, 0.93, m)); };
+  S2.net(nx, ny, (i, j) => { const [x, y, m] = spot(i, j); return [x, y, 0.016 + 0.011 * ridge(x, y, m)]; }, (i, j) => { const [x, y, m] = spot(i, j); return shadeC(mixC(LOW, SAND, smooth(0, 0.75, ridge(x, y, m))), 0.97 + 0.06 * hash(i, j)); }, (i, j) => { const [x, y] = spot(i, j); return [x, y, -1]; }, false, false);
+}
+// everything that stands in the sand or along its edge
 function makeZen(S2, season) {
-  const snow = season === "winter", W2 = (ZEN.x1 - ZEN.x0) / 2, D2 = (ZEN.y1 - ZEN.y0) / 2, zs = 0.12 * ZU, wood = [136, 100, 66], dark = [104, 74, 50], SAND = snow ? [234, 237, 243] : [232, 225, 208], LOW = snow ? [198, 206, 220] : [196, 186, 164], rocks = ZEN_ROCKS.map(([x, y, q, h]) => [x - ZEN.cx, y - ZEN.cy, q, h]);
-  // how far a spot is up a ridge, 0 to 1
-  const ridge = (x, y) => { let e = 9; for (const [rx, ry, q] of rocks) e = Math.min(e, Math.hypot(x - rx, y - ry) - q); const u = e < 0.31 ? e / 0.078 : (y + Math.sin(x * 3 + y) * 0.012) / 0.078; return 0.5 + 0.5 * Math.cos(u * 6.2832); };
-  const nx = Math.round(W2 * 2 / 0.026), ny = Math.round(D2 * 2 / 0.0195), P2 = (i, j) => [lerp(-W2, W2, i / nx), lerp(-D2, D2, j / ny)];
-  S2.net(nx, ny, (i, j) => { const [x, y] = P2(i, j); return [x, y, zs + 0.011 * ridge(x, y)]; }, (i, j) => { const [x, y] = P2(i, j); return shadeC(mixC(LOW, SAND, smooth(0, 0.75, ridge(x, y))), 0.97 + 0.06 * hash(i, j)); }, (i, j) => { const [x, y] = P2(i, j); return [x, y, 0]; }, false, false);
-  // the frame: two beams a side, one on the other, pegged posts at the corners
-  const t = 0.075, zt = 0.115;
-  for (const s of [-1, 1]) for (const [z0, z1, k] of [[-0.12, 0.052, 0], [0.056, zt, 1]]) {
-    const c = q => shadeC(k ? wood : dark, 0.92 + 0.18 * hash(q + k * 3, s + 5));
-    for (const [a, b, q] of [[-1, -0.1, 1], [-0.1, 1, 2]]) { S2.box(a * W2 + 0.002, b * W2 - 0.002, s > 0 ? D2 : -D2 - t, s > 0 ? D2 + t : -D2, z0, z1, c(q), 0.007); S2.box(s > 0 ? W2 : -W2 - t, s > 0 ? W2 + t : -W2, a * D2 + 0.002, b * D2 - 0.002, z0, z1, c(q + 4), 0.007); }
-  }
-  for (const sx of [-1, 1]) for (const sy of [-1, 1]) { const x = sx * (W2 + t / 2), y = sy * (D2 + t / 2); S2.box(x - 0.052, x + 0.052, y - 0.052, y + 0.052, -0.14, zt + 0.03, shadeC(wood, 0.9), 0.009); S2.box(x - 0.036, x + 0.036, y - 0.036, y + 0.036, zt + 0.03, zt + 0.042, snow ? SNOW : shadeC(wood, 1.12), 0.006); }
-  if (snow) for (const s of [-1, 1]) { S2.box(-W2 + 0.03, W2 - 0.03, s * (D2 + t / 2) - 0.03, s * (D2 + t / 2) + 0.03, zt - 0.002, zt + 0.014, SNOW, 0.007); S2.box(s * (W2 + t / 2) - 0.03, s * (W2 + t / 2) + 0.03, -D2 + 0.03, D2 - 0.03, zt - 0.002, zt + 0.014, SNOW, 0.007); }
-  // each rock stands with a smaller one at its foot, in a collar of moss
+  const snow = season === "winter", g = season === "autumn" ? [138, 136, 76] : [104, 142, 74], rocks = ZEN_ROCKS.map(([x, y, q, h]) => [x - ZEN.cx, y - ZEN.cy, q, h]), edge = (a, o = 0) => { const q = zenR(a) + o; return [Math.cos(a) * q, Math.sin(a) * q]; };
+  // moss creeps in around the sand, wide in some places and thin in others
+  const n = 72, wide = a => 0.05 + 0.075 * smooth(-0.5, 1, Math.sin(a * 2 + 1.1) + 0.5 * Math.sin(a * 5 + 2)), row = [[-0.45, 0.012], [-0.1, 0.03], [0.4, 0.036], [1, -0.03]];
+  S2.net(3, n, (i, j) => { const a = j / n * 6.2832, w = wide(a) * (1 + 0.35 * (hash(i, j) - 0.5)); return [...edge(a, row[i][0] * w), row[i][1] + (i % 3 ? 0.014 * hash(j, i + 4) : 0)]; }, (i, j) => shadeC(snow ? SNOW : g, (snow ? 0.96 : 0.82) + (snow ? 0.05 : 0.3) * hash(i * 5, j)), (i, j) => { const [x, y] = edge(j / n * 6.2832); return [x, y, -1]; });
+  // each rock stands on its own island of moss with a smaller one at its foot
   rocks.forEach(([x, y, q, h], k) => {
-    const c = [[126, 122, 120], [140, 132, 122], [116, 116, 122]][k], g = season === "autumn" ? [138, 136, 76] : [104, 142, 74];
-    if (!snow) S2.lathe(x, y, [[q * 1.22, zs + 0.004], [q * 1.14, zs + 0.02], [q * 0.8, zs + 0.032], [0, zs + 0.034]], (i, j) => shadeC(g, 0.84 + 0.3 * hash(i, j + k)), 18);
-    boulder(S2, x, y, zs + h * ZU * 0.3, q * 0.92, q * 0.8, h * ZU * 1.12, k + 5, c, { turn: k * 1.3 + 0.4, snow, rings: 12, seg: 18 }); boulder(S2, x + q * 0.74, y + q * 0.5 * (k % 2 ? -1 : 1), zs + 0.012, q * 0.4, q * 0.34, q * 0.36, k + 15, shadeC(c, 1.08), { turn: k, snow });
+    const c = [[126, 122, 120], [140, 132, 122], [116, 116, 122]][k], R = j => q * (1.24 + 0.1 * Math.sin(j / 20 * 6.2832 * 2 + k * 2) + 0.05 * hash(j % 20, k));
+    S2.net(3, 20, (i, j) => { const a = j / 20 * 6.2832, m = R(j) * [1, 0.9, 0.55, 0.01][i]; return [x + Math.cos(a) * m, y + Math.sin(a) * m, [0.012, 0.036, 0.05, 0.052][i]]; }, (i, j) => shadeC(snow ? SNOW : g, (snow ? 0.96 : 0.84) + (snow ? 0.05 : 0.28) * hash(i, j + k)), () => [x, y, -1]);
+    boulder(S2, x, y, 0.02 + h * ZU * 0.3, q * 0.92, q * 0.8, h * ZU * 1.12, k + 5, c, { turn: k * 1.3 + 0.4, snow, rings: 12, seg: 18 }); boulder(S2, x + q * 0.74, y + q * 0.5 * (k % 2 ? -1 : 1), 0.034, q * 0.4, q * 0.34, q * 0.36, k + 15, shadeC(c, 1.08), { turn: k, snow });
   });
-  // the rake
-  const rx = W2 + t / 2, rz = zt + (snow ? 0.024 : 0.011), bam = [206, 176, 112]; S2.tube([[rx, -0.52, rz], [rx + 0.004, -0.1, rz + 0.002], [rx - 0.004, 0.32, rz]], 0.0105, (u, v) => shadeC(bam, 0.8 + 0.25 * hash(Math.round(u * 14), 2) + 0.1 * v), 8);
-  S2.box(rx - 0.1, rx + 0.1, 0.315, 0.338, rz - 0.01, rz + 0.012, [150, 108, 70], 0.004); for (let q = 0; q < 7; q++) S2.box(rx - 0.093 + q * 0.0285, rx - 0.079 + q * 0.0285, 0.336, 0.386, rz - 0.006, rz + 0.006, [168, 124, 82], 0.002);
+  // stones half sunk in the moss, in twos and threes
+  for (const [a, o, q, k] of [[0.16, 0.05, 0.1, 0], [0.31, 0.03, 0.058, 1], [1.12, 0.05, 0.075, 2], [1.22, 0.0, 0.042, 3], [2.5, 0.05, 0.085, 4], [3.9, 0.06, 0.11, 5], [4.07, 0.03, 0.06, 6], [5.35, 0.05, 0.08, 7]]) { const [x, y] = edge(a, o); boulder(S2, x, y, q * 0.3, q * 1.15, q * 0.9, q * 0.95, k + 90, shadeC(mixC([146, 142, 136], [134, 122, 108], hash(k, 91)), 0.9 + 0.2 * hash(k, 92)), { turn: a + 1.4, snow, moss: k % 3 === 1 }); }
+  // shrubs clipped into low domes
+  const leaf = { spring: [104, 160, 78], summer: [70, 124, 62], autumn: [96, 122, 62] }[season] || [84, 110, 78];
+  for (const [a, o, q, k] of [[0.52, 0.12, 0.125, 0], [0.7, 0.1, 0.09, 1], [5.72, 0.1, 0.115, 2], [5.55, 0.15, 0.085, 3], [4.55, 0.11, 0.13, 4], [4.72, 0.13, 0.09, 5], [2.05, 0.1, 0.1, 6]]) {
+    const [x, y] = edge(a, o); S2.net(7, 16, (i, j) => { const b = i / 7 * 1.75, c = (j + (i % 2) * 0.5) / 16 * 6.2832, m = q * (0.95 + 0.1 * hash(i * 16 + j % 16, k)); return [x + Math.sin(b) * Math.cos(c) * m, y + Math.sin(b) * Math.sin(c) * m, 0.01 + Math.cos(b) * m * 0.82]; }, (i, j) => snow && i < 3 + (hash(j, k) > 0.5) ? SNOW : shadeC(leaf, 0.78 + 0.05 * (7 - i) + 0.22 * hash(i * 3, j + k)), () => [x, y, 0], true);
+  }
+  // the rake, left leaning on the big stone at the edge
+  { const [x, y] = edge(0.16, 0.05), A = [x - 0.33, y + 0.25, 0.04], B = [x + 0.07, y - 0.04, 0.17], bam = [206, 176, 112], d = Math.atan2(B[1] - A[1], B[0] - A[0]); S2.tube([A, B], 0.0095, (u, v) => shadeC(bam, 0.86 + 0.2 * hash(Math.round(u * 12), 2) + 0.1 * v), 8);
+    S2.at(A[0], A[1], 0, () => { S2.box(-0.014, 0.012, -0.095, 0.095, 0.03, 0.052, [150, 108, 70], 0.004); for (let q = 0; q < 7; q++) S2.box(-0.01, 0.004, -0.09 + q * 0.0285, -0.077 + q * 0.0285, 0.012, 0.034, [168, 124, 82], 0.002); }, { rz: d }); }
 }
 // ---------- the little pond by the desk ----------
 function makeMini(S2, season) {
@@ -3382,7 +3373,7 @@ function glGrass() {
     GRASS_SPOTS = []; const n = GL_PHONE() ? 5200 : 15000;
     for (let k = 0; k < n; k++) {
       const x = ICX + (hash(k * 1.37, 2.1) * 2 - 1) * 9.8, y = ICY + (hash(k * 0.73, 7.9) * 2 - 1) * 9.8;
-      if (!insideIsland(x, y, 0.975) || lakeD(x, y) < 1.18 || runwayD(x, y) < 0.3 || zenD(x, y) < 0.12 || riverInfo(x, y)[0] < 0.32) continue;
+      if (!insideIsland(x, y, 0.975) || lakeD(x, y) < 1.18 || runwayD(x, y) < 0.3 || zenOut(x, y) < 0.13 || riverInfo(x, y)[0] < 0.32) continue;
       if (MARKS.some(m => Math.abs(m.i + 0.5 - x) < 0.6 && Math.abs(m.j + 0.55 - y) < 0.66) || Math.hypot(x - CAVE.x, y - CAVE.y) < 0.85 || Math.hypot(x - MINI.x, y - MINI.y) < 0.5 || Math.hypot(x - TOWER[0], y - TOWER[1]) < 0.26 || pathD(x, y) < 0.36 || (Math.hypot(x - DOCK.x + DOCK.ax * 0.45, y - DOCK.y + DOCK.ay * 0.45) < 0.36)) continue;
       const m = GRID(x, y); if (!m || m.t.n[2] < 0.72 || m.h > 4.9) continue;
       const patch = Math.sin(x * 1.9 + 0.7) * Math.cos(y * 2.3) + 0.6 * Math.sin(x * 4.1 - y * 3.3); if (hash(k, 3.3) > 0.42 + patch * 0.4 - smooth(3.4, 4.9, m.h) * 0.4) continue;
