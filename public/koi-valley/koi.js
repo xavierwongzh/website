@@ -481,7 +481,7 @@ CAVE.h = hRaw(CAVE.x, CAVE.y);
 const ZEN = { x0: 14.3, x1: 16.2, y0: 5.4, y1: 6.9 };
 ZEN.cx = (ZEN.x0 + ZEN.x1) / 2; ZEN.cy = (ZEN.y0 + ZEN.y1) / 2; ZEN.h = hRaw(ZEN.cx, ZEN.cy);
 const zenD = (x, y) => Math.hypot(Math.max(ZEN.x0 - x, 0, x - ZEN.x1), Math.max(ZEN.y0 - y, 0, y - ZEN.y1));
-// a log trail sweeps in from the grass by the cabin and climbs past the pavilion to the gate
+// a trail sweeps in from the grass by the cabin and forks: level on to the pavilion, or up a flight of logs to the gate
 const bez = (a, c, b, t) => [(1 - t) * (1 - t) * a[0] + 2 * (1 - t) * t * c[0] + t * t * b[0], (1 - t) * (1 - t) * a[1] + 2 * (1 - t) * t * c[1] + t * t * b[1]];
 // (stepping stones once ran along this line; trees still keep off it, so the wood stays as it was planted)
 const STONE_A = [15.0, 11.0], STONE_C = [15.0, 9.4], STONE_B = [13.05, 9.75];
@@ -493,12 +493,17 @@ const CLIMB = (() => {
   const at = (q, t, c) => { const [a, b, d, e] = [-1, 0, 1, 2].map(o => K[clamp(q + o, 0, K.length - 1)][c]); return 0.5 * (2 * b + (d - a) * t + (2 * a - 5 * b + 4 * d - e) * t * t + (3 * b - a - 3 * d + e) * t * t * t); };
   for (let q = 0; q < K.length - 1; q++) for (let k = 0; k < 14; k++) pts.push([at(q, k / 14, 0), at(q, k / 14, 1), 0]);
   pts.push([...K[K.length - 1], 0]); let len = 0; for (let k = 1; k < pts.length; k++) pts[k][2] = len += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
-  return { pts, len, knee: pts[28][2], h0: hRaw(...K[0]), hk: hRaw(...K[2]), h1: MARKS[2].flat, top: 0.8 };
+  return { pts, len, knee: pts[28][2], h0: hRaw(...K[0]), hk: hRaw(...K[2]), h1: MARKS[2].flat, top: 0.34 };
 })();
 // how high the path is, s along it: nearly level over the grass, then from the knee a steady climb; the last stretch,
 // under the gate, is level again
 const climbH = s => s < CLIMB.knee ? lerp(CLIMB.h0, CLIMB.hk, clamp(s / CLIMB.knee, 0, 1)) : lerp(CLIMB.hk, CLIMB.h1, clamp((s - CLIMB.knee) / (CLIMB.len - CLIMB.top - CLIMB.knee), 0, 1));
 function climbAt(x, y) { let d = 1e9, s = 0; if (x < 10.6 || x > 15.8 || y < 5.8 || y > 10.8) return [9, 0]; for (const p of CLIMB.pts) { const q = Math.hypot(p[0] - x, p[1] - y); if (q < d) { d = q; s = p[2]; } } return [d, s]; }
+// the fork to the pavilion: a short earth path off the trail, easing down to the foot of the pavilion's steps
+const SPUR = sampleBez([14.3, 9.42], [13.72, 9.68], [13.14, 9.5], 24);
+function spurAt(x, y) { let d = 1e9, u = 0; if (x < 12.4 || x > 15 || y < 8.8 || y > 10.3) return [9, 0]; SPUR.forEach((p, k) => { const q = Math.hypot(p[0] - x, p[1] - y); if (q < d) { d = q; u = k / 24; } }); return [d, u]; }
+const SPUR_H = climbH(climbAt(...SPUR[0])[1]) - 0.1, spurH = u => lerp(SPUR_H, MARKS[1].flat - 0.14, smooth(0.08, 0.86, u));
+const pathD = (x, y) => Math.min(climbAt(x, y)[0], spurAt(x, y)[0] + 0.06); // how far the nearest path is
 function hf(x, y) {
   let h = hRaw(x, y);
   { const d = Math.hypot(x - CAVE.x, y - CAVE.y); if (d < 2.0) h = lerp(h, CAVE.h, smooth(2.0, 1.45, d)); }
@@ -506,8 +511,9 @@ function hf(x, y) {
   const rw = runwayD(x, y); if (rw < 1.5) h = lerp(h, RUNWAY.h, smooth(1.5, 0.8, rw));
   for (const m of MARKS) { const d = Math.hypot(x - m.i - 0.5, y - m.j - 0.5); if (d < 1.05) h = lerp(h, m.flat, smooth(1.05, 0.6, d)); }
   if (NEWLAND) {
-    const [d, s] = climbAt(x, y), g = MARKS[2], e = Math.hypot(g.i + 0.5 - x, g.j + 0.5 - y); if (d < 0.78) h = lerp(h, climbH(s) - 0.1, smooth(0.78, 0.34, d));
-    if (e < 1.1) h = lerp(h, g.flat, smooth(1.1, 0.7, e)); // room for the paving
+    const [d, s] = climbAt(x, y), [e, u] = spurAt(x, y);
+    if (d < 0.78) h = lerp(h, climbH(s) - 0.1, smooth(0.78, 0.34, d));
+    if (e < 0.5) h = lerp(h, spurH(u), smooth(0.5, 0.2, e));
   }
   return h;
 }
@@ -542,7 +548,7 @@ for (const [max, last] of [[0.62], [0.4], [0.4, 0.4]]) {
   const mid = (a, b) => {
     const key = a < b ? a * 1e5 + b : b * 1e5 + a; if (mids.has(key)) return mids.get(key);
     const A = verts[a], B = verts[b]; let id = -1;
-    const cut = climbAt((A.x + B.x) / 2, (A.y + B.y) / 2)[0] < 0.7; // finer where the steps are cut in
+    const cut = pathD((A.x + B.x) / 2, (A.y + B.y) / 2) < 0.7; // finer where the steps are cut in
     if (cut ? Math.hypot(A.x - B.x, A.y - B.y) > 0.2 : max !== last && ((A.h + B.h) / 2 > 3.6 || Math.abs(A.h - B.h) > 0.9) && Math.hypot(A.x - B.x, A.y - B.y, (A.h - B.h) * 0.45) > max) {
       const j = Math.hypot(A.x - B.x, A.y - B.y) * 0.22, x = (A.x + B.x) / 2 + (hash(A.x * 7 + B.x * 7, A.y + B.y) - 0.5) * j, y = (A.y + B.y) / 2 + (hash(A.y * 7 + B.y * 7, A.x + B.x) - 0.5) * j;
       verts.push({ x, y, h: hf(x, y) }); id = verts.length - 1;
@@ -612,7 +618,7 @@ function triPrep(t, isUnder) {
   const nz = t.n[2];
   if (rd < 0.4 && ld > 0.8) { t.col = (SEASON === "winter" ? mixC([196, 204, 214], [222, 228, 236], hash(t.cx * 5, t.cy * 5)) : mixC([112, 100, 86], [148, 138, 120], hash(t.cx * 5, t.cy * 5))).map(v => v * jitter); return; }
   let col;
-  const G = GROUND[SEASON], MEADOW = G.meadow, trail = climbAt(t.cx, t.cy)[0];
+  const G = GROUND[SEASON], MEADOW = G.meadow, trail = pathD(t.cx, t.cy);
   const meadow = Math.sin(t.cx * 0.55 + 1.3) * Math.cos(t.cy * 0.62 - 0.4) + 0.35 * Math.sin(t.cx * 1.7 + t.cy * 1.2);
   // snowline sits lower on the front face (toward the pond) so the peak reads white from the default view
   const front = clamp(((t.cx - 8.7) + (t.cy - 8.5)) / 3, 0, 1);
@@ -1298,7 +1304,7 @@ function drawZenRock(k) {
 // after dark the animals settle down and sleep where they stop; each has its own bedtime so they don't all drop at once
 const bedtime = a => S.light < (a.nap ??= 0.43 + Math.random() * 0.07);
 // foxes
-function foxOk(x, y) { const h = hf(x, y); return insideIsland(x, y, 0.9) && lakeD(x, y) > 1.3 && h > WATER_H + 0.35 && h < 4.3 && riverInfo(x, y)[0] > 0.3 && runwayD(x, y) > 0.3 && climbAt(x, y)[0] > 0.45 && !MARKS.some(m => Math.hypot(m.i + 0.5 - x, m.j + 0.5 - y) < 1.05) && Math.hypot(x - CAVE.x, y - CAVE.y) > 1.1 && zenD(x, y) > 0.35 && Math.hypot(x - (SWING.t.i + SWING.x) / 2, y - (SWING.t.j + SWING.y) / 2) > 1.15; }
+function foxOk(x, y) { const h = hf(x, y); return insideIsland(x, y, 0.9) && lakeD(x, y) > 1.3 && h > WATER_H + 0.35 && h < 4.3 && riverInfo(x, y)[0] > 0.3 && runwayD(x, y) > 0.3 && pathD(x, y) > 0.45 && !MARKS.some(m => Math.hypot(m.i + 0.5 - x, m.j + 0.5 - y) < 1.05) && Math.hypot(x - CAVE.x, y - CAVE.y) > 1.1 && zenD(x, y) > 0.35 && Math.hypot(x - (SWING.t.i + SWING.x) / 2, y - (SWING.t.j + SWING.y) / 2) > 1.15; }
 function foxPath(x0, y0, x1, y1) { for (let q = 1; q <= 10; q++) if (!foxOk(lerp(x0, x1, q / 10), lerp(y0, y1, q / 10))) return false; return true; }
 function foxTarget(f, far, away) {
   for (let n = 0; n < 40; n++) {
@@ -1642,6 +1648,7 @@ function renderScene(t) {
   for (const tr of trees) if (!hidden(tr)) items.push([depthKey(tr.i, tr.j, tr.h) + bias, () => drawTreeCached(tr), tr]);
   for (const m of MARKS) items.push([depthKey(m.i + 0.5, m.j + 0.5, m.h) + bias + 0.1, () => drawMark(m), m]);
   for (const q of TRAIL_PARTS) { const s = q[0] < TRAIL_LEAD ? Math.max(0, q[0]) / TRAIL_LEAD * CLIMB.knee : lerp(CLIMB.knee, TRAIL_END, (q[0] - TRAIL_LEAD) / (TRAIL_LOGS - TRAIL_LEAD)), [x, y] = trailAt(s); items.push([depthKey(x, y, climbH(s)) + 0.5, () => drawSteps(q), q]); }
+  items.push([depthKey(...SPUR[12], spurH(0.5)) + 0.3, drawSpur, SPUR]);
   for (const q of POND_EDGE.rocks) items.push([depthKey(q.x, q.y, q.h) + bias * 0.6, () => drawRock(q), q]);
   for (const q of POND_EDGE.tufts) items.push([depthKey(q.x, q.y, q.h) + bias, () => drawReeds(q), q]);
   if (SEASON !== "winter") for (const q of POND_EDGE.pads) items.push([depthKey(q.x, q.y, WATER_H) + 0.06, () => drawLily(q), q]);
@@ -2486,6 +2493,34 @@ function makePagoda(S2, snow, night) {
   S2.lathe(0, 0, [[0.04, 1.28], [0.042, 1.3], [0.022, 1.315], [0.03, 1.335], [0.009, 1.35], [0.008, 1.47], [0.018, 1.485], [0.02, 1.5], [0.001, 1.535]], GOLD, 12); for (let q = 0; q < 4; q++) S2.lathe(0, 0, [[0.008, 1.363 + q * 0.026], [0.026 - q * 0.003, 1.369 + q * 0.026], [0.026 - q * 0.003, 1.374 + q * 0.026], [0.008, 1.38 + q * 0.026]], GOLD, 12);
 }
 const flowerBox = (S2, w, snow) => { S2.box(-0.004, 0.06, -w, w, -0.045, 0, [112, 70, 44], 0.005); for (let q = 0; q < 7; q++) { const y = lerp(-w + 0.02, w - 0.02, q / 6), g = hash(q, 77); S2.ball(0.03, y, 0.01, 0.024, 0.024, 0.022, snow ? [70, 104, 74] : [92, 138, 70], 6, 4); if (snow) S2.ball(0.034, y, 0.026, 0.021, 0.021, 0.011, SNOW, 6, 4); else S2.ball(0.042, y, 0.024 + g * 0.012, 0.0125, 0.0125, 0.0125, [[232, 86, 92], [250, 206, 92], [246, 240, 236]][q % 3], 6, 4); } };
+// the cabin dressed for Christmas: coloured lights along the eaves and up the gable, fir garlands with red bows, a
+// wreath round the little window, candy canes by the step and presents beside the door
+function yuletide(S2, night) {
+  const RED = [214, 48, 44], FIR = [54, 104, 62], WHITE = [246, 244, 240], BULB = [[255, 96, 80], [110, 232, 140], [255, 222, 110], [120, 180, 255]], X1 = 0.56, X0 = -0.52, wall = 0.42;
+  const slope = v => [0.479 * (1 - v), 0.6 + 0.518 * v * (0.84 + 0.16 * v)];
+  // a wire that sags between hooks, with a bulb at every dip and hook
+  const string = (at, n, k0) => { const pts = Array.from({ length: n * 2 + 1 }, (_, k) => { const p = at(k / (n * 2)); return [p[0], p[1], p[2] - (k % 2 ? 0.014 : 0)]; }); S2.tube(pts, 0.0035, [44, 70, 50], 4); S2.lit(() => pts.forEach((p, k) => S2.ball(p[0], p[1], p[2] - 0.013, 0.0125, 0.0125, 0.0155, BULB[(k + k0) % 4], 6, 5)), night ? 1 : 0.5); };
+  for (const s of [-1, 1]) { string(u => [lerp(X0 + 0.02, X1 - 0.01, u), s * 0.492, 0.588], 8, s + 1); string(u => { const [y, z] = slope(u); return [X1 + 0.024, s * y, z - 0.006]; }, 5, s + 2); }
+  const bow = (x, y, z, q) => { for (const s of [-1, 1]) { S2.ball(x, y + s * 0.022 * q, z + 0.004 * q, 0.009 * q, 0.02 * q, 0.013 * q, RED, 8, 5); S2.tube([[x, y, z], [x + 0.003, y + s * 0.012 * q, z - 0.022 * q], [x, y + s * 0.02 * q, z - 0.046 * q]], [[0.005 * q, 0.008 * q]], shadeC(RED, 0.88), 5); } S2.ball(x + 0.005, y, z, 0.01 * q, 0.01 * q, 0.01 * q, shadeC(RED, 1.1), 6, 4); };
+  // fir twigs bunched along a line, with a berry here and there
+  const garland = (at, n, r) => { for (let k = 0; k <= n; k++) { const [x, y, z] = at(k / n), g = hash(k, 41); S2.ball(x, y, z, r * (0.9 + 0.3 * g), r * (0.9 + 0.3 * hash(k, 42)), r * (0.85 + 0.3 * hash(k, 43)), shadeC(FIR, 0.82 + 0.4 * g), 6, 4); if (k % 3 === 1) S2.ball(x + r * 0.8, y + (g - 0.5) * r, z + r * 0.3, 0.008, 0.008, 0.008, k % 2 ? RED : GOLD, 6, 4); } };
+  // over the door
+  garland(u => { const a = u * Math.PI, y = -Math.cos(a) * 0.125; return [wall + 0.03, y, 0.485 + 0.03 * Math.sin(a) - (Math.abs(y) > 0.115 ? 0.03 : 0)]; }, 13, 0.02); bow(wall + 0.056, 0, 0.518, 0.95);
+  // the wreath round the window in the gable
+  garland(u => [wall + 0.03, Math.cos(u * 6.283) * 0.074, 0.8 + Math.sin(u * 6.283) * 0.074], 18, 0.0195); bow(wall + 0.056, 0, 0.727, 1.05);
+  // candy canes, striped by winding red round white
+  for (const s of [-1, 1]) {
+    const x = 0.665, y = s * 0.2, L = [[x, y, -0.06], [x, y, 0.03], [x, y, 0.1], [x, y, 0.17], ...[0, 1, 2, 3, 4].map(k => { const a = k / 4 * Math.PI; return [x, y - s * (0.034 - 0.034 * Math.cos(a)), 0.2 + 0.034 * Math.sin(a)]; }), [x, y - s * 0.068, 0.178]], fine = [];
+    for (let k = 0; k < L.length - 1; k++) for (let e = 0; e < (k < 3 ? 4 : 2); e++) fine.push([0, 1, 2].map(c => lerp(L[k][c], L[k + 1][c], e / (k < 3 ? 4 : 2)))); fine.push(L[L.length - 1]);
+    for (let k = 0; k < fine.length - 1; k++) S2.tube([fine[k], fine[k + 1]], 0.0145, k % 2 ? RED : WHITE, 8, { ends: k === fine.length - 2 });
+    S2.ball(x, y, -0.002, 0.045, 0.045, 0.018, SNOW, 9, 5); bow(x + 0.015, y, 0.135, 0.7);
+  }
+  // presents by the door, ribbon both ways and a bow on top
+  for (const [x, y, z, w, h, turn, c, rib] of [[0.53, -0.285, -0.01, 0.062, 0.1, 0.2, [52, 116, 92], GOLD], [0.61, -0.36, -0.01, 0.046, 0.07, -0.35, [206, 58, 52], WHITE], [0.53, -0.283, 0.09, 0.042, 0.055, 0.65, [84, 116, 178], WHITE]]) S2.at(x, y, z, () => {
+    S2.box(-w, w, -w, w, 0, h, c, 0.005); S2.box(-w - 0.003, w + 0.003, -0.009, 0.009, 0, h + 0.003, rib, 0.002); S2.box(-0.009, 0.009, -w - 0.003, w + 0.003, 0, h + 0.003, rib, 0.002);
+    for (const s of [-1, 1]) S2.ball(s * 0.015, 0, h + 0.011, 0.016, 0.009, 0.01, rib, 7, 4);
+  }, { rz: turn });
+}
 function makeCabin(S2, snow, night) {
   const x0 = -0.38, x1 = 0.42, y0 = -0.35, y1 = 0.35, wb = 0.06, wt = 0.647, T = [96, 60, 40], plas = [240, 230, 210], frame = [84, 52, 36], glass = night ? [255, 206, 128] : [92, 118, 140], ym = 0, X0 = -0.52, X1 = 0.56, zt = 1.088, Y = 0.47;
   stoneBase(S2, x0 - 0.045, x1 + 0.045, y0 - 0.045, y1 + 0.045, -0.1, wb, [156, 148, 140], 6, 2, 9);
@@ -2528,6 +2563,7 @@ function makeCabin(S2, snow, night) {
   const cx = 0.28, cy = -0.15; S2.box(cx - 0.066, cx + 0.066, cy - 0.066, cy + 0.066, 0.74, 1.23, [112, 92, 84]);
   for (let r = 0; r < 7; r++) for (let k = 0; k < 4; k++) S2.at(cx, cy, 0, () => { const m = (hash(r, k) - 0.5) * 0.05; for (const [a, b, q] of [[-0.075, m - 0.003, 1], [m + 0.003, 0.075, 2]]) S2.box(0.05, 0.076, a, b, 0.8 + r * 0.06 + 0.002, 0.857 + r * 0.06, shadeC([158, 126, 108], 0.84 + 0.3 * hash(r * 5 + k, q)), 0.006); }, { rz: k * Math.PI / 2 });
   S2.box(cx - 0.095, cx + 0.095, cy - 0.095, cy + 0.095, 1.22, 1.25, [120, 100, 92], 0.007); S2.lathe(cx, cy, [[0.05, 1.25], [0.044, 1.31], [0.05, 1.312], [0.05, 1.325], [0.032, 1.325], [0.03, 1.27]], [176, 104, 78], 10); if (snow) S2.box(cx - 0.09, cx + 0.09, cy - 0.09, cy + 0.09, 1.248, 1.27, SNOW, 0.012);
+  if (snow) yuletide(S2, night);
   // firewood stacked by the wall
   for (let r = 0; r < 3; r++) for (let q = 0; q < 4 - r; q++) { const x = x0 + 0.05 + q * 0.058 + r * 0.029, z = 0.0 + r * 0.05; S2.tube([[x, y1 + 0.05, z], [x, y1 + 0.17, z]], 0.028, [112, 78, 54], 8, { ends: false }); S2.poly(Array.from({ length: 8 }, (_, e) => [x - Math.cos(e / 8 * 6.283) * 0.028, y1 + 0.17, z + Math.sin(e / 8 * 6.283) * 0.028]), [216, 176, 126]); }
 }
@@ -2550,25 +2586,6 @@ function makeTorii(S2, snow) {
   for (const x of [-0.09, 0.09]) S2.tube([[x, 0.052, 0.5], [x, 0.054, 0.42]], [0.007, 0.014], [214, 184, 116], 7);
 }
 // a stone lantern: six-sided, with a curled roof and a jewel on top
-// The paving under the gate: flat stones of all shapes fitted together inside a rounded edge. Each is the patch of
-// ground nearest its own middle, trimmed a little all round to leave the joints.
-function makePaving(S2, season) {
-  const snow = season === "winter", rx = 0.58, ry = 0.6, edge = Array.from({ length: 22 }, (_, k) => { const a = k / 22 * 6.2832, q = 0.95 + 0.05 * hash(k, 77); return [Math.cos(a) * rx * q, Math.sin(a) * ry * q]; }), all = [];
-  // keep the part of a shape on the near side of the line through m, facing d
-  const trim = (pts, m, d) => { const out = [], side = p => (p[0] - m[0]) * d[0] + (p[1] - m[1]) * d[1]; pts.forEach((p, k) => { const q = pts[(k + 1) % pts.length], a = side(p), b = side(q); if (a <= 0) out.push(p); if (a * b < 0) { const u = a / (a - b); out.push([lerp(p[0], q[0], u), lerp(p[1], q[1], u)]); } }); return out; };
-  for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) { const x = (i + (j & 1) * 0.5 + (hash(i + 9, j) - 0.5) * 0.62) * 0.205, y = (j + (hash(j, i + 9) - 0.5) * 0.62) * 0.185; if ((x / rx) ** 2 + (y / ry) ** 2 < 1.05) all.push([x, y]); }
-  const joint = snow ? [214, 220, 230] : { spring: [118, 124, 82], summer: [112, 120, 78], autumn: [138, 118, 84] }[season];
-  S2.poly(edge.map(([x, y]) => [x * 0.985, y * 0.985, 0.004]), joint);
-  const cell = (m, mids) => { let pts = edge; for (const o of mids) if (o !== m) { const d = v3.unit([o[0] - m[0], o[1] - m[1], 0]); pts = trim(pts, [(m[0] + o[0]) / 2 - d[0] * 0.008, (m[1] + o[1]) / 2 - d[1] * 0.008], d); } return pts; };
-  const size = pts => pts.reduce((a, p, q) => { const n = pts[(q + 1) % pts.length]; return a + p[0] * n[1] - n[0] * p[1]; }, 0) / 2, mids = all.filter(m => size(cell(m, all)) > 0.013); // slivers are left to their neighbours
-  mids.forEach((m, k) => {
-    const pts = cell(m, mids); if (pts.length < 3) return;
-    const c = [0, 1].map(e => pts.reduce((a, p) => a + p[e], 0) / pts.length), g = hash(m[0] * 31, m[1] * 27), top = 0.02 + 0.008 * hash(k, 6), col = shadeC(mixC([158, 154, 148], [150, 138, 124], hash(m[1] * 23, m[0] * 19)), 0.88 + 0.24 * g), face = snow ? (g > 0.22 ? SNOW : [188, 194, 204]) : col;
-    const rim = pts.map(p => [lerp(p[0], c[0], 0.09), lerp(p[1], c[1], 0.09), top]);
-    rim.forEach((p, q) => S2.poly([[c[0], c[1], top + 0.002], p, rim[(q + 1) % rim.length]], face));
-    pts.forEach((p, q) => { const n = (q + 1) % pts.length, a = [p[0], p[1], top - 0.01], b = [pts[n][0], pts[n][1], top - 0.01]; S2.poly([a, b, rim[n], rim[q]], shadeC(face, 1.05)); S2.poly([[p[0], p[1], -0.16], [pts[n][0], pts[n][1], -0.16], b, a], shadeC(col, 0.74)); });
-  });
-}
 function makeToro(S2, snow, night) {
   const st = [168, 164, 158], hex = { flat: true }, moss = (c, k) => mixC(c, [122, 138, 92], k), paper = [255, 226, 176];
   S2.lathe(0, 0, [[0.235, -0.06], [0.235, 0.03], [0.21, 0.05], [0, 0.05]], shadeC(st, 0.86), 6, hex); S2.lathe(0, 0, [[0.17, 0.045], [0.17, 0.075], [0.13, 0.1], [0.085, 0.115], [0, 0.116]], (i, j) => moss(st, snow ? 0 : 0.35 * hash(j, i)), 6, hex);
@@ -2907,12 +2924,10 @@ function drawDockParts() {
   }), DOCK.x, DOCK.y, WATER_H, Math.atan2(DOCK.ay, DOCK.ax));
 }
 // ---------- wooden steps up to the gate ----------
-// Each step is level, sits in the cut made for the path, and has a log for its front edge; low posts with a rope
-// follow both sides.
-// The trail up to the gate: rough logs bedded in trodden earth, only their upper halves showing, held by stakes and
+// The trail up to the gate starts as plain earth as far as the fork to the pavilion. From there on: rough logs bedded in trodden earth, only their upper halves showing, held by stakes and
 // stones, with grass along the edges. It is made in lengths, from one log to another, so that the 2D
 // painter can fit each length in behind whatever stands in front of it.
-const TRAIL_LEAD = 3, TRAIL_LOGS = 18, TRAIL_END = CLIMB.len - 0.68, TRAIL_PARTS = [[-1, 1], [1, 4], [4, 8], [8, 12], [12, TRAIL_LOGS]];
+const TRAIL_LEAD = 3, TRAIL_LOGS = 19, TRAIL_END = CLIMB.len - CLIMB.top * 0.9, TRAIL_PARTS = [[-1, 1], [1, 4], [4, 8], [8, 12], [12, TRAIL_LOGS]];
 function drawSteps([from, to]) {
   const season = SEASON, snow = season === "winter", [ox, oy] = [12.5, 8], oz = MARKS[2].h;
   place3(model("trail" + from + season, S2 => {
@@ -2923,7 +2938,8 @@ function drawSteps([from, to]) {
     const at = (s, d) => { const [x, y, a] = trailAt(clamp(s, 0, CLIMB.len)); return [x - Math.sin(a) * d - ox, y + Math.cos(a) * d - oy]; }, land = p => z(hf(p[0] + ox, p[1] + oy));
     // the logs, no two alike: where each lies, how thick it is and how high its top comes
     const logs = Array.from({ length: n + 1 }, (_, k) => {
-      const h = q => hash(k * 1.7 + 3, q), j = (h(12) - 0.5) * 0.36, s = k === n ? end + 0.12 : k < TRAIL_LEAD ? (k + 0.35 + j) * lead : CLIMB.knee + (k - TRAIL_LEAD + j) * run, kind = k === n ? 0 : [0, 1, 0, 2, 1, 3, 0, 1][(k * 5 + 1) % 8]; // round, split, a pair of poles, old and thin
+      if (k < TRAIL_LEAD) { const s = (k + 0.35) * lead; return { s, bare: true, up: 0, top: z(climbH(s) - 0.1) + 0.02 }; } // no log yet, just earth
+      const h = q => hash(k * 1.7 + 3, q), j = (h(12) - 0.5) * 0.36, s = k === n ? end + 0.12 : CLIMB.knee + (k - TRAIL_LEAD + j) * run, kind = k === n ? 0 : [0, 1, 0, 2, 1, 3, 0, 1][(k * 5 + 1) % 8]; // round, split, a pair of poles, old and thin
       const r = [0.043, 0.052, 0.028, 0.034][kind] + 0.01 * h(1), up = r * [0.86, 0.6, 0.95, 0.9][kind]; return { h, s, kind, r, up, top: z(climbH(clamp(s, 0, CLIMB.len))) + (k === n ? -0.05 : 0.03) };
     });
     // trodden earth from one log up to the next: it lies level with the top of the lower one and banks up against the
@@ -2932,10 +2948,10 @@ function drawSteps([from, to]) {
       const A = k < 0 ? null : logs[k], B = logs[k + 1], s0 = A ? A.s : 0, foot = B.top - B.up * 1.25, W2 = [-1.62, -1.24, -0.95, -0.48, 0, 0.48, 0.95, 1.24, 1.62], U = [0, 0.14, 0.42, 0.72, 0.9, 1], V2 = [0, 0.02, 0.13, 0.4, 0.8, 1], P2 = [];
       for (let i = 0; i <= 5; i++) P2.push(W2.map((w, j) => {
         const s = lerp(s0, B.s, U[i]), p = at(s, w * half(s) * (1 + 0.12 * (hash(k * 3 + i, j) - 0.5))), g = land(p), a = Math.abs(w), rough = (hash(k + 40, i * 9 + j) - 0.5) * (i && i < 5 ? 0.012 : 0);
-        const t = A ? lerp(A.top - 0.007, foot, V2[i]) : lerp(g + 0.004, Math.max(g + 0.01, foot), V2[i]);
+        const t = k === n - 1 ? lerp(A.top - 0.007, g + (i === 5 ? -0.012 : 0.006), smooth(0, 0.9, U[i])) : A ? lerp(A.top - (A.bare ? 0 : 0.007), foot, V2[i]) : lerp(g + 0.004, Math.max(g + 0.01, foot), V2[i]);
         return [p[0], p[1], a > 1.5 || (!A && !i) ? g - 0.014 : (a > 1 ? lerp(t, g, 0.38) : t + 0.008 * w * w - 0.004) + rough];
       }));
-      S2.net(5, 8, (i, j) => P2[i][j], (i, j) => { const w = Math.abs(W2[j]), c = mixC(PALE, EARTH, w * 0.9); return shadeC(w > 1 && snow ? SNOW : w > 1 ? mixC(c, EARTH, 0.5) : c, (0.92 + 0.15 * hash(k * 5 + i, j)) * (snow ? 1 : [0.8, 0.98, 1.02, 0.97, 0.84, 0.7][i])); }, (i, j) => [P2[i][j][0], P2[i][j][1], P2[i][j][2] - 1], false, false);
+      S2.net(5, 8, (i, j) => P2[i][j], (i, j) => { const w = Math.abs(W2[j]), c = mixC(PALE, EARTH, w * 0.9); return shadeC(w > 1 && snow ? SNOW : w > 1 ? mixC(c, EARTH, 0.5) : c, (0.92 + 0.15 * hash(k * 5 + i, j)) * (snow ? (B.bare ? 0.85 : 1) : (i < 2 ? !A || A.bare : i > 3 && (B.bare || k === n - 1)) ? 0.99 : [0.8, 0.98, 1.02, 0.97, 0.84, 0.7][i])); }, (i, j) => [P2[i][j][0], P2[i][j][1], P2[i][j][2] - 1], false, false);
     }
     const bark = [[122, 100, 82], [150, 130, 108], [104, 86, 70], [136, 108, 82], [140, 128, 114]];
     // one log across the trail: ds further along, r wide and up high, dz lower than the top of its step
@@ -2958,7 +2974,7 @@ function drawSteps([from, to]) {
       if (o.kind === 0 && h(14) > 0.45) { const p = L[7], a = trailAt(o.s)[2] + 2.6; S2.tube([[p[0], p[1], p[2] + up * 0.4], [p[0] + Math.cos(a) * r * 1.5, p[1] + Math.sin(a) * r * 1.5, p[2] + up * 1.5]], [r * 0.42, r * 0.3], shadeC(c, 0.86), 7); }
       return { L, wl, wr, c };
     };
-    for (let k = Math.max(0, from); k < to; k++) {
+    for (let k = Math.max(TRAIL_LEAD, from); k < to; k++) {
       const o = logs[k], one = lay(k, o, 0, o.r, o.up, 0, 1); if (o.kind === 2) lay(k, o, -0.044, o.r * 0.92, o.up * 0.92, 0.024, 7);
       // stakes driven in on the downhill side and stones bedded beside the ends hold it where it is
       for (const e of [0, 10]) {
@@ -2973,7 +2989,7 @@ function drawSteps([from, to]) {
     // tufts of grass leaning over the edges, a few pebbles, and in autumn some fallen leaves
     const blade = { spring: [126, 172, 82], summer: [104, 154, 70], autumn: [196, 166, 74], winter: [190, 176, 144] }[season];
     for (let k = 0; k < 58; k++) {
-      const s = hash(k, 61) * end; if (s < (from < 0 ? 0 : logs[from].s) || s >= logs[to].s) continue; const sg = k % 2 ? 1 : -1, p = at(s, sg * half(s) * (1.28 + 0.5 * hash(k, 62))), g = land(p) - 0.015, big = 0.75 + 0.6 * hash(k, 63); if (snow && k % 3) continue;
+      const s = hash(k, 61) * end; if (s < (from < 0 ? 0 : logs[from].s) || s >= logs[to].s) continue; const sg = k % 2 ? 1 : -1, p = at(s, sg * half(s) * (1.28 + 0.5 * hash(k, 62))), g = land(p) - 0.015, big = 0.75 + 0.6 * hash(k, 63); if (snow && k % 3 || spurAt(p[0] + ox, p[1] + oy)[0] < (s < CLIMB.knee ? 0.55 : 0.27)) continue;
       for (let q = 0; q < 6; q++) { const a = hash(q, k + 70) * 6.283, b = (0.03 + 0.05 * hash(k, q)) * big, l = (0.07 + 0.07 * hash(q + 4, k)) * big, x = p[0] + Math.cos(a) * 0.018, y = p[1] + Math.sin(a) * 0.018; S2.tube([[x, y, g], [x + Math.cos(a) * b * 0.4, y + Math.sin(a) * b * 0.4, g + l * 0.7], [x + Math.cos(a) * b, y + Math.sin(a) * b, g + l]], [[0.0085, 0.004], [0.007, 0.0035], [0.001, 0.001]], shadeC(blade, 0.84 + 0.32 * hash(q, k + 3)), 4, { ends: false }); }
     }
     if (!snow) for (let k = 0; k < 30; k++) {
@@ -2983,10 +2999,25 @@ function drawSteps([from, to]) {
     }
   }), ox, oy, oz);
 }
+// the fork: trodden earth from the trail to the pavilion's steps, with grass along both sides
+function drawSpur() {
+  const season = SEASON, snow = season === "winter", [ox, oy] = SPUR[12], oz = MARKS[1].h;
+  place3(model("spur" + season, S2 => {
+    const EARTH = snow ? [188, 193, 205] : { spring: [170, 132, 90], summer: [170, 134, 92], autumn: [172, 131, 88] }[season], n = 12, W2 = [-1.5, -1, -0.5, 0, 0.5, 1, 1.5];
+    const at = (u, d) => { const k = clamp(Math.round(u * 24), 0, 24), p = SPUR[k], a = SPUR[Math.max(0, k - 1)], b = SPUR[Math.min(24, k + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [p[0] - (b[1] - a[1]) / l * d, p[1] + (b[0] - a[0]) / l * d]; }, land = p => (hf(p[0], p[1]) - oz) * ZU;
+    const half = u => 0.17 + 0.05 * smooth(0.3, 0, u) + 0.014 * Math.sin(u * 17), P2 = Array.from({ length: n + 1 }, (_, i) => W2.map((w, j) => { const u = i / n, p = at(u, w * half(u) * (1 + 0.14 * (hash(i, j + 60) - 0.5))), a = Math.abs(w); return [p[0] - ox, p[1] - oy, land(p) + (a > 1.2 ? -0.014 : a > 0.8 ? 0.009 : 0.016 + 0.006 * (hash(i, j + 30) - 0.5))]; }));
+    S2.net(n, 6, (i, j) => P2[i][j], (i, j) => shadeC(EARTH, (snow ? 0.97 : 1.06) - 0.05 * Math.abs(W2[j]) + 0.1 * (hash(i, j + 5) - 0.5)), (i, j) => [P2[i][j][0], P2[i][j][1], P2[i][j][2] - 1], false, false);
+    const blade = { spring: [126, 172, 82], summer: [104, 154, 70], autumn: [196, 166, 74], winter: [190, 176, 144] }[season];
+    for (let k = 0; k < 7; k++) {
+      const u = 0.2 + 0.68 * hash(k, 91), p = at(u, (k % 2 ? 1 : -1) * (0.25 + 0.05 * hash(k, 92))), g = land(p) - 0.015, big = 0.7 + 0.5 * hash(k, 93); if ((snow && k % 3) || climbAt(...p)[0] < 0.36) continue;
+      for (let q = 0; q < 6; q++) { const a = hash(q, k + 170) * 6.283, b = (0.03 + 0.05 * hash(k, q)) * big, l = (0.07 + 0.07 * hash(q + 4, k)) * big, x = p[0] - ox + Math.cos(a) * 0.018, y = p[1] - oy + Math.sin(a) * 0.018; S2.tube([[x, y, g], [x + Math.cos(a) * b * 0.4, y + Math.sin(a) * b * 0.4, g + l * 0.7], [x + Math.cos(a) * b, y + Math.sin(a) * b, g + l]], [[0.0085, 0.004], [0.007, 0.0035], [0.001, 0.001]], shadeC(blade, 0.84 + 0.32 * hash(q, k + 3)), 4, { ends: false }); }
+    }
+  }), ox, oy, oz);
+}
 // ---------- stones, reeds and lilies around the pond ----------
 const POND_EDGE = (() => {
   const rocks = [], tufts = [], pads = [], e = RIBBON[RIBBON.length - 1];
-  const clear = (x, y, r) => Math.hypot(x - DOCK.x, y - DOCK.y) > 0.42 + r && Math.hypot(x - DOCK.x + DOCK.ax * 0.4, y - DOCK.y + DOCK.ay * 0.4) > 0.42 + r && !MARKS.some(m => Math.abs(m.i + 0.5 - x) < 0.53 + r && Math.abs(m.j + 0.5 - y) < 0.53 + r) && Math.hypot(x - SWING.x, y - SWING.y) > 0.36 + r && !trees.some(t => !t.gone && Math.hypot(t.i - x, t.j - y) < 0.12 + r) && Math.hypot(x - 12.5, y - 10.1) > 0.26 + r;
+  const clear = (x, y, r) => Math.hypot(x - DOCK.x, y - DOCK.y) > 0.42 + r && Math.hypot(x - DOCK.x + DOCK.ax * 0.4, y - DOCK.y + DOCK.ay * 0.4) > 0.42 + r && !MARKS.some(m => Math.abs(m.i + 0.5 - x) < 0.53 + r && Math.abs(m.j + 0.5 - y) < 0.53 + r) && Math.hypot(x - SWING.x, y - SWING.y) > 0.36 + r && !trees.some(t => !t.gone && Math.hypot(t.i - x, t.j - y) < 0.12 + r) && spurAt(x, y)[0] > 0.24 + r;
   for (let k = 0; k < SHORE.length; k++) {
     const [x, y] = SHORE[k], dx = x - LAKE.cx, dy = y - LAKE.cy, l = Math.hypot(dx, dy), g = Math.sin(k * 0.31 + 0.8) + 0.6 * Math.sin(k * 0.83 + 2), big = hash(k, 71);
     if (Math.hypot(x - e.x, y - e.y) < 0.42 || g < -0.25) continue;
@@ -3072,9 +3103,9 @@ function drawTwinkle(t) {
 function drawMark(m) {
   const { i, j, h } = m, x = i + 0.5, y = j + 0.5, snow = SEASON === "winter", night = isNight(), k = wn();
   if (m.kind === "cabin") { place3(model("cabin" + k, S2 => makeCabin(S2, snow, night)), x, y, h); m.glowW = [[x + 0.02, y + 0.4, h + 0.68], [x + 0.02, y - 0.4, h + 0.68], [x + 0.5, y + 0.1, h + 0.64]]; m.topW = [x, y, h + 2.2]; }
-  else if (m.kind === "pavilion") { place3(model("pagoda" + k, S2 => makePagoda(S2, snow, night)), x, y, h); m.glowW = [[x, y, h + 0.82]]; m.topW = [x, y, h + 2.85]; }
+  else if (m.kind === "pavilion") { place3(model("pagoda" + k, S2 => makePagoda(S2, snow, night)), x, y, h, -Math.PI / 2); m.glowW = [[x, y, h + 0.82]]; m.topW = [x, y, h + 2.85]; }
   else if (m.kind === "torii") {
-    const up = h + 0.022 / ZU; place3(model("paving" + SEASON, S2 => makePaving(S2, SEASON)), x, y, h); place3(model("torii" + snow, S2 => makeTorii(S2, snow)), x, y, up); place3(model("toro" + k, S2 => makeToro(S2, snow, night)), x, y - 0.42, up, 0, 0.5); m.glowW = [[x, y - 0.42, h + 0.54]]; m.topW = [x, y, h + 1.85];
+    place3(model("torii" + snow, S2 => makeTorii(S2, snow)), x, y, h); place3(model("toro" + k, S2 => makeToro(S2, snow, night)), x, y - 0.42, h, 0, 0.5); m.glowW = [[x, y - 0.42, h + 0.54]]; m.topW = [x, y, h + 1.85];
   } else { place3(model("toro" + k, S2 => makeToro(S2, snow, night)), x, y, h, 0, 0.98); place3(model("postbox" + snow, S2 => makePostbox(S2, snow)), x + 0.47, y - 0.2, h, 0.62, 1.02); m.glowW = [[x, y, h + 1.08]]; m.topW = [x, y, h + 2.05]; }
 }
 // ---------- set-up ----------
@@ -3215,7 +3246,7 @@ function glBuildSeason() {
   // buildings and props; a small bias keeps their feet clear of the ground mesh
   const put = (bias, fn) => { M.bias = bias; fn(); M.bias = 0; };
   for (const m of MARKS) put(0.1, () => drawMark(m));
-  put(0.07, () => TRAIL_PARTS.forEach(drawSteps)); put(0.2, drawRunway); put(0.1, drawTower);
+  put(0.07, () => { TRAIL_PARTS.forEach(drawSteps); drawSpur(); }); put(0.2, drawRunway); put(0.1, drawTower);
   put(0.14, drawDeskSpot); put(0.18, drawMiniPond); put(0.06, drawDockParts);
   put(0.03, () => { POND_EDGE.rocks.forEach(drawRock); POND_EDGE.tufts.forEach(drawReeds); if (SEASON !== "winter") POND_EDGE.pads.forEach(drawLily); });
   put(0.12, () => { drawZen(); ZEN_ROCKS.forEach((_, k) => drawZenRock(k)); drawZenFront(); });
@@ -3251,7 +3282,7 @@ function glGrass() {
     for (let k = 0; k < n; k++) {
       const x = ICX + (hash(k * 1.37, 2.1) * 2 - 1) * 9.8, y = ICY + (hash(k * 0.73, 7.9) * 2 - 1) * 9.8;
       if (!insideIsland(x, y, 0.975) || lakeD(x, y) < 1.18 || runwayD(x, y) < 0.3 || zenD(x, y) < 0.12 || riverInfo(x, y)[0] < 0.32) continue;
-      if (MARKS.some(m => Math.abs(m.i + 0.5 - x) < 0.6 && Math.abs(m.j + 0.55 - y) < 0.66) || Math.hypot(x - CAVE.x, y - CAVE.y) < 0.85 || Math.hypot(x - MINI.x, y - MINI.y) < 0.5 || Math.hypot(x - TOWER[0], y - TOWER[1]) < 0.26 || climbAt(x, y)[0] < 0.36 || (Math.hypot(x - DOCK.x + DOCK.ax * 0.45, y - DOCK.y + DOCK.ay * 0.45) < 0.36)) continue;
+      if (MARKS.some(m => Math.abs(m.i + 0.5 - x) < 0.6 && Math.abs(m.j + 0.55 - y) < 0.66) || Math.hypot(x - CAVE.x, y - CAVE.y) < 0.85 || Math.hypot(x - MINI.x, y - MINI.y) < 0.5 || Math.hypot(x - TOWER[0], y - TOWER[1]) < 0.26 || pathD(x, y) < 0.36 || (Math.hypot(x - DOCK.x + DOCK.ax * 0.45, y - DOCK.y + DOCK.ay * 0.45) < 0.36)) continue;
       const m = GRID(x, y); if (!m || m.t.n[2] < 0.72 || m.h > 4.9) continue;
       const patch = Math.sin(x * 1.9 + 0.7) * Math.cos(y * 2.3) + 0.6 * Math.sin(x * 4.1 - y * 3.3); if (hash(k, 3.3) > 0.42 + patch * 0.4 - smooth(3.4, 4.9, m.h) * 0.4) continue;
       GRASS_SPOTS.push([x, y, m.h - 0.01, 0.6 + hash(k, 5.5) * 0.65, m.t, hash(k, 8.1)]);
@@ -3457,7 +3488,7 @@ function glInk(t) {
   if (winter) {
     if (S.light > 0.55) for (const sk of SKATERS) { const [x, y] = skaterPos(sk, t); add(x, y, WATER_H, () => footShadow(x, y, WATER_H, 0, 0.12, 0.1), "flat", 0.05); }
     if (XMAS) add(XMAS.i, XMAS.j, XMAS.h, () => drawTwinkle(XMAS), "up", 0.6);
-    const m = MARKS[0]; add(m.i + 0.5, V[1] > 0 ? m.j + 0.98 : m.j + 0.02, m.h + 1.08, drawEaveLights, "up", 0.35);
+    const m = MARKS[0]; add(m.i + 0.5, V[1] > 0 ? m.j + 0.98 : m.j + 0.02, m.h + 0.98, drawEaveLights, "up", 0.35);
     for (const q of smoke) add(q.x, q.y, q.z, () => drawPuff(q), "face", 0.2);
   }
   for (const l of leaves) add(l.x, l.y, l.z, () => drawLeaf(l), "face", 0.08);
@@ -3734,7 +3765,7 @@ function scatter(n, minGap) {
 }
 // spring flowers
 const FLOWER_COLS = [[248, 150, 190], [255, 214, 90], [250, 250, 246], [186, 140, 230], [255, 140, 110]];
-const FLOWERS = scatter(90, 0.3).filter(f => climbAt(f.x, f.y)[0] > 0.36).map(f => ({ ...f, col: FLOWER_COLS[(f.s * FLOWER_COLS.length) | 0] }));
+const FLOWERS = scatter(90, 0.3).filter(f => pathD(f.x, f.y) > 0.36).map(f => ({ ...f, col: FLOWER_COLS[(f.s * FLOWER_COLS.length) | 0] }));
 function drawFlower(f) {
   const u = TW * cam.zoom * 0.05;
   for (let q = 0; q < 3; q++) {
@@ -3761,14 +3792,14 @@ function stepButterflies(dt) {
 const FALLEN = [];
 for (const t of trees) if (t.blobs.length && t.kind !== "bush") for (let q = 0; q < 7; q++) { const a = r2() * 6.28, r = 0.15 + r2() * 0.6, x = t.i + Math.cos(a) * r, y = t.j + Math.sin(a) * r; if (insideIsland(x, y, 0.95) && lakeD(x, y) > 1.3) FALLEN.push({ x, y, h: hf(x, y), a: r2() * 6.28, b: t.blobs[q % t.blobs.length] }); }
 for (const f of scatter(60, 0.2)) FALLEN.push({ ...f, b: [0, 0, 0, null] });
-for (let k = FALLEN.length - 1; k >= 0; k--) if (climbAt(FALLEN[k].x, FALLEN[k].y)[0] < 0.3) FALLEN.splice(k, 1);
+for (let k = FALLEN.length - 1; k >= 0; k--) if (pathD(FALLEN[k].x, FALLEN[k].y) < 0.3) FALLEN.splice(k, 1);
 const LEAF_FALL_COLS = [[214, 84, 32], [232, 140, 44], [186, 54, 30], [240, 182, 58]];
 function drawFallen(f) {
   const [x, y] = P(f.x, f.y, f.h + 0.015), u = TW * cam.zoom * 0.06;
   ctx.fillStyle = rgb(lit(f.b[5] || LEAF_FALL_COLS[((f.a * 10) | 0) % 4], 0.92));
   ctx.beginPath(); ctx.ellipse(x, y, u, u * 0.3, Math.sin(f.a) * 0.5, 0, Math.PI * 2); ctx.fill();
 }
-const PUMPKIN_SPOTS = [[16.14, 11.12, 1.1], [16.2, 11.9, 0.8], [16.02, 12.1, 0.9], [13.24, 9.2, 0.9], [13.2, 9.9, 0.7], [6.25, 14.75, 1], [6.05, 14.35, 0.8], [14.2, 6.95, 0.9]];
+const PUMPKIN_SPOTS = [[16.14, 11.12, 1.1], [16.2, 11.9, 0.8], [16.02, 12.1, 0.9], [6.25, 14.75, 1], [6.05, 14.35, 0.8], [14.2, 6.95, 0.9]];
 const PUMPKINS = PUMPKIN_SPOTS.filter(([x, y]) => insideIsland(x, y, 0.95) && hf(x, y) > WATER_H + 0.15 && lakeD(x, y) > 1.1).map(([x, y, sc], k) => ({ x, y, h: hf(x, y), sc, carved: k === 0 || isHalloween() }));
 function drawPumpkin(p) {
   const [x, y, f] = P(p.x, p.y, p.h), r = TW * f * cam.zoom * 0.1 * p.sc;
@@ -3797,15 +3828,12 @@ const XMAS = (() => {
   return null;
 })();
 const LIGHT_COLS = [[255, 70, 60], [80, 220, 120], [255, 210, 80], [90, 160, 255]];
+// (the bulbs themselves are part of the cabin; here they take turns to glow a little after dark)
 function drawEaveLights() {
-  const m = MARKS[0], { i, j, h } = m, zr = h + 1.08, X0 = i + 0.02, X1 = i + 1.02, Y = V[1] > 0 ? j + 0.95 : j + 0.05;
-  const now = performance.now(), night = S.light < 0.7;
-  for (let q = 0; q <= 12; q++) {
-    const x = lerp(X0, X1, q / 12), [sx, sy] = P(x, Y, zr - Math.sin(q / 12 * Math.PI * 4) ** 2 * 0.05), col = LIGHT_COLS[q % 4];
-    const tw = 0.55 + 0.45 * Math.sin(now * 0.003 + q * 1.3);
-    ctx.fillStyle = rgba(col, night ? 0.5 + 0.35 * tw : 0.9); ctx.beginPath(); ctx.arc(sx, sy, Math.max(1.2, TW * cam.zoom * 0.02), 0, Math.PI * 2); ctx.fill();
-    if (night) { ctx.save(); ctx.globalCompositeOperation = "lighter"; glow(sx, sy, TW * cam.zoom * 0.07, col, 0.16 * tw); ctx.restore(); }
-  }
+  if (!isNight()) return; const m = MARKS[0], now = performance.now(), u = BASE_S * cam.zoom, side = V[1] > 0 ? 1 : -1;
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  for (let q = 0; q <= 16; q += 2) { const [x, y] = P(m.i + 0.5 + lerp(-0.5, 0.55, q / 16), m.j + 0.5 + side * 0.492, m.h + 0.575 / ZU); glow(x, y, u * 0.06, LIGHT_COLS[(q / 2) % 4], 0.3 * (0.5 + 0.5 * Math.sin(now * 0.002 + q * 1.7))); }
+  ctx.restore();
 }
 const SKATERS = [{ off: 0, coat: [200, 50, 50], hat: [240, 240, 240] }, { off: Math.PI * 0.9, coat: [60, 110, 200], hat: [230, 180, 60] }];
 function skaterPos(sk, t) { const a = t * 0.00032 + sk.off; return [LAKE.cx + Math.cos(a) * LAKE.rx * 0.42, LAKE.cy + Math.sin(2 * a) * LAKE.ry * 0.28]; }
@@ -4021,7 +4049,7 @@ const KITE = SNOWMAN ? { ...SNOWMAN } : null; // summer: the same open patch, so
 // autumn: a scarecrow and mushrooms
 const SCARECROW = SNOWMAN ? { ...SNOWMAN } : null; // same open patch the snowman uses in winter
 const MUSHROOMS = [];
-for (const t of trees) if (t.h < 4.5 && r2() < 0.25) for (let q = 0; q < 3; q++) { const a = r2() * 6.28, r = 0.2 + r2() * 0.25, x = t.i + Math.cos(a) * r, y = t.j + Math.sin(a) * r; if (!t.gone && insideIsland(x, y, 0.95) && lakeD(x, y) > 1.3 && climbAt(x, y)[0] > 0.35) MUSHROOMS.push({ x, y, h: hf(x, y), s: 0.7 + r2() * 0.6, red: r2() < 0.6 }); }
+for (const t of trees) if (t.h < 4.5 && r2() < 0.25) for (let q = 0; q < 3; q++) { const a = r2() * 6.28, r = 0.2 + r2() * 0.25, x = t.i + Math.cos(a) * r, y = t.j + Math.sin(a) * r; if (!t.gone && insideIsland(x, y, 0.95) && lakeD(x, y) > 1.3 && pathD(x, y) > 0.35) MUSHROOMS.push({ x, y, h: hf(x, y), s: 0.7 + r2() * 0.6, red: r2() < 0.6 }); }
 function drawMushroom(m) {
   const [x, y] = P(m.x, m.y, m.h), u = TW * cam.zoom * 0.05 * m.s;
   ctx.fillStyle = rgb(lit([240, 230, 210])); ctx.fillRect(x - u * 0.25, y - u * 1.0, u * 0.5, u);
