@@ -599,14 +599,15 @@
   const part = (ax, ay, bx, by, ra, rb, k, more) => ({ ax, ay, bx, by, ra, rb, k: k === undefined ? 1 : k, ...more });
   const rot = (x, y, cx, cy, a) => { const c = Math.cos(a), s = Math.sin(a); return [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c]; };
   // A front leg swings from the shoulder; a hind leg bends forward at the knee and back at the hock.
+  // The last part of a leg is marked foot: how far forward it is in its stride, 1 as it comes down and -1 as it lifts.
   function leg(out, hx, hy, ph, len, far, thick, hind, st) {
     const sw = Math.sin(ph) * 0.34, lift = Math.max(0, Math.cos(ph)) * 0.1 * len, k = far ? 0.5 : 1, S = Math.sin(sw) * len, m = { st: st || 0 };
     if (hind) {
       const kx = hx + 0.1 * len + S * 0.3, ky = hy + len * 0.36 - lift * 0.4, jx = kx - 0.2 * len + S * 0.2, jy = ky + len * 0.3 - lift * 0.7, fx = jx + 0.08 * len + S * 0.35, fy = Math.min(0, jy + len * 0.34);
-      out.push(part(hx, hy, kx, ky, thick * 2.3, thick * 1.15, k, m), part(kx, ky, jx, jy, thick * 1.05, thick * 0.68, k, m), part(jx, jy, fx, fy - thick * 0.5, thick * 0.66, thick * 0.66, k, m));
+      out.push(part(hx, hy, kx, ky, thick * 2.3, thick * 1.15, k, m), part(kx, ky, jx, jy, thick * 1.05, thick * 0.68, k, m), part(jx, jy, fx, fy - thick * 0.5, thick * 0.66, thick * 0.66, k, { ...m, foot: Math.sin(ph) }));
     } else {
       const kx = hx + S * 0.5, ky = hy + Math.cos(sw) * len * 0.52 - lift, fx = kx + Math.sin(sw * 0.4) * len * 0.5, fy = Math.min(0, ky + len * 0.5 - lift * 0.5);
-      out.push(part(hx, hy, kx, ky, thick * 1.8, thick * 0.85, k, m), part(kx, ky, fx, fy - thick * 0.5, thick * 0.78, thick * 0.66, k, m));
+      out.push(part(hx, hy, kx, ky, thick * 1.8, thick * 0.85, k, m), part(kx, ky, fx, fy - thick * 0.5, thick * 0.78, thick * 0.66, k, { ...m, foot: Math.sin(ph) }));
     }
   }
   // Four-legged animals that differ in their measures: o.h height of the hips and shoulders, o.l half the length of the
@@ -751,10 +752,10 @@
     // A crane by the water: long legs, a folded body and a neck that dips to fish.
     crane(ph, look, graze) {
       const p = [], bob = Math.sin(ph * 2) * 0.012, st = Math.sin(ph) * 0.16, g = graze;
-      p.push(part(-0.02, -0.62 + bob, -0.02 - st * 0.4 + 0.05, -0.34, 0.03, 0.015, 0.55, { ant: 1 }), part(-0.02 - st * 0.4 + 0.05, -0.34, -0.02 - st, 0, 0.015, 0.013, 0.55, { ant: 1 }));
+      p.push(part(-0.02, -0.62 + bob, -0.02 - st * 0.4 + 0.05, -0.34, 0.03, 0.015, 0.55, { ant: 1 }), part(-0.02 - st * 0.4 + 0.05, -0.34, -0.02 - st, 0, 0.015, 0.013, 0.55, { ant: 1, foot: -Math.sin(ph) }));
       p.push(part(-0.3, -0.72 + bob, -0.5, -0.6 + bob, 0.1, 0.03, 0.85, { pal: "dark" }));
       p.push(part(-0.26, -0.74 + bob, 0.12, -0.8 + bob, 0.11, 0.13));
-      p.push(part(0.03, -0.62 + bob, 0.03 + st * 0.4 + 0.05, -0.34, 0.032, 0.016, 1, { ant: 1 }), part(0.03 + st * 0.4 + 0.05, -0.34, 0.03 + st, 0, 0.016, 0.014, 1, { ant: 1 }));
+      p.push(part(0.03, -0.62 + bob, 0.03 + st * 0.4 + 0.05, -0.34, 0.032, 0.016, 1, { ant: 1 }), part(0.03 + st * 0.4 + 0.05, -0.34, 0.03 + st, 0, 0.016, 0.014, 1, { ant: 1, foot: Math.sin(ph) }));
       const N = [[0.14, -0.86], [mix(0.32, 0.36, g), mix(-1.0, -0.84, g)], [mix(0.27, 0.52, g), mix(-1.2, -0.62, g)], [mix(0.36, 0.6, g), mix(-1.38, -0.36, g)]];
       for (let q = 0; q < 3; q++) p.push(part(N[q][0], N[q][1] + bob, N[q + 1][0], N[q + 1][1] + bob, 0.062 - q * 0.012, 0.05 - q * 0.01));
       const [hx, hy] = N[3], a = mix(0.12, 1.25, g);
@@ -777,10 +778,11 @@
   const NAMES = { stag: "Stag spirit", doe: "Doe spirit", fawn: "Fawn spirit", fox: "Fox spirit", rabbit: "Rabbit spirit", owl: "Owl spirit", tiger: "Tiger spirit", bear: "Bear spirit", wolf: "Wolf spirit", boar: "Boar spirit", tanuki: "Tanuki spirit", squirrel: "Squirrel spirit", crane: "Crane spirit" };
   BODY.fawn = BODY.doe;
 
-  // Who lives here: size, pace and which grounds they keep to (3 is the bank by the water).
+  // Who lives here: size, pace and which grounds they keep to (3 is the bank by the water). The heavy ones, whose treads
+  // ring on the ground, also have a stride: how far a planted paw carries them, so it stays on the spot its ring spreads from.
   const CAST = {
     stag: { size: 1.12, speed: 0.055, on: [2, 1] }, doe: { size: 0.86, speed: 0.05, on: [2, 1, 3] }, fawn: { size: 0.5, speed: 0.07, on: [3, 2] },
-    tiger: { size: 1.12, speed: 0.06, on: [2, 3] }, bear: { size: 1.15, speed: 0.045, on: [2, 1, 3] }, wolf: { size: 0.86, speed: 0.08, on: [2, 1, 3] },
+    tiger: { size: 1.12, speed: 0.06, stride: 0.32, on: [2, 3] }, bear: { size: 1.15, speed: 0.045, stride: 0.29, on: [2, 1, 3] }, wolf: { size: 0.86, speed: 0.08, on: [2, 1, 3] },
     boar: { size: 0.8, speed: 0.06, on: [2, 3] }, fox: { size: 0.72, speed: 0.09, on: [3, 2] }, tanuki: { size: 0.68, speed: 0.06, on: [3, 2] },
     crane: { size: 0.78, speed: 0.04, on: [3] }, squirrel: { size: 0.46, speed: 0.12, on: [3, 2] }, rabbit: { size: 0.46, speed: 0.05, on: [3, 2] },
   };
@@ -866,8 +868,9 @@
         const gap = (o.x - s.x) * s.dir;
         if (o !== s && o.layer === s.layer && o.size > 0.6 && o.perch === null && gap > 0 && gap < (u + unitOf(o)) * 0.95 && (o.dir === s.dir || o.state === "rest") && s.timer > 0.5) { if (o.dir === s.dir && o.state === "walk") { s.state = "rest"; s.timer = 3; s.grazes = false; } else if (s.life < 1e6 || o.life < 1e6) s.dir *= -1; break; }
       }
+      const stride = CAST[s.kind].stride;
       s.x += s.dir * s.speed * u * dt * 2.2 * air;
-      s.ph += dt * (hop ? 4.2 : 2.4 * (s.speed / 0.055) ** 0.7);
+      s.ph += dt * (hop ? 4.2 : stride ? s.speed * 2.2 * Math.PI / stride : 2.4 * (s.speed / 0.055) ** 0.7);
       // Nothing holds them in the picture. Once the last of one is out of view it comes back later, or makes room for another.
       if (s.x < 0 || s.x > W) {
         const [l, r] = spanOf(s);
@@ -905,7 +908,7 @@
     const P = (x, y) => [X + dir * x * u, Y + y * u];
     return {
       u,
-      parts: f.parts.map((q) => { const [ax, ay] = P(q.ax, q.ay), [bx, by] = P(q.bx, q.by); return { ax, ay, bx, by, ra: q.ra * u, rb: q.rb * u, k: q.k, ant: q.ant }; }),
+      parts: f.parts.map((q) => { const [ax, ay] = P(q.ax, q.ay), [bx, by] = P(q.bx, q.by); return { ax, ay, bx, by, ra: q.ra * u, rb: q.rb * u, k: q.k, ant: q.ant, foot: q.foot }; }),
       eyes: f.eyes.map(([x, y]) => P(x, y)),
     };
   }
@@ -1051,10 +1054,12 @@
   const any = (list) => list[(Math.random() * list.length) | 0], some = (a) => (Math.random() - 0.5) * 2 * a;
   // Light spreading over the ground from a heavy paw.
   const rings = [];
+  // One ring, and one wave through the flowers, from under each paw that has just come down.
+  function tread(s, feet, y, r, col, k) { for (const x of feet) { rings.push({ x, y, layer: s.layer, age: 0, r, col }); wave(x, s.layer, k); } }
   // A wave running out along the ground: the flowers rise and brighten as it passes, and the leaves overhead glow.
   const waves = [];
   let pulse = 0;
-  function wave(x, layer, k) { waves.push({ x, layer, age: 0, k }); if (waves.length > 8) waves.shift(); }
+  function wave(x, layer, k) { waves.push({ x, layer, age: 0, k }); if (waves.length > 16) waves.shift(); }
   function stepWaves(dt) {
     pulse *= 1 - dt * 0.7;
     for (let k = waves.length - 1; k >= 0; k--) { waves[k].age += dt; if (waves[k].age > 5) waves.splice(k, 1); }
@@ -1076,7 +1081,7 @@
   // Lotus on the water.
   const lotus = [];
 
-  // Where a foot comes down (x), at the animal's feet (y), u its size. s.kind picks the trail.
+  // Where a foot comes down (x), at the animal's feet (y), u its size, and every foot landing with it (feet). s.kind picks the trail.
   const TRAIL = {
     // the stag brings a whole meadow up behind it, and petals off its back
     stag(s, x, y, u, t) {
@@ -1089,16 +1094,14 @@
     },
     fawn(s, x, y, u, t) { grow(x, s.layer, t, 0.4, ["daisies"], 8); let_go("seed", x, y - u * 0.2, s.layer, { vy: -u * 0.12, vx: some(10), life: 5 }); },
     // the tiger's tread sends a ring of light through the grass and lifts embers
-    tiger(s, x, y, u, t) {
-      rings.push({ x, y, layer: s.layer, age: 0, r: u * 1.15, col: season === "winter" ? [226, 236, 255] : [255, 190, 96] });
-      wave(x, s.layer, 0.4);
+    tiger(s, x, y, u, t, feet = [x]) {
+      tread(s, feet, y, u * 0.8, season === "winter" ? [226, 236, 255] : [255, 190, 96], 0.3);
       for (let k = 0; k < 9; k++) let_go("ember", x + some(u * 0.25), y - Math.random() * u * 0.1, s.layer, { vy: -u * (0.1 + Math.random() * 0.14), vx: some(u * 0.05), life: 2.5 + Math.random() * 2.5, z: u * 0.03, col: season === "winter" ? [255, 246, 206] : [255, 168, 66] });
       grow(x + some(u * 0.2), s.layer, t, 0.6, ["goldPlant"], 8);
     },
     // the bear shakes leaves out of the trees, and mushrooms come up in its prints
-    bear(s, x, y, u, t) {
-      rings.push({ x, y, layer: s.layer, age: 0, r: u * 0.7, col: [150, 170, 140] });
-      wave(x, s.layer, 0.5);
+    bear(s, x, y, u, t, feet = [x]) {
+      tread(s, feet, y, u * 0.55, [150, 170, 140], 0.35);
       for (let k = 0; k < 3; k++) grow(x + some(u * 0.24), s.layer, t + k * 200, 0.8 + Math.random() * 0.6, ["shroom"], 12);
       if (Math.random() < 0.5) for (let k = 0; k < 7; k++) let_go(season === "spring" ? "petal" : "leaf", x + some(u * 0.9), H * (0.16 + Math.random() * 0.2), s.layer, { floor: y + some(u * 0.06), z: u * 0.02, vy: 20 + Math.random() * 25, col: season === "autumn" ? any(MAPLES) : season === "spring" ? any(PETALS.spring) : season === "winter" ? [228, 236, 255] : [116, 160, 66] });
     },
@@ -1131,12 +1134,15 @@
   };
   function footfall(s, sh, t) {
     if (s.perch !== null) { const n = Math.floor(t / 4200); if (n !== s.beat) { if (s.beat !== undefined && Math.random() < 0.45) let_go("feather", s.x + some(sh.u * 0.15), s.perch - sh.u * 0.2, s.layer, { floor: groundY(3, s.x), z: sh.u * (0.06 + Math.random() * 0.05), vx: some(sh.u * 0.5), vy: 9, life: 40, col: season === "autumn" ? [236, 196, 150] : [214, 200, 255] }); s.beat = n; } return; }
-    const n = s.kind === "rabbit" ? Math.floor(s.ph / TAU + 0.35) : Math.floor(s.ph / Math.PI);
+    // Walkers put a front foot and the opposite hind foot down together, each time the stride is at its longest.
+    const n = s.kind === "rabbit" ? Math.floor(s.ph / TAU + 0.35) : Math.floor(s.ph / Math.PI - 0.5);
     if (n === s.beat) return;
     const first = s.beat === undefined; s.beat = n;
     if (first || s.state !== "walk") return;
-    const x = s.x + s.dir * sh.u * (s.kind === "rabbit" ? 0.1 : n % 2 ? 0.26 : -0.34);
-    if (x > -PAD && x < W + PAD) TRAIL[s.kind](s, x, spiritY(s), sh.u, t);
+    // the feet that have just landed, foremost first; what grows comes up at the front one and the hind one by turns
+    const feet = s.kind === "rabbit" ? [s.x + s.dir * sh.u * 0.1] : sh.parts.filter((q) => q.foot > 0).map((q) => q.bx).sort((a, b) => (b - a) * s.dir);
+    const x = feet[n % 2 ? 0 : feet.length - 1];
+    if (x > -PAD && x < W + PAD) TRAIL[s.kind](s, x, spiritY(s), sh.u, t, feet);
   }
 
   function drawRings(layer, dt) {
