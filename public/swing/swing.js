@@ -48,7 +48,8 @@
   let fxOn = false, fin = new Float32Array(0);
   let tileImg = null;
   // Per-cell overrides drawn on top of the painted scene: ropes, the seat, sparkles, snow, leaves.
-  let stC = [], stA = null;
+  // stC holds three numbers a cell; stN lists the cells stamped this frame, so only those are cleared.
+  let stC = null, stA = null, stN = null, stCount = 0;
   // stO marks the stamps that cast a shadow (fronds, ropes), stG the glints that lie on the water; bgD is the sky and hills on their own,
   // before the tree is painted, so a cell that differs from it is part of the tree
   let stO = null, stOcc = 0, stG = null, glint = 0, bgD = null, shCol = [0, 0, 0], shA = 0;
@@ -115,7 +116,7 @@
 
   let S = null; // layout, rebuilt on resize
   function layout() {
-    stillKey = "";
+    stillKey = hillKey = "";
     const portrait = H > W;
     let R = rng(7);
     const yH = H * (portrait ? 0.46 : 0.5);   // far shore
@@ -477,16 +478,17 @@
   // feathers, eyes and skin show. Their colours here are plain daylight ones; the light of the hour is laid
   // over them, then whatever stands in front, and the dot screen goes on top of it all (see drawZoo).
   // Each is made once from many small shapes, as a picture twice the size it is shown, and then only moved.
-  const pics = new Map();
+  const pics = new Map(), half = new Map(); // half: pictures begun and not yet finished
   let picKey = "";
   // a picture that covers x0..x1 across and y0..y1 down, u screen pixels to one of its own units
   function pic(name, u, x0, y0, x1, y1, make) {
     let p = pics.get(name);
     if (!p) {
-      const c = document.createElement("canvas"), k = u * DPR * 2;
-      c.width = Math.ceil((x1 - x0) * k); c.height = Math.ceil((y1 - y0) * k);
+      const c = half.get(name) || document.createElement("canvas"), k = u * DPR * 2;
+      if (!half.has(name)) { c.width = Math.ceil((x1 - x0) * k); c.height = Math.ceil((y1 - y0) * k); }
       const g = c.getContext("2d"); g.setTransform(k, 0, 0, k, -x0 * k, -y0 * k); g.lineCap = g.lineJoin = "round";
-      make(g, c, k);
+      if (make(g, c, k) === false) { half.set(name, c); return null; } // out of time: more of it next go
+      half.delete(name);
       p = { c, x0, y0, w: x1 - x0, h: y1 - y0 }; pics.set(name, p);
     }
     return p;
@@ -522,20 +524,31 @@
     return [0, 1, 2].map(i => mix(mix(c[i] * k, SKYL[i], top), SEAL[i] * 0.7, low) + s * 190);
   }
   // paint a picture dot by dot from a function of its own units, returning [r, g, b, a] or nothing
+  // It is slow work, so it can be done ahead a few rows at a time (see warmUp): past the time `paintBy` it
+  // stops, returns false, and carries on from the same row when it is next asked for this picture.
+  let paintBy = Infinity;
+  const begun = new WeakMap();
   function perDot(g, c, k, x0, y0, f) {
-    const im = g.createImageData(c.width, c.height), d = im.data;
-    for (let r = 0, i = 0; r < c.height; r++) for (let q = 0; q < c.width; q++, i += 4) {
-      const o = f(x0 + (q + 0.5) / k, y0 + (r + 0.5) / k, q); if (!o) continue;
-      d[i] = o[0]; d[i + 1] = o[1]; d[i + 2] = o[2]; d[i + 3] = o[3] * 255;
-    }
-    g.putImageData(im, 0, 0);
+    let job = begun.get(c);
+    if (!job) begun.set(c, job = { im: g.createImageData(c.width, c.height), r: 0 });
+    const d = job.im.data;
+    do {
+      const y = y0 + (job.r + 0.5) / k;
+      for (let q = 0, i = job.r * c.width * 4; q < c.width; q++, i += 4) {
+        const o = f(x0 + (q + 0.5) / k, y, q); if (!o) continue;
+        d[i] = o[0]; d[i + 1] = o[1]; d[i + 2] = o[2]; d[i + 3] = o[3] * 255;
+      }
+    } while (++job.r < c.height && performance.now() < paintBy);
+    if (job.r < c.height) return false;
+    begun.delete(c); g.putImageData(job.im, 0, 0);
+    return true;
   }
   const SLATE = [60, 74, 98], CHALK = [226, 230, 232];
   const whaleU = () => (S.portrait ? Math.max(W, H * 0.55) : Math.min(W, H * 1.3)) * 0.23;
   function whaleBody() {
     return pic("whale", whaleU(), -0.52, -0.18, 0.52, 0.16, (g, c, k) => {
       const cut = Array.from({ length: c.width }, (_, q) => { const x = -0.52 + (q + 0.5) / k; return x < -0.5 || x > 0.5 ? null : [line(BACK, x), line(BELLY, x), line(JAW, x)]; });
-      perDot(g, c, k, -0.52, -0.18, (x, y, q) => {
+      const done = perDot(g, c, k, -0.52, -0.18, (x, y, q) => {
         if (!cut[q]) return;
         const [a, b, j] = cut[q], px = 1 / k, cov = clamp((y - a) / px + 0.5, 0, 1) * clamp((b - y) / px + 0.5, 0, 1); if (cov <= 0) return;
         const v = clamp(((y - a) / (b - a)) * 2 - 1, -1, 1), n = noise2(x * 26, y * 60, 3), fine = noise2(x * 90, y * 140, 5);
@@ -557,6 +570,7 @@
         for (const [u, w] of KNOBS) { const e = Math.hypot(x - u, y - w) / 0.0072; if (e < 1.5) { const m = (w - y) / 0.0072, q = 1 - smooth(0.7, 1.5, e); for (let i = 0; i < 3; i++) o[i] += (m * 62 + 16) * q; } }
         o[3] = cov; return o;
       });
+      if (!done) return false;
       // the low hooked fin on its back, the eye in its fold of skin, and barnacles on the chin
       shape(g, [-0.03, -0.112], [[-0.07, -0.128, -0.1, -0.142, -0.142, -0.152], [-0.14, -0.13, -0.145, -0.112, -0.17, -0.094]]);
       g.fillStyle = fade(g, 0, -0.152, 0, -0.1, [[0, [150, 168, 192]], [0.4, [76, 92, 118]], [1, [66, 81, 106]]]); g.fill();
@@ -923,12 +937,12 @@
     const q0 = Math.max(0, Math.floor(x0 / cw)), r0 = Math.max(0, Math.floor(y0 / ch)), q1 = Math.min(cols, Math.ceil(x1 / cw)), r1 = Math.min(rows, Math.ceil(y1 / ch));
     if (q1 > q0 && r1 > r0) zoo.push({ q0, r0, q1, r1, over, draw, after });
   }
-  function freshPics() { const key = cols + "x" + rows + ":" + DPR; if (key !== picKey) { pics.clear(); picKey = key; } }
-  // make the season's pictures ahead of time, one in each quiet moment, so no animal's arrival is felt
+  function freshPics() { const key = cols + "x" + rows + ":" + DPR; if (key !== picKey) { pics.clear(); half.clear(); picKey = key; } }
+  // make the season's pictures ahead of time, a few milliseconds' worth in each quiet moment, so no animal's arrival is felt
   function warmUp() {
     const idle = window.requestIdleCallback || ((f) => setTimeout(f, 60)), wet = season === "spring" || season === "summer";
-    const list = [() => birdBody(0), () => birdBody(1), birdWing, ...(wet ? [duckHen, duckling, () => flipper(0), () => flipper(1), () => fluke(0), () => fluke(1), stalk, whaleBody] : [])];
-    const next = () => { freshPics(); const f = list.shift(); if (f) { f(); idle(next); } };
+    const list = [...(wet ? [stalk, whaleBody, () => flipper(0), () => flipper(1), () => fluke(0), () => fluke(1), duckHen, duckling] : []), () => birdBody(0), () => birdBody(1), birdWing];
+    const next = () => { freshPics(); const f = list.shift(); if (!f) return; paintBy = performance.now() + 6; if (!f()) list.unshift(f); paintBy = Infinity; idle(next, { timeout: 200 }); };
     idle(next);
   }
   function gatherZoo(t) {
@@ -949,7 +963,12 @@
     if (bird) { const z = birdU() * 1.5; box(bird.x - z, bird.y - z * 1.3, bird.x + z, bird.y + z * 0.8, true, (g) => drawBird(g, t)); }
     if (front.length !== cols * rows * 4) front = new Float32Array(cols * rows * 4);
     inZoo = zoo.length ? zoo.reduce((a, z) => [Math.min(a[0], z.q0), Math.min(a[1], z.r0), Math.max(a[2], z.q1), Math.max(a[3], z.r1)], [cols, rows, 0, 0]) : null;
-    if (drops.length) inZoo = [0, 0, cols, rows];
+    // the drops fly wider than the animals' boxes: take in every one of them too
+    for (const d of drops) if (!d.m && d.age >= 0) {
+      const q = clamp(Math.floor(d.x / cw), 0, cols - 1), r = clamp(Math.floor(d.y / ch), 0, rows - 1);
+      if (!inZoo) inZoo = [q, r, q + 1, r + 1];
+      else { if (q < inZoo[0]) inZoo[0] = q; if (r < inZoo[1]) inZoo[1] = r; if (q >= inZoo[2]) inZoo[2] = q + 1; if (r >= inZoo[3]) inZoo[3] = r + 1; }
+    }
   }
   function drawZoo() {
     // the light of the hour, as one wash: the same darkening and tint that shade() gives the scenery
@@ -1010,6 +1029,11 @@
   };
   const FROST = [236, 241, 250];
   let plants = [], plantKey = "", midP = new Float32Array(0), nearP = new Float32Array(0), hangA = new Float32Array(0), castFrom = 0;
+  let hangN = new Int32Array(0), hangCount = 0; // the cells the hanging vines cover
+  // the stretches of each sheet written last time (start and end of each), so only those are wiped
+  const midRuns = [], nearRuns = [];
+  let laid = 0, laidKey = "";
+
   // where the pointer is, -1 to 1 across the screen: the nearest layer slides a little against the rest
   const look = { to: 0, x: 0 };
   window.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") look.to = (e.clientX / W) * 2 - 1; });
@@ -1116,7 +1140,8 @@
 
   function buildPlants() {
     const key = season + ":" + cols + "x" + rows + ":" + W + "x" + H; if (key === plantKey) return; plantKey = key;
-    midP = new Float32Array(cols * rows * 4); nearP = new Float32Array(cols * rows * 4); hangA = new Float32Array(cols * rows);
+    midP = new Float32Array(cols * rows * 4); nearP = new Float32Array(cols * rows * 4); hangA = new Float32Array(cols * rows); hangN = new Int32Array(cols * rows); hangCount = 0;
+    midRuns.length = nearRuns.length = 0; laidKey = "";
     plants = [];
     const P = PLANT[season], snow = season === "winter" ? 0.75 : 0, { portrait, yB, tx, tw, sx, seatW } = S, U = Math.min(H, W * 1.25), R = rng(41);
     const pick = (l) => l[(R() * l.length) | 0], c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true });
@@ -1218,33 +1243,49 @@
 
   // Lay the cut-outs into their sheets for this moment, back to front.
   function layPlants(t, dt) {
-    midP.fill(0); nearP.fill(0); hangA.fill(0);
     const still = reduced.matches, wind = still ? 0 : noise1(t * 0.00012, 9), n4 = cols * 4;
     look.x += ((still ? 0 : look.to) - look.x) * Math.min(1, dt * 2.5);
+    // In a calm breeze the leaves move a small part of a dot from one frame to the next, so the two sheets
+    // take turns. When the wind gets up, the light changes or the mouse slides the view, both are laid.
+    const both = laidKey !== stillKey || castFrom < 2 || gust.v > 0 || Math.abs((still ? 0 : look.to) - look.x) > 0.01;
+    const doMid = both || laid % 2 === 0, doNear = both || laid % 2 === 1;
+    laid++; laidKey = stillKey;
+    if (doMid) {
+      for (let k = 0; k < midRuns.length; k += 2) midP.fill(0, midRuns[k], midRuns[k + 1]);
+      for (let k = 0; k < hangCount; k++) hangA[hangN[k]] = 0;
+      midRuns.length = 0; hangCount = 0;
+    }
+    if (doNear) { for (let k = 0; k < nearRuns.length; k += 2) nearP.fill(0, nearRuns[k], nearRuns[k + 1]); nearRuns.length = 0; }
     const day = hour > 6 && hour < 19.4, high = day ? Math.sin(((hour - 6) / 13.4) * Math.PI) : 0, thru = day ? 0.34 * smooth(0, 0.25, high) : 0;
     const T = mixc(L.hor, [20, 30, 60], L.night ? 0.6 : 0), shR = shA > 0.02 && castFrom ? shadowRows() : null;
     for (const p of plants) {
+      if (p.near ? !doNear : !doMid) continue;
       // the breeze: slow and small, with a longer lean when a gust comes through
       const lean = still ? 0 : ((wind * 0.6 + 0.4 * Math.sin(t * 0.0008 + p.ph)) * 0.011 + gust.v * (gust.dir * 0.035 + 0.008 * Math.sin(t * 0.006 + p.ph))) * p.sway * H / cw * Math.min(1, p.reach * ch / (H * 0.2));
       // ferns that stand in the tree's shade are darker; it is looked up at their feet and eased
-      if (shR && p.up && !p.near && p.sway) { const r = Math.min(rows - 1, Math.floor(p.y / ch)), o = shR[r] ? shadeAt(shR[r], clamp(Math.floor(p.x / cw), 0, cols - 1)) : 0, to = 1 - 0.7 * shA * o; p.dim += (to - p.dim) * (castFrom < 2 ? 1 : 0.06); } else if (!shR) p.dim = 1;
+      if (shR && p.up && !p.near && p.sway) { const r = Math.min(rows - 1, Math.floor(p.y / ch)), o = shR[r] ? shadeAt(shR[r], clamp(Math.floor(p.x / cw), 0, cols - 1)) : 0, to = 1 - 0.7 * shA * o; p.dim += (to - p.dim) * (castFrom < 2 ? 1 : both ? 0.06 : 0.116); } else if (!shR) p.dim = 1;
       // the light of the hour, and a glow through the leaves on the side of the sun
       const l = L.light * 0.88 * p.tone * p.dim, e = thru * Math.exp(-(((p.x - S.sunX) / (W * 0.4)) ** 2)) * (p.near ? 0.5 : 1), haze = p.near ? 0.05 : 0.11;
       const kr = l * (1 + e * sunC[0] / 255), kg = l * (1 + e * sunC[1] / 255), kb = l * (1 + e * 0.4 * sunC[2] / 255), ar = T[0] * haze, ag = T[1] * haze, ab = T[2] * haze;
-      const out = p.near ? nearP : midP, slide = p.near ? -look.x * cols * 0.012 : 0, root = p.y / ch;
+      const out = p.near ? nearP : midP, runs = p.near ? nearRuns : midRuns, px = p.px, pw = p.w, hang = p.hang, slide = p.near ? -look.x * cols * 0.012 : 0, root = p.y / ch;
       for (let r = 0; r < p.h; r++) {
         if (p.to[r] <= p.from[r]) continue;
         const v = Math.min(1, Math.abs(p.r0 + r + 0.5 - root) / p.reach), s = slide + lean * v * v, si = Math.floor(s), f = s - si, f1 = 1 - f;
         // each row slides by a part of a dot, so the leaves glide rather than step
         const base = p.q0 + si, qa = Math.max(p.from[r], -base), qb = Math.min(p.to[r], cols - 1 - base), row = r * p.w * 4;
-        for (let q = qa, i = (p.r0 + r) * n4 + (base + qa) * 4, j = row + qa * 4; q <= qb; q++, i += 4, j += 4) {
-          const has = q < p.w, prev = q > 0, a = (has ? p.px[j + 3] * f1 : 0) + (prev ? p.px[j - 1] * f : 0); if (a < 0.02) continue;
+        if (qb < qa) continue;
+        const i0 = (p.r0 + r) * n4 + (base + qa) * 4;
+        runs.push(i0, i0 + (qb - qa + 1) * 4);
+        for (let q = qa, i = i0, j = row + qa * 4; q <= qb; q++, i += 4, j += 4) {
+          // the dot itself and its neighbour to the left, each by its share
+          const has = q < pw && px[j + 3] > 0, prev = q > 0 && px[j - 1] > 0; if (!has && !prev) continue;
+          const a = (has ? px[j + 3] * f1 : 0) + (prev ? px[j - 1] * f : 0); if (a < 0.02) continue;
           const b = 1 - a;
-          out[i] = out[i] * b + ((has ? p.px[j] * f1 : 0) + (prev ? p.px[j - 4] * f : 0)) * kr + ar * a;
-          out[i + 1] = out[i + 1] * b + ((has ? p.px[j + 1] * f1 : 0) + (prev ? p.px[j - 3] * f : 0)) * kg + ag * a;
-          out[i + 2] = out[i + 2] * b + ((has ? p.px[j + 2] * f1 : 0) + (prev ? p.px[j - 2] * f : 0)) * kb + ab * a;
+          out[i] = out[i] * b + ((has ? px[j] * f1 : 0) + (prev ? px[j - 4] * f : 0)) * kr + ar * a;
+          out[i + 1] = out[i + 1] * b + ((has ? px[j + 1] * f1 : 0) + (prev ? px[j - 3] * f : 0)) * kg + ag * a;
+          out[i + 2] = out[i + 2] * b + ((has ? px[j + 2] * f1 : 0) + (prev ? px[j - 2] * f : 0)) * kb + ab * a;
           out[i + 3] = out[i + 3] * b + a;
-          if (p.hang) hangA[i >> 2] = Math.max(hangA[i >> 2], a);
+          if (hang) { const h = i >> 2; if (hangA[h] === 0) hangN[hangCount++] = h; if (a > hangA[h]) hangA[h] = a; }
         }
       }
     }
@@ -1262,12 +1303,14 @@
   // Everything that holds still is painted once and kept, and painted again only when the light, the
   // season or the size of the window changes: the sky, mountain, bank and tree. Each frame then only
   // moves the water, the leaves and whatever is alive.
-  let stillKey = "", stillD = null, frameD = null, leafRGB = null, sunC = [255, 255, 255];
+  let leafD = null, leafKey = "", leafSw = 0, leafN = 0, leafP = null; // the still picture with the leaves on it, and how far they swayed when it was drawn
+  let glowN = [];     // cells a firefly lights this frame
+  let stillKey = "", stillD = null, frameD = null, sunC = [255, 255, 255];
   const dawnish = () => Math.max(Math.exp(-(((hour - 6.7) / 1.3) ** 2)), 0.6 * Math.exp(-(((hour - 18.6) / 1.1) ** 2)));
   function paintStill() {
     const key = season + ":" + Math.round(hour * 60) + ":" + cols + "x" + rows;
     if (stillKey === key) return;
-    stillKey = key;
+    stillKey = key; leafKey = "";
     buildPlants();
     const g = pc;
     g.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
@@ -1359,10 +1402,12 @@
       // blades of grass: short strokes, lit or in shade, longer the nearer they are, and a few along the water's edge
       const lit = shade(mixc(P.grass, [255, 244, 150], 0.22), 1.1), dk = shade(P.grass2, 0.92);
       g.lineCap = "butt"; g.lineWidth = cw;
+      const litS = rgba(lit), dkS = rgba(dk);
       for (const b of S.blades) {
-        g.strokeStyle = rgba(b.l ? lit : dk, b.a);
+        g.strokeStyle = b.l ? litS : dkS; g.globalAlpha = b.a;
         g.beginPath(); g.moveTo(b.x, b.y); g.lineTo(b.x + b.dx, b.y - b.h); g.stroke();
       }
+      g.globalAlpha = 1;
     }
     // fallen maple leaves on the grass in autumn (little five-pointed stars, lit and shaded),
     // and in spring fallen blossom petals: small pink ovals, thickest under the tree
@@ -1412,7 +1457,7 @@
     plantShadows(g);
     // the mountain, the snow and the mist, dot by dot, over the painted sky and water
     const img = g.getImageData(0, 0, cols, rows);
-    paintHills(img.data, day, wc, sc);
+    paintHills(img.data, day);
     bgD = img.data;
     g.setTransform(1, 0, 0, 1, 0, 0); g.putImageData(img, 0, 0); g.setTransform(1 / cw, 0, 0, 1 / ch, 0, 0);
     paintTree(g, winter);
@@ -1421,66 +1466,99 @@
     // the colour of every leaf: its own, lit from above, bluer in the shade, and glowing a little
     // where the sun shines through it from behind
     if (!winter) {
-      const n = S.leaves.length, thru = day ? 0.55 * smooth(0, 0.25, high) : 0, rad = Math.min(W, H) * 0.3;
-      if (!leafRGB || leafRGB.length !== n * 3) leafRGB = new Float32Array(n * 3);
+      const n = S.leaves.length, thru = day ? 0.55 * smooth(0, 0.25, high) : 0, rad = Math.min(W, H) * 0.3, off = cw + LU * 3;
+      if (!leafP || leafP.length !== n * 7) leafP = new Float32Array(n * 7);
+      leafN = 0;
       for (let k = 0; k < n; k++) {
         const l = S.leaves[k];
+        if (l.x < -off || l.x > W + off || l.y < -off) continue; // never comes into the picture
         let c = mixc(shade(P.leaf[l.c], l.sh), L.stops[1], 0.14 * clamp(1.05 - l.sh, 0, 1));
         const e = thru * Math.exp(-(((l.x - sunX) ** 2 + (l.y - sunY) ** 2) / (rad * rad)));
         if (e > 0.01) c = mixc(c, mixc([P.leaf[l.c][0] * 1.25 + 40, P.leaf[l.c][1] * 1.25 + 34, P.leaf[l.c][2] * 1.1 + 8], disc, 0.22), e * clamp(l.sh, 0.4, 1));
-        leafRGB[k * 3] = c[0]; leafRGB[k * 3 + 1] = c[1]; leafRGB[k * 3 + 2] = c[2];
+        // left and top edge and size in dots, how much it sways, and its colour
+        const m = leafN++ * 7, z = (LU * l.s) / cw;
+        leafP[m] = l.x / cw - z / 2; leafP[m + 1] = l.y / ch - z * 0.4; leafP[m + 2] = z; leafP[m + 3] = l.sway;
+        leafP[m + 4] = c[0]; leafP[m + 5] = c[1]; leafP[m + 6] = c[2];
       }
     }
   }
 
   // Across the water: a pale far range, a snow-capped mountain with ridges lit on the sunny side, a dark
   // line of trees along the far shore, and a low mist lying on the lake, thickest around sunrise.
-  function paintHills(d, day, wc, sc) {
-    const P = PAL[season], winter = season === "winter", px = W * 0.3, wide = Math.max(W, H * 1.1); // on a phone the mountain keeps its slope and runs off the edge
+  // Their shapes take a lot of working out and never change with the hour, so they are kept: ten numbers
+  // for every dot they touch. The colours are laid on them anew each time the light changes.
+  let hillKey = "", hillG = null, snowG = null;
+  function hillShapes() {
+    const key = season + ":" + cols + "x" + rows + ":" + W + "x" + H; if (key === hillKey) return; hillKey = key;
+    const winter = season === "winter", px = W * 0.3, wide = Math.max(W, H * 1.1); // on a phone the mountain keeps its slope and runs off the edge
     const main = (x) => S.yH - H * (0.03 + 0.02 * noise1(x / (wide * 0.18), 2)) - H * 0.12 * (0.6 * Math.exp(-Math.abs(x - px) / (wide * 0.08)) + 0.4 * Math.exp(-(((x - px) / (wide * 0.12)) ** 2)))
       - H * 0.006 * noise1(x / (wide * 0.018), 6) * smooth(0, wide * 0.05, Math.abs(x - px));
     const far = (x) => S.yH - H * (0.075 + 0.035 * noise1(x / (wide * 0.13), 8) + 0.012 * noise1(x / (wide * 0.035), 9) + 0.03 * smooth(W * 0.45, W * 0.75, x));
     const wood = (x) => S.yH - H * (0.011 + 0.006 * noise1(x / (W * 0.03), 12) + 0.004 * Math.abs(noise1(x / (LU * 0.9), 13)));
+    let top = S.yH; for (let x = px - W * 0.05; x < px + W * 0.05; x += 2) top = Math.min(top, main(x));
+    const r1 = Math.min(rows, Math.ceil(S.yB / ch)), G = [];
+    for (let q = 0; q < cols; q++) {
+      const x = (q + 0.5) * cw, yM = main(x), yF = far(x), yW = wood(x), u = (x - px) / H, mx = 0.75 + 0.45 * noise1(x / (W * 0.14), 17), ragged = 0.008 * noise1(x / (wide * 0.012), 5);
+      for (let r = Math.max(0, Math.floor(Math.min(yM, yF) / ch) - 1); r < r1; r++) {
+        const y = (r + 0.5) * ch;
+        let cF = 0, fF = 0, cM = 0, fM = 0, ridge = 0, sn = 0, cW = 0;
+        if (y < S.yH) {
+          cM = clamp((y - yM) / ch + 0.5, 0, 1); cW = clamp((y - yW) / ch + 0.5, 0, 1);
+          if (cM < 1) { cF = clamp((y - yF) / ch + 0.5, 0, 1); fF = clamp((y - yF) / (H * 0.12), 0, 1) * 0.35; }
+          if (cM > 0) {
+            // ridges run down from the summit, spreading as they go
+            const dep = (y - top) / H, fan = u / (dep + 0.1);
+            ridge = noise2(fan * 2.6 + dep * 9, dep * 11, 3) * 0.6 + noise2(fan * 6 - dep * 14, dep * 26, 4) * 0.4;
+            // snow caps the summit and runs down the gullies in a ragged line
+            sn = smooth(0.008, -0.004, dep - ((winter ? 0.1 : 0.036) + 0.026 * ridge + ragged));
+            // paler toward its foot, where more air lies in front of it
+            fM = clamp((y - yM) / (S.yH - yM + 1), 0, 1) * 0.3;
+          }
+        } else if (y < S.yH + H * 0.03) cW = 0.4 * (1 - (y - S.yH) / (H * 0.03)) * (winter ? 0.4 : 1);
+        // the mist: a soft band lying on the far water, uneven along its length
+        const m = mx * Math.exp(-(((y - S.yH - H * 0.004) / (H * (y < S.yH ? 0.03 : 0.045))) ** 2));
+        if (cF > 0 || cM > 0 || cW > 0 || m > 0.012) G.push((r * cols + q) * 4, cF, fF, cM, fM, ridge, clamp(u * 7, -0.55, 0.55), sn, cW, m);
+      }
+    }
+    hillG = new Float32Array(G);
+    snowG = null;
+    if (!winter) return;
+    // the snow on the near bank rolls gently
+    const r0 = Math.floor(S.yB / ch) + 2;
+    snowG = new Float32Array(Math.max(0, rows - r0) * cols);
+    for (let r = r0, i = 0; r < rows; r++) for (let q = 0, v = (r * ch - S.yB) / (H - S.yB); q < cols; q++) snowG[i++] = noise2(q * cw / (W * 0.13) / (0.5 + v), v * 7, 21);
+  }
+  function paintHills(d, day) {
+    hillShapes();
+    const P = PAL[season], winter = season === "winter", px = W * 0.3;
     const hill = shade(P.hill), farC = mixc(hill, L.hor, 0.72), warm = mixc([255, 240, 214], L.hor, 0.5);
     const lit = mixc(shade(mixc(P.hill, warm, 0.3), 1.12), L.hor, 0.32), dark = mixc(shade(P.hill, 0.78), L.stops[1], 0.3);
     const snowL = mixc(shade([250, 246, 240]), mixc(L.hor, [255, 214, 206], 0.4), day ? 0.3 : 0.2), snowD = mixc(shade([176, 192, 222]), L.stops[2], 0.3);
     const woodC = mixc(shade(winter ? [120, 132, 150] : mixc(P.hill, P.leaf[2], 0.4), 0.7), L.hor, 0.24);
+    // the side of the mountain facing the sun is lit
     const side = S.sunX < px ? 1 : -1, sunny = clamp(Math.abs(S.sunX - px) / (W * 0.2), 0.35, 1);
-    let top = S.yH; for (let x = px - W * 0.05; x < px + W * 0.05; x += 2) top = Math.min(top, main(x));
-    const mistA = 0.16 + 0.4 * dawnish(), mist = mixc(mixc(L.hor, [255, 255, 255], day ? 0.35 : 0.08), L.stops[2], 0.25);
-    const r1 = Math.min(rows, Math.ceil(S.yB / ch)), put = (i, c, a) => { d[i] += (c[0] - d[i]) * a; d[i + 1] += (c[1] - d[i + 1]) * a; d[i + 2] += (c[2] - d[i + 2]) * a; };
-    for (let q = 0; q < cols; q++) {
-      const x = (q + 0.5) * cw, yM = main(x), yF = far(x), yW = wood(x), u = (x - px) / H;
-      for (let r = Math.max(0, Math.floor(Math.min(yM, yF) / ch) - 1); r < r1; r++) {
-        const y = (r + 0.5) * ch, i = (r * cols + q) * 4;
-        if (y < S.yH) {
-          const cF = clamp((y - yF) / ch + 0.5, 0, 1), cM = clamp((y - yM) / ch + 0.5, 0, 1), cW = clamp((y - yW) / ch + 0.5, 0, 1);
-          if (cF > 0 && cM < 1) put(i, mixc(farC, L.hor, clamp((y - yF) / (H * 0.12), 0, 1) * 0.35), cF);
-          if (cM > 0) {
-            // ridges run down from the summit, spreading as they go; the side facing the sun is lit
-            const dep = (y - top) / H, fan = u / (dep + 0.1);
-            const ridge = noise2(fan * 2.6 + dep * 9, dep * 11, 3) * 0.6 + noise2(fan * 6 - dep * 14, dep * 26, 4) * 0.4;
-            const face = clamp(0.5 + (ridge * 0.9 - side * clamp(u * 7, -0.55, 0.55)) * sunny, 0, 1);
-            let c = mixc(dark, lit, face);
-            // snow caps the summit and runs down the gullies in a ragged line
-            const line = (winter ? 0.1 : 0.036) + 0.026 * ridge + 0.008 * noise1(x / (wide * 0.012), 5), sn = smooth(0.008, -0.004, dep - line);
-            if (sn > 0) c = mixc(c, mixc(snowD, snowL, clamp(face * 1.25, 0, 1)), sn);
-            // paler toward its foot, where more air lies in front of it
-            put(i, mixc(c, L.hor, clamp((y - yM) / (S.yH - yM + 1), 0, 1) * 0.3), cM);
-          }
-          if (cW > 0) put(i, woodC, cW);
-        } else if (y < S.yH + H * 0.03) put(i, woodC, 0.4 * (1 - (y - S.yH) / (H * 0.03)) * (winter ? 0.4 : 1));
-        // the mist: a soft band lying on the far water, uneven along its length
-        const m = mistA * (0.75 + 0.45 * noise1(x / (W * 0.14), 17)) * Math.exp(-(((y - S.yH - H * 0.004) / (H * (y < S.yH ? 0.03 : 0.045))) ** 2));
-        if (m > 0.01) put(i, mist, Math.min(0.75, m));
+    const mistA = 0.16 + 0.4 * dawnish(), mist = mixc(mixc(L.hor, [255, 255, 255], day ? 0.35 : 0.08), L.stops[2], 0.25), G = hillG;
+    for (let k = 0; k < G.length; k += 10) {
+      const i = G[k], cF = G[k + 1], fF = G[k + 2], cM = G[k + 3], fM = G[k + 4], sn = G[k + 7], cW = G[k + 8], m = mistA * G[k + 9];
+      const face = cM > 0 ? clamp(0.5 + (G[k + 5] * 0.9 - side * G[k + 6]) * sunny, 0, 1) : 0, face2 = Math.min(1, face * 1.25);
+      for (let c = 0; c < 3; c++) {
+        const j = i + c, hor = L.hor[c];
+        if (cF > 0) d[j] += (mix(farC[c], hor, fF) - d[j]) * cF;
+        if (cM > 0) {
+          let v = mix(dark[c], lit[c], face);
+          if (sn > 0) v = mix(v, mix(snowD[c], snowL[c], face2), sn);
+          d[j] += (mix(v, hor, fM) - d[j]) * cM;
+        }
+        if (cW > 0) d[j] += (woodC[c] - d[j]) * cW;
+        if (m > 0.01) d[j] += (mist[c] - d[j]) * Math.min(0.75, m);
       }
     }
     if (!winter) return;
-    // the snow on the near bank rolls gently, blue in its hollows
+    // the snow on the near bank, blue in its hollows
     const hollow = shade([170, 188, 220]), crest = shade([255, 252, 246], 1.02);
-    for (let r = Math.floor(S.yB / ch) + 2; r < rows; r++) for (let q = 0, v = (r * ch - S.yB) / (H - S.yB); q < cols; q++) {
-      const n = noise2(q * cw / (W * 0.13) / (0.5 + v), v * 7, 21);
-      put((r * cols + q) * 4, n > 0 ? crest : hollow, Math.abs(n) * 0.45);
+    for (let k = 0, i = (Math.floor(S.yB / ch) + 2) * cols * 4; k < snowG.length; k++, i += 4) {
+      const n = snowG[k], c = n > 0 ? crest : hollow, a = Math.abs(n) * 0.45;
+      d[i] += (c[0] - d[i]) * a; d[i + 1] += (c[1] - d[i + 1]) * a; d[i + 2] += (c[2] - d[i + 2]) * a;
     }
   }
 
@@ -1590,17 +1668,49 @@
     }
   }
 
+  // The leaves, drawn darkest first so the lit ones sit on top; each covers part of the dots at its edges,
+  // so it slides smoothly as it sways. There are thousands and in a calm they hardly stir, so the picture
+  // with the leaves on it is kept, and drawn again once they have moved a fiftieth of a dot.
+  function layLeaves(t, winter) {
+    const wind = reduced.matches ? 0 : noise1(t * 0.00012, 9), sw = winter ? 0 : (wind + gust.v * gust.dir * 1.6) * LU * 0.8;
+    if (leafKey === stillKey && Math.abs(sw - leafSw) < cw * 0.02) return false;
+    leafKey = stillKey; leafSw = sw;
+    if (!leafD || leafD.length !== stillD.length) leafD = new Uint8ClampedArray(stillD.length);
+    leafD.set(stillD);
+    if (!winter) {
+      const d = leafD, A = leafP;
+      for (let n = 0, m = 0; n < leafN; n++, m += 7) {
+        const z = A[m + 2], x0 = A[m] + (sw * A[m + 3]) / cw, y0 = A[m + 1], x1 = x0 + z, y1 = y0 + z * 0.8, R0 = A[m + 4], G0 = A[m + 5], B0 = A[m + 6];
+        const qa = Math.max(0, Math.floor(x0)), qb = Math.min(cols, Math.ceil(x1)), ra = Math.max(0, Math.floor(y0)), rb = Math.min(rows, Math.ceil(y1));
+        for (let r = ra; r < rb; r++) {
+          const cy = Math.min(1, y1 - r) - Math.max(0, y0 - r);
+          for (let q = qa, p = (r * cols + qa) * 4; q < qb; q++, p += 4) {
+            const a = cy * (Math.min(1, x1 - q) - Math.max(0, x0 - q));
+            d[p] += (R0 - d[p]) * a; d[p + 1] += (G0 - d[p + 1]) * a; d[p + 2] += (B0 - d[p + 2]) * a;
+          }
+        }
+      }
+    }
+    baseOcc();
+    return true;
+  }
+
   // What moves over the still picture, straight into its dots.
   function paintScene(t) {
     fxOn = false;
     paintStill();
     const d = frameD, winter = season === "winter";
-    d.set(stillD);
-    if (!winter) {
+    // the water drifts a small part of a dot a frame, so it is worked out every other one, on the frames that
+    // don't lay the middle plants (see layPlants); in between, its rows are left as they were
+    const r0 = Math.ceil(S.yH / ch), r1 = Math.min(rows, Math.ceil(S.yB / ch)), lights = flies.length && L.night;
+    const doWater = layLeaves(t, winter) || lights || laid % 2 === 1;
+    if (doWater) d.set(leafD);
+    else { d.set(leafD.subarray(0, r0 * cols * 4)); d.set(leafD.subarray(r1 * cols * 4), r1 * cols * 4); }
+    if (!winter && doWater) {
       // slow bands of light on the water: fine and close together far off, long and broad near us,
       // breaking into glints along the path of the sun or moon
       const wc = shade(PAL[season].water), hi = mixc(wc, mixc([255, 255, 255], L.hor, 0.35), L.night ? 0.3 : 0.5), lo = mixc(wc, [6, 16, 28], 0.4);
-      const r0 = Math.ceil(S.yH / ch), r1 = Math.min(rows, Math.ceil(S.yB / ch)), span = r1 - r0;
+      const span = r1 - r0;
       for (let r = r0; r < r1; r++) {
         const v = (r - r0) / span, wide = (W / cw) * (0.012 + 0.05 * v), dr = t * 0.00016 * (0.5 + v), k = r * 17.3;
         const slow = rip(r * 0.23 - t * 0.00022) * 0.35, half = (W / cw) * (0.03 + 0.07 * v), sx = S.sunX / cw;
@@ -1614,29 +1724,18 @@
           if (a > 0) { d[p] += (c[0] - d[p]) * a; d[p + 1] += (c[1] - d[p + 1]) * a; d[p + 2] += (c[2] - d[p + 2]) * a; }
         }
       }
+    }
+    if (!winter) {
       // now and then, a whale
       if (!whale && !reduced.matches && (season === "spring" || season === "summer") && t > nextWhale) { spawnWhale(null, t); nextWhale = t + 22000 + Math.random() * 26000; }
-      // the leaves, drawn darkest first so the lit ones sit on top; each covers part of the dots at its
-      // edges, so it slides smoothly as it sways
-      const wind = reduced.matches ? 0 : noise1(t * 0.00012, 9), sw = (wind + gust.v * gust.dir * 1.6) * LU * 0.8, A = S.leaves;
-      for (let n = 0; n < A.length; n++) {
-        const l = A[n], z = (LU * l.s) / cw, x0 = (l.x + sw * l.sway) / cw - z / 2, y0 = l.y / ch - z * 0.4, x1 = x0 + z, y1 = y0 + z * 0.8;
-        const R0 = leafRGB[n * 3], G0 = leafRGB[n * 3 + 1], B0 = leafRGB[n * 3 + 2];
-        const qa = Math.max(0, Math.floor(x0)), qb = Math.min(cols, Math.ceil(x1)), ra = Math.max(0, Math.floor(y0)), rb = Math.min(rows, Math.ceil(y1));
-        for (let r = ra; r < rb; r++) {
-          const cy = Math.min(1, y1 - r) - Math.max(0, y0 - r);
-          for (let q = qa, p = (r * cols + qa) * 4; q < qb; q++, p += 4) {
-            const a = cy * (Math.min(1, x1 - q) - Math.max(0, x0 - q));
-            d[p] += (R0 - d[p]) * a; d[p + 1] += (G0 - d[p + 1]) * a; d[p + 2] += (B0 - d[p + 2]) * a;
-          }
-        }
-      }
     }
     // fireflies: small soft dots of light on summer nights
-    if (flies.length && L.night) for (const f of flies) {
+    glowN.length = 0;
+    if (lights) for (const f of flies) {
       const a = 0.22 * (0.5 + 0.5 * Math.sin(t * 0.002 + f.ph)), R = (LU * 1.4) / cw, fx0 = f.x / cw, fy0 = f.y / ch;
       for (let r = Math.max(0, Math.floor(fy0 - R)); r < Math.min(rows, fy0 + R); r++) for (let q = Math.max(0, Math.floor(fx0 - R)); q < Math.min(cols, fx0 + R); q++) {
         const k = a * Math.max(0, 1 - Math.hypot(q + 0.5 - fx0, r + 0.5 - fy0) / R), p = (r * cols + q) * 4;
+        if (k > 0) glowN.push(p >> 2);
         d[p] += (220 - d[p]) * k; d[p + 1] += (255 - d[p + 1]) * k; d[p + 2] += (150 - d[p + 2]) * k;
       }
     }
@@ -1653,8 +1752,10 @@
     const q = Math.floor(x / cw), r = Math.floor(y / ch);
     if (q < 0 || r < 0 || q >= cols || r >= rows) return;
     const i = r * cols + q;
-    if (a <= stA[i]) return;
-    stC[i] = col; stA[i] = a; stO[i] = stOcc; stG[i] = glint;
+    const was = stA[i];
+    if (a <= was) return;
+    if (was === 0) stN[stCount++] = i;
+    stC[i * 3] = col[0]; stC[i * 3 + 1] = col[1]; stC[i * 3 + 2] = col[2]; stA[i] = a; stO[i] = stOcc; stG[i] = glint;
   }
   // A straight round line, such as a rope or the edge of the seat. The dots along its edges are only partly
   // covered, so it leans smoothly instead of in steps; it is lit on its top or left side.
@@ -1705,7 +1806,8 @@
   }
 
   function stampThings(t, dt) {
-    stA.fill(0); stOcc = 1;
+    for (let k = 0; k < stCount; k++) stA[stN[k]] = 0;
+    stCount = 0; stOcc = 1;
     // hanging fronds that move in the breeze: lit on the sunny left edge, in shade on the right,
     // speckled with the season's leaf colours, narrowing and fraying toward the tip
     {
@@ -1720,7 +1822,7 @@
       }
     }
     // the vines off the branch hang in front of the fronds: what they cover of a frond is cut away
-    for (let i = 0; i < hangA.length; i++) if (hangA[i] > 0 && stA[i] > 0) stA[i] *= 1 - hangA[i];
+    for (let k = 0; k < hangCount; k++) { const i = hangN[k]; if (stA[i] > 0) stA[i] *= 1 - hangA[i]; }
     // ropes and the seat
     const [e1, e2] = seatEnds();
     const rope = shade([236, 200, 146], 1.12);
@@ -1802,21 +1904,35 @@
   // the line the shadows are cast from: the picture is folded down about it, like the reflection,
   // so whatever stands on it (the trunk) has its shadow start right at its foot
   const shBase = () => S.yB + H * 0.02;
-  // how much each cell of the picture above the shadow line blocks the sun, worked out once a frame
-  function buildOcc(d) {
-    const nr = Math.min(rows, Math.floor(S.yH / ch)), nb = Math.min(rows, Math.ceil(shBase() / ch));
+  // how much each cell of the picture above the shadow line blocks the sun. The tree's own share only changes
+  // when its leaves are drawn again (baseOcc); every frame then adds the fronds, ropes and vines over it.
+  let occB = new Float32Array(0);
+  const occRows = () => [Math.min(rows, Math.floor(S.yH / ch)), Math.min(rows, Math.ceil(shBase() / ch))];
+  function treeOcc(d, i) {
+    const p = i * 4, dd = Math.abs(d[p] - bgD[p]) + Math.abs(d[p + 1] - bgD[p + 1]) + Math.abs(d[p + 2] - bgD[p + 2]);
+    if (dd <= 20) return 0;
+    // the sunlit leaves on top of the crown let a little light through, so the shade has the crown's texture
+    const lum = d[p] * 0.3 + d[p + 1] * 0.55 + d[p + 2] * 0.15;
+    return Math.min(1, (dd - 20) / 50) * (1 - 0.4 * clamp((lum - 70) / 120, 0, 1));
+  }
+  function baseOcc() {
+    const [nr, nb] = occRows();
+    if (occB.length !== cols * rows) { occB = new Float32Array(cols * rows); occV = new Float32Array(cols * rows); occS = new Float32Array((cols + 1) * rows); }
+    for (let i = 0, n = nr * cols; i < n; i++) occB[i] = treeOcc(leafD, i);
     // below the horizon only the trunk and what is stamped (fronds, ropes, seat) count; the water does not
-    for (let r = nr; r < nb; r++) for (let i = r * cols, e = i + cols; i < e; i++) occV[i] = (stO[i] && stA[i] > 0.5) || trunkM[i] ? 1 : 0;
-    for (let i = 0, n = nr * cols; i < n; i++) {
-      if (stO[i] && stA[i] > 0.5) { occV[i] = 1; continue; }
-      const p = i * 4, dd = Math.abs(d[p] - bgD[p]) + Math.abs(d[p + 1] - bgD[p + 1]) + Math.abs(d[p + 2] - bgD[p + 2]);
-      if (dd <= 20) { occV[i] = 0; continue; }
-      // the sunlit leaves on top of the crown let a little light through, so the shade has the crown's texture
-      const lum = d[p] * 0.3 + d[p + 1] * 0.55 + d[p + 2] * 0.15;
-      occV[i] = Math.min(1, (dd - 20) / 50) * (1 - 0.4 * clamp((lum - 70) / 120, 0, 1));
+    for (let i = nr * cols, n = nb * cols; i < n; i++) occB[i] = trunkM[i];
+  }
+  function buildOcc(d) {
+    const [nr, nb] = occRows(), top = nr * cols, end = nb * cols;
+    occV.set(occB);
+    for (let k = 0; k < glowN.length; k++) { const i = glowN[k]; if (i < top) occV[i] = treeOcc(d, i); }
+    for (let k = 0; k < stCount; k++) { const i = stN[k]; if (i < end && stO[i] && stA[i] > 0.5) occV[i] = 1; }
+    for (let k = 0; k < hangCount; k++) { const i = hangN[k]; if (i < end && hangA[i] > occV[i]) occV[i] = hangA[i]; }
+    const nc = cols, occ = occV, sums = occS;
+    for (let r = 0, i = 0, j = 0; r < nb; r++) {
+      let sum = 0; sums[j++] = 0;
+      for (let q = 0; q < nc; q++) { sum += occ[i++]; sums[j++] = sum; }
     }
-    for (let i = 0, n = nb * cols; i < n; i++) if (hangA[i] > occV[i]) occV[i] = hangA[i];
-    for (let r = 0; r < nb; r++) for (let q = 0, i = r * cols, j = r * (cols + 1), sum = 0; q < cols; q++, i++, j++) { occS[j] = sum; sum += occV[i]; occS[j + 1] = sum; }
   }
   // per row of grass: which rows of the picture it looks back to, how far across, and how soft
   function shadowRows() {
@@ -1853,7 +1969,7 @@
   // Light falling through the gaps in the leaves: from each part of the picture, look toward the sun and see
   // how much open sky lies on the way. Worked out coarsely, one value for every few dots, and eased from
   // frame to frame, so the beams stay soft and calm.
-  const RAY = 5; let rayW = 0, rayH = 0, ray = new Float32Array(0), rayK = 0;
+  const RAY = 5; let rayTurn = 0, rayW = 0, rayH = 0, ray = new Float32Array(0), rayK = 0;
   function buildRays() {
     const nw = Math.ceil(cols / RAY) + 2, nh = Math.ceil(rows / RAY) + 2;
     const fresh = nw !== rayW || nh !== rayH;
@@ -1861,8 +1977,10 @@
     const day = hour > 6 && hour < 19.4, high = day ? Math.sin(((hour - 6) / 13.4) * Math.PI) : 0;
     rayK = day ? mix(0.34, 0.24, smooth(0.5, 1, high)) * smooth(0, 0.3, high) * (season === "winter" ? 0.45 : 1) : 0;
     if (!rayK) return;
-    const sx = S.sunX / cw, sy = S.sunY / ch, nr = Math.floor(S.yH / ch), N = 12, ease = fresh ? 1 : 0.12, far = Math.max(cols, rows) * 0.75;
-    for (let v = 0, i = 0; v < nh; v++) for (let u = 0; u < nw; u++, i++) {
+    const sx = S.sunX / cw, sy = S.sunY / ch, nr = Math.floor(S.yH / ch), N = 12, ease = fresh ? 1 : 0.32, far = Math.max(cols, rows) * 0.75;
+    // a third of the rows each frame, each easing three times as far, comes to the same and costs a third
+    rayTurn = (rayTurn + 1) % 3;
+    for (let v = fresh ? 0 : rayTurn; v < nh; v += fresh ? 1 : 3) for (let u = 0, i = v * nw; u < nw; u++, i++) {
       const x = u * RAY, y = v * RAY, dx = sx - x, dy = sy - y, dist = Math.hypot(dx, dy);
       let o = 0, n = 0;
       for (let k = 1; k <= N; k++) {
@@ -1875,6 +1993,25 @@
     }
   }
 
+  // the same for a whole row of grass at once, into rowShade; i is the row's first cell
+  let rowShade = new Float32Array(0), rowBeam = new Float32Array(0), grain = new Float32Array(0);
+  function shadeRow(R, i) {
+    const sy = R.sy, w = R.w, k1 = 1 / (1 + R.a), k0 = (0.5 + R.b / cw) * k1, nc = cols, n1 = nc + 1, sums = occS, out = rowShade, kindA = kind;
+    for (let q = 0; q < nc; q++) {
+      if (kindA[i + q] !== 3) continue;
+      const c = q * k1 + k0;
+      if (c < 0 || c >= nc) { out[q] = 0; continue; }
+      const x0 = c - w > 0 ? c - w : 0, x1 = c + w < nc ? c + w : nc, a = x0 | 0, b = x1 | 0, fa = x0 - a, fb = x1 - b;
+      let o = 0;
+      for (let k = 0; k < sy.length; k++) {
+        if (sy[k] < 0) continue;
+        const j = sy[k] * n1, sb = sums[j + b], sa = sums[j + a];
+        o += (b < nc ? sb + (sums[j + b + 1] - sb) * fb : sb) - sa - (sums[j + a + 1] - sa) * fa;
+      }
+      out[q] = o / ((x1 - x0) * sy.length);
+    }
+  }
+
   function present() {
     const d = frameD;
     const fd = fxOn ? fxc.getImageData(0, 0, cols, rows).data : null;
@@ -1882,7 +2019,6 @@
     // the lake mirrors what is above it: the hills and sky faintly, the tree, fronds and swing more strongly,
     // squeezed a little by distance and broken up by the ripples (ice only gives back a dim, still image)
     const rH = S.yH / ch, rB = S.yB / ch, ice = season === "winter", now = performance.now();
-    if (occV.length !== cols * rows) { occV = new Float32Array(cols * rows); occS = new Float32Array((cols + 1) * rows); }
     const shR = shA > 0.02 ? shadowRows() : null;
     buildOcc(d); buildRays();
     // the tree is squeezed into the strip of water so the whole of it shows, down to the bank, instead of
@@ -1890,61 +2026,72 @@
     const sq = Math.max(1.3, (rH - 1) / Math.max(1, rB - rH));
     // each cell becomes one dot of its own colour; stamps (ropes, sparkles, leaves, snow) replace a dot's colour
     const zq0 = inZoo ? inZoo[0] : 0, zq1 = inZoo ? inZoo[2] : 0, zr0 = inZoo ? inZoo[1] : 0, zr1 = inZoo ? inZoo[3] : 0;
+    // the reflection only looks at rows above the far shore, so only those are kept in `fin`
+    const finEnd = Math.ceil(rH + sq) + 2, aHill = ice ? 0.1 : 0.3, aTree = ice ? 0.22 : 0.62;
+    const sun0 = sunC[0], sun1 = sunC[1], sun2 = sunC[2], sh0 = shCol[0], sh1 = shCol[1], sh2 = shCol[2];
+    if (rowBeam.length < rayW * RAY) rowBeam = new Float32Array(rayW * RAY);
+    if (rowShade.length !== cols) rowShade = new Float32Array(cols);
+    // the loop below runs for every dot, every frame: it reads its sheets through local names, which is much quicker
+    const nc = cols, kindA = kind, mid = midP, near = nearP, stampA = stA, stampC = stC, stampO = stO, out = fin, occ = occV, bg = bgD, grainA = grain, beams = rowBeam, shaded = rowShade, dark = shA, sunny = rayK > 0;
     for (let r = 0, i = 0; r < rows; r++) {
-      const zr = r >= zr0 && r < zr1;
+      const zr = r >= zr0 && r < zr1, keep = r < finEnd, shade = shR ? shR[r] : null;
       const below = r - rH, rm = Math.round(rH - below * 1.3), rm2 = Math.round(rH - below * sq), fade = 1 - 0.35 * clamp(below / (rB - rH), 0, 1);
       const wob = ice ? 0 : Math.round(Math.sin(r * 0.9 + now * 0.0015) * (0.6 + below * 0.05) + Math.sin(r * 0.37 - now * 0.0009) * 0.6);
-      for (let q = 0; q < cols; q++, i++) {
-        let R0 = d[i * 4], G0 = d[i * 4 + 1], B0 = d[i * 4 + 2];
-        if (kind[i] === 2 && rm >= 0) {
-          const qq = clamp(q + wob, 0, cols - 1), src = rm * cols + qq;
-          // the hills and sky, as they are behind the tree
-          let a = (ice ? 0.1 : 0.3) * fade;
-          R0 = mix(R0, mix(bgD[src * 4] * 0.82, R0, 0.25), a); G0 = mix(G0, mix(bgD[src * 4 + 1] * 0.82, G0, 0.25), a); B0 = mix(B0, mix(bgD[src * 4 + 2] * 0.82, B0, 0.25), a);
-          // and the tree, fronds and swing over them
-          if (rm2 >= 0) {
-            const s2 = rm2 * cols + qq, o = occV[s2];
-            if (o > 0) {
-              a = (ice ? 0.22 : 0.62) * fade * Math.min(1, o * 1.5);
-              R0 = mix(R0, mix(fin[s2 * 3] * 0.82, R0, 0.25), a); G0 = mix(G0, mix(fin[s2 * 3 + 1] * 0.82, G0, 0.25), a); B0 = mix(B0, mix(fin[s2 * 3 + 2] * 0.82, B0, 0.25), a);
+      const hillA = aHill * fade * 0.75, treeA = aTree * fade * 0.75;
+      if (shade) shadeRow(shade, i);
+      if (rayK) {
+        // the beams of light in the air along this row, eased between the few places they were worked out
+        const v = r / RAY, b = v | 0, fv = v - b, j = b * rayW;
+        for (let u = 0, x = 0; x < cols; u++) {
+          const a = (ray[j + u] * (1 - fv) + ray[j + u + rayW] * fv) * rayK, e = ((ray[j + u + 1] * (1 - fv) + ray[j + u + 1 + rayW] * fv) * rayK - a) / RAY;
+          for (let k = 0; k < RAY; k++) rowBeam[x++] = a + e * k;
+        }
+      }
+      for (let q = 0; q < nc; q++, i++) {
+        const p = i * 4, kd = kindA[i];
+        let R0 = d[p], G0 = d[p + 1], B0 = d[p + 2];
+        if (kd === 2) {
+          if (rm >= 0) {
+            const qq = q + wob < 0 ? 0 : q + wob >= nc ? nc - 1 : q + wob, src = (rm * nc + qq) * 4;
+            // the hills and sky, as they are behind the tree
+            R0 += (bg[src] * 0.82 - R0) * hillA; G0 += (bg[src + 1] * 0.82 - G0) * hillA; B0 += (bg[src + 2] * 0.82 - B0) * hillA;
+            // and the tree, fronds and swing over them
+            if (rm2 >= 0) {
+              const s2 = rm2 * nc + qq, o = occ[s2];
+              if (o > 0) {
+                const a = o * 1.5 < 1 ? treeA * o * 1.5 : treeA, s3 = s2 * 3;
+                R0 += (out[s3] * 0.82 - R0) * a; G0 += (out[s3 + 1] * 0.82 - G0) * a; B0 += (out[s3 + 2] * 0.82 - B0) * a;
+              }
             }
           }
+        } else if (kd === 3 && shade) {
+          const a = dark * shaded[q];
+          if (a > 0) { R0 += (sh0 - R0) * a; G0 += (sh1 - G0) * a; B0 += (sh2 - B0) * a; }
         }
-        if (kind[i] === 3 && shR && shR[r]) {
-          const o = shadeAt(shR[r], q);
-          if (o > 0) { const a = shA * o; R0 = mix(R0, shCol[0], a); G0 = mix(G0, shCol[1], a); B0 = mix(B0, shCol[2], a); }
-        }
-        if (fd && fd[i * 4 + 3] && (kind[i] === 1 || kind[i] === 2)) { const a = fd[i * 4 + 3] / 255; R0 = mix(R0, fd[i * 4], a); G0 = mix(G0, fd[i * 4 + 1], a); B0 = mix(B0, fd[i * 4 + 2], a); }
+        if (fd && fd[p + 3] && (kd === 1 || kd === 2)) { const a = fd[p + 3] / 255; R0 += (fd[p] - R0) * a; G0 += (fd[p + 1] - G0) * a; B0 += (fd[p + 2] - B0) * a; }
         // the plants in the middle distance: in front of the lake and trunk, behind the swing
-        const m = midP[i * 4 + 3];
-        if (m > 0) { R0 = R0 * (1 - m) + midP[i * 4]; G0 = G0 * (1 - m) + midP[i * 4 + 1]; B0 = B0 * (1 - m) + midP[i * 4 + 2]; }
+        const m = mid[p + 3], sa = stampA[i];
+        if (m > 0) { R0 = R0 * (1 - m) + mid[p]; G0 = G0 * (1 - m) + mid[p + 1]; B0 = B0 * (1 - m) + mid[p + 2]; }
         // the lake only mirrors the tree, fronds and swing: falling leaves, flakes and sparkles are near us,
         // not out by the far shore, so they are kept out of the picture the reflection is taken from
-        if (stA[i] > 0 && !stO[i]) { fin[i * 3] = R0; fin[i * 3 + 1] = G0; fin[i * 3 + 2] = B0; }
-        if (stA[i] > 0) { const a = stA[i], c = stC[i]; R0 = mix(R0, c[0], a); G0 = mix(G0, c[1], a); B0 = mix(B0, c[2], a); }
-        if (!(stA[i] > 0 && !stO[i])) { fin[i * 3] = R0; fin[i * 3 + 1] = G0; fin[i * 3 + 2] = B0; }
+        if (keep && sa > 0 && !stampO[i]) { out[i * 3] = R0; out[i * 3 + 1] = G0; out[i * 3 + 2] = B0; }
+        if (sa > 0) { const c = i * 3; R0 += (stampC[c] - R0) * sa; G0 += (stampC[c + 1] - G0) * sa; B0 += (stampC[c + 2] - B0) * sa; }
+        if (keep && !(sa > 0 && !stampO[i])) { out[i * 3] = R0; out[i * 3 + 1] = G0; out[i * 3 + 2] = B0; }
         // and the ones close to us, in front of everything
-        const w = nearP[i * 4 + 3];
-        if (w > 0) { R0 = R0 * (1 - w) + nearP[i * 4]; G0 = G0 * (1 - w) + nearP[i * 4 + 1]; B0 = B0 * (1 - w) + nearP[i * 4 + 2]; }
-        // the beams of light in the air
+        const w = near[p + 3];
+        if (w > 0) { R0 = R0 * (1 - w) + near[p]; G0 = G0 * (1 - w) + near[p + 1]; B0 = B0 * (1 - w) + near[p + 2]; }
         let beam = 0;
-        if (rayK) {
-          const u = q / RAY, v = r / RAY, a = u | 0, b = v | 0, fu = u - a, fv = v - b, j = b * rayW + a;
-          const e = rayK * ((ray[j] * (1 - fu) + ray[j + 1] * fu) * (1 - fv) + (ray[j + rayW] * (1 - fu) + ray[j + rayW + 1] * fu) * fv);
-          beam = e;
-          R0 += sunC[0] * e * (1 - R0 / 290); G0 += sunC[1] * e * (1 - G0 / 290); B0 += sunC[2] * e * (1 - B0 / 290);
-        }
+        if (sunny) { beam = beams[q]; R0 += sun0 * beam * (1 - R0 / 290); G0 += sun1 * beam * (1 - G0 / 290); B0 += sun2 * beam * (1 - B0 / 290); }
         // near an animal, keep apart all that lies in front of it, to lay over it again (see drawZoo)
         if (zr && q >= zq0 && q < zq1) {
-          let x = m > 0 ? midP[i * 4] : 0, y = m > 0 ? midP[i * 4 + 1] : 0, z = m > 0 ? midP[i * 4 + 2] : 0, o = m;
-          if (stA[i] > 0 && !stG[i]) { const a = stA[i], c = stC[i]; x = mix(x, c[0], a); y = mix(y, c[1], a); z = mix(z, c[2], a); o += (1 - o) * a; }
-          if (w > 0) { x = x * (1 - w) + nearP[i * 4]; y = y * (1 - w) + nearP[i * 4 + 1]; z = z * (1 - w) + nearP[i * 4 + 2]; o += (1 - o) * w; }
-          if (beam > 0.004) { const a = beam * (sunC[0] + sunC[1] + sunC[2]) / 870; x = x * (1 - a) + sunC[0] * beam; y = y * (1 - a) + sunC[1] * beam; z = z * (1 - a) + sunC[2] * beam; o += (1 - o) * a; }
-          front[i * 4] = x; front[i * 4 + 1] = y; front[i * 4 + 2] = z; front[i * 4 + 3] = o;
+          let x = m > 0 ? mid[p] : 0, y = m > 0 ? mid[p + 1] : 0, z = m > 0 ? mid[p + 2] : 0, o = m;
+          if (sa > 0 && !stG[i]) { const c = i * 3; x = mix(x, stampC[c], sa); y = mix(y, stampC[c + 1], sa); z = mix(z, stampC[c + 2], sa); o += (1 - o) * sa; }
+          if (w > 0) { x = x * (1 - w) + near[p]; y = y * (1 - w) + near[p + 1]; z = z * (1 - w) + near[p + 2]; o += (1 - o) * w; }
+          if (beam > 0.004) { const a = beam * (sun0 + sun1 + sun2) / 870; x = x * (1 - a) + sun0 * beam; y = y * (1 - a) + sun1 * beam; z = z * (1 - a) + sun2 * beam; o += (1 - o) * a; }
+          front[p] = x; front[p + 1] = y; front[p + 2] = z; front[p + 3] = o;
         }
-        // a little grain from dot to dot, like a printed picture
-        const k = 1.08 + ((((q * 73856093) ^ (r * 19349663)) >>> 0) % 97) / 97 * 0.1 - 0.05;
-        td[i * 4] = R0 * k; td[i * 4 + 1] = G0 * k; td[i * 4 + 2] = B0 * k; td[i * 4 + 3] = 255;
+        const k = grainA[i];
+        td[p] = R0 * k; td[p + 1] = G0 * k; td[p + 2] = B0 * k;
       }
     }
     tc.putImageData(tileImg, 0, 0);
@@ -1967,10 +2114,13 @@
     const cp = cw * DPR;
     g.fillStyle = "rgb(6,8,14)";
     g.fillRect(0, 0, dots.width, dots.height);
+    // a dot is a whole number of screen pixels across, so one is drawn and repeated
+    const one = document.createElement("canvas"), o = one.getContext("2d");
+    one.width = one.height = Math.round(cp);
+    o.beginPath(); o.arc(cp / 2, cp / 2, cp * 0.43, 0, TAU); o.fill();
     g.globalCompositeOperation = "destination-out";
-    g.beginPath();
-    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) { const x = (q + 0.5) * cp, y = (r + 0.5) * cp; g.moveTo(x + cp * 0.43, y); g.arc(x, y, cp * 0.43, 0, TAU); }
-    g.fill();
+    g.fillStyle = g.createPattern(one, "repeat");
+    g.fillRect(0, 0, dots.width, dots.height);
   }
 
   // Which cells are open sky and which are open water, so each gets its own kind of character
@@ -2112,7 +2262,10 @@
     paint.height = tile.height = fx.height = rows;
     fin = new Float32Array(cols * rows * 3);
     tileImg = tc.createImageData(cols, rows);
-    stC = new Array(cols * rows); stA = new Float32Array(cols * rows); stO = new Uint8Array(cols * rows); stG = new Uint8Array(cols * rows);
+    // every dot is solid, and has a little grain, like a printed picture
+    grain = new Float32Array(cols * rows);
+    for (let r = 0, i = 0; r < rows; r++) for (let q = 0; q < cols; q++, i++) { tileImg.data[i * 4 + 3] = 255; grain[i] = 1.08 + ((((q * 73856093) ^ (r * 19349663)) >>> 0) % 97) / 97 * 0.1 - 0.05; }
+    stC = new Float32Array(cols * rows * 3); stN = new Int32Array(cols * rows * 2); stCount = 0; stA = new Float32Array(cols * rows); stO = new Uint8Array(cols * rows); stG = new Uint8Array(cols * rows);
     layout();
     buildDots();
     buildKinds();
