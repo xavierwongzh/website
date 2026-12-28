@@ -2804,15 +2804,14 @@ function makeButterfly(S2, col, open) {
 // ---------- people ----------
 // A small rounded figure facing +x. Joints are given as points: arms and legs are [[elbow, hand], ...] for the left (+y)
 // and right (-y) side; look holds the colours and what they wear.
-function makePerson(S2, { hip = [0, 0, 0.17], chest = [0, 0, 0.3], head = [0.012, 0, 0.43], arms, legs, tilt = 0, turn = 0, look, only }) {
-  const { coat, pants, skin = [242, 204, 168], hair = [40, 32, 34], shoe = [240, 238, 234], hat, glasses, hood, scarf, mitts } = look;
+function makePerson(S2, { hip = [0, 0, 0.17], chest = [0, 0, 0.3], head = [0.012, 0, 0.43], arms, legs, tilt = 0, turn = 0, look }) {
+  const { coat, pants, skin = [242, 204, 168], hair = [40, 32, 34], shoe = [240, 238, 234], hat, scarf, mitts } = look;
   const arm = (s, k) => { const [el, ha] = arms[k], sh = [chest[0], s * 0.055, chest[2] - 0.004], d = v3.unit(v3.sub(ha, el)); S2.tube([sh, el, ha], [0.03, 0.026, 0.022], u => u > 0.93 ? shadeC(coat, 0.84) : coat, 9); S2.ball(ha[0] + d[0] * 0.017, ha[1] + d[1] * 0.017, ha[2] + d[2] * 0.017, 0.019, 0.019, 0.019, mitts || skin, 9, 6); };
-  if (arms) [1, -1].forEach(arm); if (only === "arms") return;
+  [1, -1].forEach(arm);
   S2.tube([hip, [lerp(hip[0], chest[0], 0.5) - 0.003, 0, lerp(hip[2], chest[2], 0.5)], chest], [[0.07, 0.057], [0.073, 0.061], [0.058, 0.05]], coat, 14); S2.lathe(hip[0], hip[1], [[0.071, hip[2] - 0.026], [0.075, hip[2] - 0.014], [0.071, hip[2] + 0.002]], shadeC(coat, 0.84), 14, { sx: 0.84 });
   [1, -1].forEach((s, k) => {
     const [kn, ft] = legs[k]; S2.tube([[hip[0], s * 0.034, hip[2] - 0.012], kn, [ft[0], ft[1], ft[2] + 0.018]], [0.037, 0.031, 0.025], pants, 9); S2.tube([[ft[0] - 0.008, ft[1], ft[2] + 0.012], [ft[0] + 0.034, ft[1], ft[2] + 0.01]], [[0.022, 0.017], [0.02, 0.013]], shoe, 9); S2.tube([[ft[0] - 0.01, ft[1], ft[2] + 0.002], [ft[0] + 0.036, ft[1], ft[2] + 0.002]], [[0.023, 0.005], [0.021, 0.005]], [70, 66, 70], 7);
   });
-  if (hood) { S2.tube(Array.from({ length: 9 }, (_, q) => { const a = 0.75 + q / 8 * 4.78; return [chest[0] + Math.cos(a) * 0.045, Math.sin(a) * 0.056, chest[2] + 0.032 - Math.cos(a) * 0.008]; }), [0.014, 0.02, 0.025, 0.028, 0.03, 0.028, 0.025, 0.02, 0.014], shadeC(coat, 1.08), 8); for (const s of [-1, 1]) S2.tube([[chest[0] + 0.05, s * 0.018, chest[2] + 0.008], [chest[0] + 0.06, s * 0.021, chest[2] - 0.035]], 0.0032, [236, 228, 214], 4); S2.net(1, 4, (i, j) => { const y = (j / 4 * 2 - 1) * (i ? 0.03 : 0.042), z = lerp(hip[2] + 0.02, hip[2] + 0.062, i); return [lerp(hip[0], chest[0], 0.35) + 0.0635 - y * y * 5, y, z]; }, shadeC(coat, 0.88), () => [-1, 0, 0.2], false, false); }
   if (scarf) { S2.lathe(chest[0], 0, [[0.03, chest[2] + 0.018], [0.05, chest[2] + 0.024], [0.052, chest[2] + 0.044], [0.032, chest[2] + 0.052]], scarf, 12); S2.tube([[chest[0] - 0.03, 0.03, chest[2] + 0.03], [chest[0] - 0.075, 0.045, chest[2] + 0.005], [chest[0] - 0.115, 0.05, chest[2] + 0.018]], [[0.016, 0.007], [0.017, 0.007], [0.018, 0.006]], shadeC(scarf, 0.92), 6); }
   S2.at(...head, () => {
     S2.tube([[-0.006, 0, -0.105], [0, 0, -0.06]], 0.025, shadeC(skin, 0.9), 8); S2.ball(0, 0, 0, 0.09, 0.094, 0.09, skin, 18, 13); for (const s of [-1, 1]) { S2.ball(-0.004, s * 0.093, -0.008, 0.016, 0.01, 0.02, shadeC(skin, 0.95), 8, 6); S2.ball(0.074, s * 0.048, -0.03, 0.01, 0.017, 0.01, [246, 176, 154], 8, 5); }
@@ -2820,7 +2819,6 @@ function makePerson(S2, { hip = [0, 0, 0.17], chest = [0, 0, 0.3], head = [0.012
     // hair: a cap that reaches down to the nape and stops above the brow, with a swept fringe
     const lim = a => lerp(1.02, 1.98, smooth(0.62, 1.35, Math.abs(((a + 9.4248) % 6.2832) - 3.1416))), n = 18; if (hair) { S2.net(8, n, (i, j) => { const b = j / n * 6.2832, a = i / 8 * lim(b), r = i === 8 ? 0.093 : 0.104; return [Math.sin(a) * Math.cos(b) * r - 0.004, Math.sin(a) * Math.sin(b) * r * 1.03, Math.cos(a) * r + 0.004]; }, (i, j) => shadeC(hair, 1 + 0.35 * (hash(j, 2) - 0.4)), () => [0, 0, 0]);
       if (!hat) { for (let q = 0; q < 5; q++) { const y = -0.05 + q * 0.026; S2.tube([[0.052, y - 0.016, 0.084], [0.086, y, 0.066], [0.093 - y * y * 5, y + 0.013, 0.042]], [[0.02, 0.012], [0.017, 0.01], [0.003, 0.003]], shadeC(hair, 1.2 + 0.15 * (q % 2)), 7); } S2.tube([[-0.03, 0.01, 0.1], [-0.045, 0.02, 0.122]], [0.012, 0.002], hair, 6); } }
-    if (glasses) { const fr = [36, 34, 40]; for (const s of [-1, 1]) { const c = [0.098, s * 0.036, 0.0], R = Array.from({ length: 13 }, (_, q) => { const a = q / 12 * 6.2832; return [c[0] - Math.abs(Math.sin(a) * 0.4 + s * 0) * 0.002 - Math.max(0, s * Math.cos(a) * s) * 0.0, c[1] + Math.cos(a) * 0.0265, c[2] + Math.sin(a) * 0.0235]; }); S2.tube(R, 0.0036, fr, 5, { ends: false }); S2.tube([[0.097, s * 0.0625, 0.006], [0.07, s * 0.092, 0.008], [0.0, s * 0.101, 0.006]], 0.0032, fr, 4); S2.poly2([[0.0985, c[1] - 0.01, 0.018], [0.0985, c[1] - 0.003, 0.018], [0.0985, c[1] - 0.015, -0.006], [0.0985, c[1] - 0.019, -0.003]], [232, 242, 250]); } S2.tube([[0.099, -0.0105, 0.004], [0.1, 0, 0.007], [0.099, 0.0105, 0.004]], 0.0034, fr, 5); }
     if (hat === "beanie") { const c = look.hatC; S2.lathe(-0.004, 0, [[0.107, 0.03], [0.112, 0.036], [0.112, 0.056], [0.104, 0.062]], [246, 246, 246], 16); S2.lathe(-0.004, 0, [[0.105, 0.056], [0.1, 0.082], [0.076, 0.112], [0.035, 0.13], [0.001, 0.134]], (i, j) => j % 2 ? c : shadeC(c, 0.9), 16); S2.ball(-0.004, 0, 0.145, 0.026, 0.026, 0.026, [250, 250, 250], 9, 7); }
     if (hat === "santa") { const c = look.hatC; S2.tube([[-0.004, 0, 0.056], [-0.012, 0, 0.096], [-0.045, 0.004, 0.145], [-0.1, 0.012, 0.166], [-0.152, 0.02, 0.142], [-0.18, 0.026, 0.098]], [[0.101, 0.099], [0.093, 0.09], [0.066, 0.062], [0.043, 0.04], [0.027, 0.025], [0.014, 0.014]], (u, v) => shadeC(c, 0.9 + 0.12 * v), 14, { ends: false }); S2.ball(-0.186, 0.028, 0.08, 0.029, 0.029, 0.029, [252, 252, 252], 10, 7); for (let q = 0; q < 16; q++) { const a = q / 16 * 6.2832; S2.ball(-0.004 + Math.cos(a) * 0.1, Math.sin(a) * 0.102, 0.06 + 0.003 * Math.sin(q * 2.4), 0.021, 0.022, 0.0185, [250, 250, 250], 7, 5); } }
     // a full white beard in curls, the moustache parted over it
@@ -2828,8 +2826,86 @@ function makePerson(S2, { hip = [0, 0, 0.17], chest = [0, 0, 0.3], head = [0.012
     if (hat === "straw") { const c = [236, 208, 134]; S2.lathe(-0.004, 0, [[0.172, 0.034], [0.166, 0.044], [0.104, 0.054], [0.1, 0.066]], (i, j) => shadeC(c, 0.93 + 0.1 * (j % 2)), 20); S2.lathe(-0.004, 0, [[0.1, 0.05], [0.172, 0.034]], shadeC(c, 0.78), 20); S2.lathe(-0.004, 0, [[0.103, 0.053], [0.102, 0.076]], [200, 72, 60], 20); S2.lathe(-0.004, 0, [[0.1, 0.074], [0.092, 0.108], [0.066, 0.126], [0.001, 0.132]], c, 20); }
   }, { ry: tilt, rz: turn });
 }
-const XAVIER = { coat: [140, 94, 60], pants: [40, 40, 48], hair: [38, 31, 34], glasses: true, hood: true };
-// me at my desk: everything but the hands, which type
+// Me, the same person who looks up at the tree on The Mind: full dark hair falling over the forehead, an easy brown
+// hoodie with its hood resting behind the neck, dark trousers and pale shoes. Unlike the others I am built to a grown
+// person's proportions, with a sculpted face.
+const ME = { coat: [134, 88, 58], rib: [98, 63, 42], hood: [148, 99, 67], pants: [46, 47, 58], skin: [240, 190, 150], hair: [36, 30, 32], brow: [38, 29, 31], shoe: [212, 207, 200], cord: [226, 206, 178] };
+// the skull at a height: how far it reaches forward, back and to the side of its middle line
+const SKULL = [[-0.08, 0.036, -0.012, 0.014], [-0.074, 0.049, 0.002, 0.026], [-0.062, 0.0555, 0.014, 0.036], [-0.046, 0.0575, 0.03, 0.0445], [-0.028, 0.0575, 0.048, 0.051], [-0.008, 0.058, 0.061, 0.0555], [0.012, 0.0615, 0.0665, 0.0575], [0.03, 0.061, 0.068, 0.0575]];
+function skull(z) {
+  const top = SKULL.length - 1; if (z >= 0.03) { const k = Math.sqrt(Math.max(0, 1 - ((z - 0.03) / 0.055) ** 2)); return SKULL[top].slice(1).map(v => v * k); }
+  let i = 0; while (i < top - 1 && z > SKULL[i + 1][0]) i++; const t = clamp((z - SKULL[i][0]) / (SKULL[i + 1][0] - SKULL[i][0]), 0, 1); return [1, 2, 3].map(e => lerp(SKULL[i][e], SKULL[i + 1][e], t));
+}
+// a spot on the head at height z, b round from the front, grown outward by g; the face has its nose, sockets and lips
+function headAt(z, b, g = 0) {
+  const [f, k, w] = skull(z), c = Math.cos(b), s = Math.sin(b), y = Math.sign(s) * Math.pow(Math.abs(s), 0.88) * (w + g); let x = c * ((c > 0 ? f : k) + g) - 0.006;
+  if (c > 0 && !g) { const bump = (h, y0, z0, sy, sz) => h * Math.exp(-(((Math.abs(y) - y0) / sy) ** 2) - ((z - z0) / sz) ** 2);
+    x += (0.0165 * smooth(0.014, -0.021, z) * smooth(-0.036, -0.026, z)) * Math.exp(-((y / lerp(0.0065, 0.0105, smooth(0.0, -0.024, z))) ** 2)) - bump(0.0055, 0.023, -0.001, 0.012, 0.009) + bump(0.0032, 0, -0.0445, 0.013, 0.0055) + bump(0.0035, 0, -0.068, 0.014, 0.009) + bump(0.002, 0.03, -0.022, 0.012, 0.012); }
+  return [x, y, z];
+}
+// a smooth line through rows of numbers, k steps between each two
+const curvy = (p, k) => { const n = p.length - 1, out = []; for (let q = 0; q < n; q++) for (let s = 0; s < k; s++) { const t = s / k, [a, b, c, d] = [-1, 0, 1, 2].map(o => p[clamp(q + o, 0, n)]); out.push(b.map((v, e) => 0.5 * (2 * v + (c[e] - a[e]) * t + (2 * a[e] - 5 * v + 4 * c[e] - d[e]) * t * t + (3 * v - a[e] - 3 * c[e] + d[e]) * t * t * t))); } out.push(p[n]); return out; };
+// the face at a spot seen from the front
+const faceX = (y, z) => headAt(z, Math.asin(Math.pow(clamp(Math.abs(y) / skull(z)[2], 0, 1), 1 / 0.88)) * Math.sign(y || 1))[0];
+function makeMyHead(S2) {
+  const { skin, hair, brow } = ME, n = GL.on ? Math.round(38 * DETAIL()) : 18, m = GL.on ? Math.round(26 * DETAIL()) : 13, bend = j => { const b = j / n * 6.283185; return b - 0.42 * Math.sin(b); }, zAt = i => { const u = i / m; return u < 0.75 ? lerp(-0.08, 0.03, u / 0.75) : 0.03 + 0.055 * Math.sin((u - 0.75) / 0.25 * Math.PI / 2); };
+  S2.tube([[-0.026, 0, -0.14], [-0.02, 0, -0.1], [-0.012, 0, -0.045]], [[0.034, 0.034], [0.0305, 0.031], [0.032, 0.034]], shadeC(skin, 0.86), 14, { ends: false });
+  S2.net(m, n, (i, j) => headAt(zAt(i), bend(j)), (i, j) => {
+    const [x, y, z] = headAt(zAt(i), bend(j)), near = (y0, z0, r) => x > 0.01 ? Math.exp(-(((Math.abs(y) - y0) / r) ** 2) - ((z - z0) / r) ** 2) : 0;
+    return mixC(shadeC(skin, lerp(0.86, 1, smooth(-0.08, -0.05, z))), [222, 138, 114], 0.26 * near(0.034, -0.022, 0.014) + 0.22 * near(0, -0.022, 0.01) + 0.4 * near(0, -0.046, 0.0095));
+  }, () => [-0.006, 0, 0]);
+  for (const s of [-1, 1]) {
+    // ear, eye, the lid over it, and a strong brow
+    S2.ball(-0.01, s * 0.0585, -0.012, 0.0125, 0.0065, 0.0195, shadeC(skin, 0.96), 10, 8); S2.ball(-0.0075, s * 0.0635, -0.011, 0.0065, 0.0028, 0.012, shadeC(skin, 0.78), 8, 6);
+    const y = s * 0.0232, x = faceX(y, -0.001); S2.ball(x - 0.0045, y, -0.0015, 0.0068, 0.0098, 0.0056, [250, 246, 242], 10, 7); S2.ball(x + 0.0004, y + s * 0.0008, -0.0014, 0.0033, 0.0053, 0.0056, [46, 31, 28], 10, 7); S2.ball(x + 0.0034, y + s * 0.0008 + 0.0017, 0.0011, 0.0011, 0.0012, 0.0012, [255, 255, 255], 5, 4);
+    const over = (ys, zs, out, r, c, k = 5) => S2.tube(ys.map((v, q) => [faceX(s * v, zs[q]) + out, s * v, zs[q]]), r, c, k);
+    over([0.0125, 0.018, 0.026, 0.0345], [0.0005, 0.0048, 0.0052, 0.0005], 0.0022, [0.0011, 0.0021, 0.0023, 0.0011], brow); over([0.0095, 0.018, 0.028, 0.0385], [0.0125, 0.0165, 0.018, 0.0128], 0.0014, [[0.0017, 0.0026], [0.0022, 0.0034], [0.002, 0.003], [0.001, 0.0012]], brow, 6);
+  }
+  S2.tube([-0.0165, -0.009, 0, 0.009, 0.0165].map((y, q) => [faceX(y, -0.045) + 0.0001, y, [-0.0425, -0.0452, -0.046, -0.0452, -0.0425][q]]), [0.0008, 0.0012, 0.0013, 0.0012, 0.0008], [138, 80, 66], 5);
+  // close-cut hair at the sides and back: round the temple, over the ear and down to the nape
+  const T = [[0, 0.045], [0.75, 0.043], [1.08, 0.026], [1.3, -0.004], [1.52, -0.004], [1.62, 0.008], [1.85, 0.006], [2.1, -0.036], [2.6, -0.052], [3.1416, -0.056]], line = b => { const a = Math.abs(((b + 9.424778) % 6.283185) - 3.141593); let i = 0; while (i < T.length - 2 && a > T[i + 1][0]) i++; return lerp(T[i][1], T[i + 1][1], clamp((a - T[i][0]) / (T[i + 1][0] - T[i][0]), 0, 1)); }, h = 12, w = Math.round(44 * DETAIL());
+  S2.net(h, w, (i, j) => { const b = j / w * 6.283185, z1 = line(b), z0 = Math.max(0.03, z1), v = i / h; return headAt(v < 0.5 ? 0.03 + 0.055 * Math.cos(v * 2 * Math.acos((z0 - 0.03) / 0.055)) : lerp(z0, z1, v * 2 - 1), b, i === h ? 0.0004 : 0.0065); }, (i, j) => shadeC(hair, 0.92 + 0.3 * hash(j, 6)), () => [-0.006, 0, 0]);
+  // the full top: locks combed forward from the crown, piled up and falling to one side over the forehead
+  S2.ball(-0.012, 0, 0.048, 0.07, 0.063, 0.0515, shadeC(hair, 1.2), 18, 12);
+  const lock = (p, r, k) => { const c = curvy(p.map((v, q) => [...v, ...r[q]]), GL.on ? 3 : 1); S2.tube(c.map(v => v.slice(0, 3)), c.map(v => [Math.max(0.0008, v[3]), Math.max(0.0008, v[4])]), u => shadeC(hair, lerp(0.95, 1.7, Math.sin(Math.PI * clamp(u * 1.15, 0, 1))) * k), 8); };
+  for (const [y0, y1, y2, zt, zf, w, k] of [[-0.036, -0.05, -0.056, 0.081, 0.046, 0.0115, 0.95], [-0.026, -0.039, -0.045, 0.092, 0.043, 0.014, 1.12], [-0.014, -0.023, -0.026, 0.099, 0.034, 0.0155, 0.92], [-0.002, -0.005, -0.003, 0.103, 0.03, 0.0165, 1.1], [0.01, 0.013, 0.02, 0.102, 0.022, 0.0165, 0.9], [0.022, 0.029, 0.038, 0.096, 0.027, 0.0155, 1.14], [0.033, 0.043, 0.0515, 0.086, 0.022, 0.0135, 0.95]])
+    lock([[-0.058, y0 * 0.8, zt - 0.02], [-0.022, y0, zt], [0.024, lerp(y0, y1, 0.7), zt + 0.003], [0.057 - y1 * y1 * 6, y1, lerp(zt, zf, 0.36)], [0.0645 - y2 * y2 * 7.5, lerp(y1, y2, 0.6), lerp(zt, zf, 0.76)], [0.0595 - y2 * y2 * 8, y2, zf]], [[0.006, 0.005], [w, 0.0095], [w, 0.0105], [w * 0.95, 0.009], [w * 0.55, 0.0055], [0.001, 0.001]], k);
+  // over the sides and down the back, lying close (the plain painter leaves these out, and the fingers, to keep up)
+  if (GL.on) for (let q = 0; q < 13; q++) { const b = 1.3 + q / 12 * 3.683, c = Math.cos(b), s = Math.sin(b), z = lerp(0.02, -0.016, smooth(0.2, -0.7, c)) + 0.008 * hash(q, 14); lock([[-0.034 + c * 0.016, s * 0.02, 0.087], [-0.02 + c * 0.045, s * 0.045, 0.076], [-0.013 + c * 0.0635, s * 0.0585, 0.05], [-0.008 + c * 0.067, s * 0.0615, z]], [[0.008, 0.006], [0.0145, 0.0085], [0.0145, 0.007], [0.002, 0.0012]], 0.8 + 0.3 * hash(q, 15)); }
+}
+// the arms, reaching for the keys; l and r are how far each hand is pressed down
+function makeMyArms(S2, l, r) {
+  for (const [s, d] of [[1, l], [-1, r]]) {
+    const z = -d * 0.007, fold = (u, k) => 1 + 0.055 * Math.sin(u * k);
+    const P0 = [[-0.194, 0.074, 0.408], [-0.178, 0.107, 0.384], [-0.148, 0.123, 0.35], [-0.112, 0.131, 0.333], [-0.07, 0.127, 0.332], [-0.01, 0.113, 0.339], [0.06, 0.096, 0.349], [0.118, 0.081, 0.356 + z * 0.4]], R = [0.034, 0.0375, 0.0365, 0.0365, 0.0345, 0.0315, 0.0285, 0.027];
+    S2.tube(P0.map(p => [p[0], p[1] * s, p[2]]), R.map((v, q) => v * fold(q, 2.6)), (u, v) => shadeC(ME.coat, (1 + 0.05 * v) * (0.97 + 0.05 * Math.sin(u * 19))), 12);
+    S2.tube([[0.112, s * 0.082, 0.356 + z * 0.4], [0.143, s * 0.0745, 0.3575 + z * 0.6]], [0.0245, 0.0215], ME.rib, 11);
+    S2.tube([[0.135, s * 0.0765, 0.357 + z * 0.6], [0.165, s * 0.07, 0.357 + z]], [[0.0135, 0.0105], [0.015, 0.0095]], ME.skin, 9); S2.ball(0.179, s * 0.0675, 0.3555 + z, 0.0195, 0.0175, 0.0095, ME.skin, 11, 8);
+    if (GL.on) for (let q = 0; q < 4; q++) { const y = 0.0675+ (q - 1.5) * 0.0092, L = [0.026, 0.031, 0.029, 0.022][q]; S2.tube([[0.189, s * y, 0.3565 + z], [0.193 + L * 0.55, s * (y + (q - 1.5) * 0.0012), 0.3585 + z], [0.19 + L, s * (y + (q - 1.5) * 0.0018), 0.3435 + z * (q % 2 ? 1 : 0.4)]], [0.0049, 0.0046, 0.0038], shadeC(ME.skin, 0.98), 6); }
+    S2.tube([[0.172, s * 0.054, 0.353 + z], [0.19, s * 0.043, 0.35 + z], [0.203, s * 0.0405, 0.3445 + z]], [0.0055, 0.0052, 0.004], ME.skin, 6);
+  }
+}
+// everything else of me, sitting: my middle is at x = -0.2, the seat at 0.22
+function makeMe(S2) {
+  const { coat, rib, hood, pants, shoe, cord } = ME;
+  for (const s of [-1, 1]) {
+    S2.tube([[-0.215, s * 0.042, 0.242], [-0.13, s * 0.05, 0.25], [-0.04, s * 0.055, 0.25], [0.008, s * 0.056, 0.236], [0.026, s * 0.056, 0.2], [0.028, s * 0.057, 0.13], [0.022, s * 0.058, 0.052]], [[0.043, 0.036], [0.042, 0.036], [0.037, 0.034], [0.034, 0.034], [0.032, 0.032], [0.028, 0.029], [0.0265, 0.0275]], (u, v) => shadeC(pants, 1 + 0.12 * Math.sin(u * 30) * smooth(0.45, 0.6, u)), 12);
+    // a pale shoe: upper, toe cap, laces and a white sole
+    S2.tube([[0.002, s * 0.058, 0.03], [0.034, s * 0.059, 0.031], [0.07, s * 0.061, 0.022], [0.09, s * 0.062, 0.018]], [[0.021, 0.022], [0.0225, 0.022], [0.0225, 0.0145], [0.017, 0.01]], shoe, 11); S2.tube([[-0.006, s * 0.058, 0.007], [0.04, s * 0.0595, 0.007], [0.092, s * 0.062, 0.007]], [[0.0225, 0.0075], [0.0245, 0.0075], [0.021, 0.0075]], [250, 249, 246], 9); for (let q = 0; q < 3; q++) S2.tube([[0.046 + q * 0.01, s * 0.059 - 0.009, 0.0455 - q * 0.0045], [0.046 + q * 0.01, s * 0.059 + 0.009, 0.0455 - q * 0.0045]], 0.0018, [250, 249, 246], 4);
+  }
+  // the hoodie: loose at the waist, creased where it folds, sloping up from the shoulders to the neck
+  const B = [[0.214, -0.212, 0.078, 0.064], [0.236, -0.212, 0.086, 0.072], [0.27, -0.212, 0.087, 0.073], [0.31, -0.208, 0.084, 0.069], [0.35, -0.202, 0.086, 0.066], [0.385, -0.196, 0.09, 0.063], [0.41, -0.193, 0.086, 0.057], [0.428, -0.191, 0.066, 0.049], [0.444, -0.19, 0.044, 0.04]], n = Math.round(26 * DETAIL()), k = GL.on ? 2 : 1, m = (B.length - 1) * k;
+  const row = i => { const q = Math.min(B.length - 2, Math.floor(i / k)), t = i / k - q; return B[q].map((v, e) => lerp(v, B[q + 1][e], t)); }, at = (i, j) => { const [z, x, w, d] = row(i), b = j / n * 6.283185, g = 1 + 0.03 * Math.sin(z * 190 + Math.cos(b) * 2.2 + Math.sin(b * 2)) * smooth(0.37, 0.25, z); return [x + Math.cos(b) * d * g, Math.sin(b) * w * g, z]; };
+  S2.net(m, n, at, (i, j) => { const [z] = row(i), b = j / n * 6.283185; return shadeC(coat, 0.98 + 0.07 * Math.sin(z * 190 + Math.cos(b) * 2.2 + Math.sin(b * 2)) * smooth(0.37, 0.25, z)); }, i => [row(i)[1], 0, row(i)[0]]);
+  S2.lathe(-0.212, 0, [[0.077, 0.203], [0.0835, 0.207], [0.0845, 0.224], [0.078, 0.23]], (i, j) => shadeC(rib, j % 2 ? 1.08 : 0.94), 30, { sx: 0.86 });
+  // pocket, cords, and the hood: a collar round the neck that swells into a soft fold down the back
+  S2.net(3, 6, (i, j) => { const u = j / 6 * 2 - 1, v = i / 3, y = u * lerp(0.058, 0.036, v * v), z = lerp(0.236, 0.292, v); return [-0.212 + 0.0755 * Math.sqrt(Math.max(0, 1 - (y / 0.09) ** 2)) + 0.002, y, z]; }, shadeC(coat, 0.9), () => [-0.21, 0, 0.26], false, false);
+  S2.tube(Array.from({ length: 13 }, (_, q) => { const a = 0.42 + q / 12 * 5.443, c = Math.cos(a); return [-0.192 + c * 0.047, Math.sin(a) * 0.05, 0.4465 - c * 0.012]; }), Array.from({ length: 13 }, (_, q) => { const e = Math.sin(q / 12 * Math.PI); return [0.011 + 0.012 * e, 0.012 + 0.015 * e]; }), (u, v) => shadeC(hood, 1 + 0.05 * v), 11);
+  S2.net(8, 14, (i, j) => { const a = i / 8 * Math.PI, b = j / 14 * 6.283185, t = Math.cos(a), w = Math.sin(a) * lerp(0.066, 0.05, smooth(0.3, -1, t)); return [-0.249 + Math.sin(a) * Math.cos(b) * 0.031 - 0.007 * t, Math.sin(b) * w, 0.413 + t * 0.047]; }, (i, j) => shadeC(hood, 0.97 + 0.05 * Math.sin(i * 1.7)), () => [-0.249, 0, 0.413]);
+  for (const s of [-1, 1]) { const top = [-0.143, s * 0.021, 0.434]; S2.tube([top, [-0.1345, s * 0.0235, 0.41], [-0.1295, s * 0.0245, 0.372], [-0.1305, s * 0.0235 + 0.003, s > 0 ? 0.338 : 0.346]], 0.0027, cord, 5); S2.ball(-0.1305, s * 0.0235 + 0.003, s > 0 ? 0.336 : 0.344, 0.0038, 0.0038, 0.006, cord, 6, 5); }
+  S2.at(-0.168, 0, 0.553, () => makeMyHead(S2), { ry: 0.12 });
+}
+// me at my desk: everything but the arms, which type
 function makeDesk(S2, night) {
   const wood = [184, 130, 82], dk = [126, 84, 54], metal = [70, 70, 80];
   // rug with a border and fringe
@@ -2907,15 +2983,13 @@ const lily = (k, season) => model("lily" + k + season, S2 => {
   if (season === "summer" || (season === "spring" && k % 2)) for (let r = 0; r < 3; r++) for (let q = 0; q < 8 - r; q++) { const a = q / (8 - r) * 6.283 + r * 0.4, t = 0.35 + r * 0.42, L = 0.05 - r * 0.006; S2.tube([[0.02, 0.02, 0.012], [0.02 + Math.cos(a) * L * Math.cos(t) * 0.7, 0.02 + Math.sin(a) * L * Math.cos(t) * 0.7, 0.012 + L * Math.sin(t) * 0.8], [0.02 + Math.cos(a) * L * Math.cos(t), 0.02 + Math.sin(a) * L * Math.cos(t), 0.014 + L * Math.sin(t) * 1.2]], [[0.004, 0.003], [0.011, 0.004], [0.001, 0.001]], mixC([250, 176, 200], [255, 244, 246], r * 0.35), 5); }
 });
 // ---------- the models in their places ----------
-const DESK_BODY = { hip: [-0.21, 0, 0.245], chest: [-0.2, 0, 0.385], head: [-0.178, 0, 0.525], tilt: 0.1, look: XAVIER, legs: [[[0.015, 0.052, 0.235], [0.03, 0.052, 0.014]], [[0.015, -0.052, 0.235], [0.05, -0.052, 0.014]]] };
-const deskArms = (l, r) => [[[-0.085, 0.13, 0.312], [0.215, 0.066, 0.352 - l * 0.012]], [[-0.085, -0.13, 0.312], [0.215, -0.066, 0.352 - r * 0.012]]];
 const wn = () => (SEASON === "winter" ? "w" : "") + (isNight() ? "n" : "");
 const CAVE_DIR = Math.atan2(CAVE.out[1], CAVE.out[0]), CAVE_Z = CAVE.h + 0.05;
-function drawDeskSpot() { const n = isNight(); place3(model("desk" + n, S2 => { makeDesk(S2, n); makePerson(S2, DESK_BODY); }), CAVE.x, CAVE.y, CAVE_Z, CAVE_DIR, CK); }
-// the parts of me that move: two hands, and the lines of code they type
+function drawDeskSpot() { const n = isNight(); place3(model("desk" + n, S2 => { makeDesk(S2, n); makeMe(S2); }), CAVE.x, CAVE.y, CAVE_Z, CAVE_DIR, CK); }
+// the parts of me that move: two arms, and the lines of code they type
 function drawMe(t) {
   const l = Math.sin(t * 0.016) > 0 ? 1 : 0, r = Math.sin(t * 0.016 + 1.9) > 0 ? 1 : 0;
-  place3(model("hands" + l + r, S2 => makePerson(S2, { ...DESK_BODY, arms: deskArms(l, r), only: "arms" })), CAVE.x, CAVE.y, CAVE_Z, CAVE_DIR, CK);
+  place3(model("hands" + l + r, S2 => makeMyArms(S2, l, r)), CAVE.x, CAVE.y, CAVE_Z, CAVE_DIR, CK);
   const typed = (t * 0.0009) % 8;
   for (let q = 0; q < 6; q++) {
     const step = Math.floor(clamp(typed - q, 0, 1) * 6); if (!step) continue;
