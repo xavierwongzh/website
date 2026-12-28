@@ -12,7 +12,7 @@ export default function Forest() {
       <header className="fo-head">
         <h1>The Forest</h1>
         <p>Spirits of light</p>
-        <p className="tagline">Stay a while and the animals come out. Tap the ground, the water or a spirit.</p>
+        <p className="tagline">Stay a while and the animals come out.<br />Tap one and it scatters.</p>
       </header>
       <nav className="fo-panel" aria-label="Forest controls">
         {/* On phones the row folds the panel into a pill, like Koi Valley's clock; on desktop it is just the heading. */}
