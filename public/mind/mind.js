@@ -39,14 +39,15 @@
   /* ── layout: the tree stands on the right and reaches over to the person on the left ─ */
 
   // World units: the person stands at y = 0 and the picture plane z = 0 is always `top - bottom` tall. There is no
-  // ground: the tree floats, its trunk begins at `foot` and the roots hang below it into the dark.
+  // ground: the tree floats, its trunk runs from `foot`, near the bottom edge, up to `crown`, and the roots go on below.
   let V = null;
   function layout() {
     const aspect = W / H, tall = smooth(1.25, 0.6, aspect);
     const height = mix(10.4, 11.6, tall), bottom = mix(-1.35, -2.0, tall), half = (height * aspect) / 2;
     return {
       half, bottom, top: bottom + height, tall,
-      trunk: half * mix(0.44, 0.36, tall), foot: mix(1.05, 0.8, tall),
+      trunk: half * mix(0.44, 0.36, tall), foot: mix(-0.3, -0.75, tall), crown: mix(4.6, 4.35, tall),
+      hue: [0.085 * mix(1, 2.3, tall), 0.06 * mix(1, 1.5, tall)],  // how fast the colours turn across and up; a phone shows a narrower tree
       person: -half * mix(0.7, 0.64, tall),
       size: 0.74,
       lines: Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), Math.round(mix(9000, 4600, smooth(1100, 420, W)))),
@@ -63,7 +64,7 @@
   let lines;
 
   function growTree() {
-    const R = rng(20261229), { trunk: tx, foot, half, tall, top } = V;
+    const R = rng(20261229), { trunk: tx, foot, crown, half, tall, top } = V;
     const N = V.lines, M = V.points;
     V.links = Math.round(N * 0.06);
     const axis = (y) => [tx + 0.3 * Math.sin(y * 0.95 + 0.2) - 0.07 * y, foot + y, 0.12 * Math.sin(y * 0.9)];
@@ -98,7 +99,7 @@
     const wayTo = (end) => { const way = []; for (let n = end; n; n = n.from) way.push(n); return way.reverse(); };
 
     /* the roots: a bonsai's, a handful of strong ones that arch out from the trunk and close over a rock that isn't there */
-    const room = Math.min(1, (tx - V.person) / 5.2), low = foot - V.bottom, ends = [];
+    const room = Math.min(1, (tx - V.person) / 5.2), ends = [];
     const grow = (from, dir, reach, drop, start, forks) => {
       // out over the shoulder of the rock, then down its side, never quite straight
       const steps = 18, seed = R() * 99, p0 = from.p, at0 = [Math.sin(start * 1.5), Math.pow(start, 1.45)];
@@ -116,7 +117,7 @@
     };
     const hub = node(axis(0), null);
     for (const [a, reach, drop] of [[3.05, 3.3, 1.35], [2.5, 2.3, 1.95], [1.9, 1.2, 1.7], [1.1, 1.5, 2.1], [0.5, 2.7, 1.8], [0.0, 3.5, 1.15], [-2.5, 2.4, 1.0]]) {
-      grow(hub, [Math.cos(a), Math.sin(a)], reach * room, drop * low / 2.4, 0, tall > 0.5 ? 1 : 2);
+      grow(hub, [Math.cos(a), Math.sin(a)], reach * room, drop, 0, tall > 0.5 ? 1 : 2);
     }
     // Lines set off all along a root, not only from its end, so it thins toward the tip.
     const rootPick = [];
@@ -131,12 +132,12 @@
     /* the trunk, then the crown */
     nodes = [];
     let n0 = null;
-    const split = 3.3;
-    for (let y = 0; y <= 5.72; y += 0.26) n0 = node(axis(y), n0);
+    const split = crown - foot - 0.25;
+    for (let y = 0; y <= split + 2.42; y += 0.26) n0 = node(axis(y), n0);
     const stem = new Set(nodes);
 
     /* scatter the crown: a broad dome, reaching out to the left, hollow underneath, broken into clumps */
-    const base = foot + 3.55, peak = top + 0.8, left = tx + half * mix(1.03, 1.25, tall), right = half * mix(1.15, 1.5, tall) - tx;
+    const base = crown, peak = top + 0.8, left = tx + half * mix(1.03, 1.25, tall), right = half * mix(1.15, 1.5, tall) - tx;
     const clump = (p) => noise1(p[0] * 0.95 + 3.1 * noise1(p[1] * 0.7, 3), 11) * 0.5 + noise1(p[1] * 1.3 + 2.0 * noise1(p[0] * 0.6 + p[2], 5), 23) * 0.5;
     const spots = [];
     const want = tall > 0.5 ? 800 : 2100;
@@ -149,7 +150,7 @@
       const droop = (u < 0 ? 0.8 : 1.15) * u * u;
       const p = [tx + u * (u < 0 ? left : right), base + v * slim * (peak - base) - droop * (1 - v) + 0.5 * s, w * 3 * slim];
       if (clump(p) < -0.16 + 0.1 * r2) continue;
-      spots.push([p, Math.hypot(p[0] - tx, p[1] - foot - 4.1, p[2])]);
+      spots.push([p, Math.hypot(p[0] - tx, p[1] - crown - 0.55, p[2])]);
     }
     join(spots, (q) => q.p[1] > foot + split || !stem.has(q));
     const pick = deal();
@@ -290,7 +291,7 @@
   const GLSL_LINES = `
     precision highp float; precision highp sampler2D;
     uniform sampler2D uLines; uniform ivec2 uSize;
-    uniform mat4 uProj; uniform vec3 uEye; uniform float uTime; uniform vec4 uDash[${DASHES}]; uniform int uLinks;
+    uniform mat4 uProj; uniform vec3 uEye; uniform float uTime; uniform vec2 uHue; uniform vec4 uDash[${DASHES}]; uniform int uLinks;
     vec4 place(vec3 p) { return uProj * vec4(p - uEye, 1.0); }
     vec4 at(int line, int k) { return texelFetch(uLines, ivec2(clamp(k, 0, uSize.x - 1), line), 0); }
     float hash(float n) { return fract(sin(n * 12.9898 + 4.1) * 43758.5453); }
@@ -304,7 +305,7 @@
     // A line keeps one colour from root to tip, set by where in the crown it ends, so the trunk carries them all.
     vec3 colour(int line) {
       vec3 e = at(line, uSize.x - 1).xyz; float r = hash(float(line));
-      return wheel(e.x * 0.085 - e.y * 0.06 + 0.10 * sin(e.y * 0.9 + e.z) + (r - 0.5) * 0.16 - uTime * 0.012);
+      return wheel(e.x * uHue.x - e.y * uHue.y + 0.10 * sin(e.y * 0.9 + e.z) + (r - 0.5) * 0.16 - uTime * 0.012);
     }
     // A few lines carry a slow signal: how far it has got, 0 at the root, 1 at the tip, a little past 1 once it has let go.
     float signal(int line) { float r = hash(float(line) + 0.37); return fract(uTime * (0.016 + 0.03 * hash(float(line) + 0.71)) + r) * 1.25; }
@@ -358,7 +359,7 @@
       } else {
         float a = uTime * (0.03 + 0.05 * r) + r * 90.0; vec3 q = vec3(hash(float(i) + 0.21), hash(float(i) + 0.47), hash(float(i) + 0.83));
         p = vec3((q.x * 2.0 - 1.0) * uRoom.x * 1.1, mix(uRoom.z, uRoom.y, q.y), q.z * 5.0 - 2.5) + 0.35 * vec3(cos(a), sin(a * 0.8), sin(a));
-        c = wheel(p.x * 0.085 - p.y * 0.06 - uTime * 0.012); light = 0.35 * (0.5 + 0.5 * sin(uTime * (0.3 + 0.5 * r) + r * 60.0)); size = 1.7 + r;
+        c = wheel(p.x * uHue.x - p.y * uHue.y - uTime * 0.012); light = 0.35 * (0.5 + 0.5 * sin(uTime * (0.3 + 0.5 * r) + r * 60.0)); size = 1.7 + r;
       }
       vC = c * light * depth(p.z);
       p += normalize(uEye - p) * 0.12;  // just in front of the line it sits on
@@ -530,6 +531,7 @@
     gl.useProgram(p);
     gl.uniformMatrix4fv(u.uProj, false, proj); gl.uniform3fv(u.uEye, eye); if (u.uMirror) gl.uniform1f(u.uMirror, mirror);
     if (u.uTime) gl.uniform1f(u.uTime, time);
+    if (u.uHue) gl.uniform2fv(u.uHue, V.hue);
     if (u.uDash) gl.uniform4fv(u.uDash, dashes);
     if (u.uLinks) gl.uniform1i(u.uLinks, V.links);
     if (u.uSize) gl.uniform2i(u.uSize, V.points, V.lines);
@@ -558,7 +560,7 @@
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     for (const mirror of [1, 0]) {
       u = bind(G.person, time, mirror);
-      gl.uniform4f(u.uAt, V.person, 0, 0.6, V.size * 1.06); gl.uniform3fv(u.uGlow, wheel(V.person * 0.085 - 0.3 - time * 0.012));
+      gl.uniform4f(u.uAt, V.person, 0, 0.6, V.size * 1.06); gl.uniform3fv(u.uGlow, wheel(V.person * V.hue[0] - 5 * V.hue[1] - time * 0.012));
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, G.me); gl.uniform1i(u.uTex, 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
