@@ -164,12 +164,13 @@
     for (let i = 0; i < N; i++) {
       let pts = [];
       if (i < links) {
-        // a few run from one part of the crown to another, like the wiring between regions
+        // A few run from one part of the crown to another, like the wiring between regions. They go across, the way the
+        // branches do: one that ran up, or into the picture, would stand out as a hoop or a post.
         const from = pick[(R() * N) | 0], a = from.p; let b = null;
-        for (let q = 0; q < 80; q++) { const c = pick[(R() * N) | 0].p, d = dist(a, c); if (d > 0.8 && d < 2.6) { b = c; break; } }
+        for (let q = 0; q < 300 && !b; q++) { const c = pick[(R() * N) | 0].p, x = Math.abs(a[0] - c[0]); if (x > 0.9 && x < 2.6 && Math.abs(a[1] - c[1]) < 0.5 * x && Math.abs(a[2] - c[2]) < 0.6 * x) b = c; }
         if (!b) b = from.from.from.p;
-        const sag = (R() - 0.35) * 0.9, zz = (R() - 0.5) * 1.6;
-        for (let k = 0; k <= 12; k++) { const t = k / 12, s = Math.sin(t * Math.PI); pts.push([mix(a[0], b[0], t) + 0.14 * noise1(t * 4, i), mix(a[1], b[1], t) + s * sag + 0.12 * noise1(t * 4, i + 500), mix(a[2], b[2], t) + s * zz]); }
+        const across = Math.min(1, Math.abs(a[0] - b[0]) / 2), sag = (R() - 0.35) * 0.7 * across, zz = (R() - 0.5) * 0.8 * across;
+        for (let k = 0; k <= 12; k++) { const t = k / 12, s = Math.sin(t * Math.PI); pts.push([mix(a[0], b[0], t), mix(a[1], b[1], t) + s * (sag + 0.12 * noise1(t * 2.5, i + 500)), mix(a[2], b[2], t) + s * zz]); }
       } else {
         const way = wayTo(pick[i]), root = wayTo(rootOf[i]).slice(1).reverse();
         // where in the bundle this line sits: mostly near the skin, turning slowly as it climbs
@@ -188,7 +189,7 @@
         const q = pts[pts.length - 1], d = norm(add(q, pts[pts.length - 4], -1)), s = [R() - 0.5, R() - 0.42, R() - 0.5], l = 0.25 + 0.75 * R() * R();
         for (let k = 1; k <= 4; k++) { const t = k / 4; pts.push([0, 1, 2].map((c) => q[c] + (d[c] * 0.55 + s[c] * 0.9 * t) * l * t)); }
       }
-      relax(pts, i < links ? 1 : 7);
+      relax(pts, i < links ? 3 : 7);
       const p = resample(pts, M);
       for (let k = 0; k < M; k++) lines.set(p[k], (i * M + k) * 4);
     }
