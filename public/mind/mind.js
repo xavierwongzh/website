@@ -38,18 +38,18 @@
 
   /* ── layout: the tree stands on the right and reaches over to the person on the left ─ */
 
-  // World units: the person stands at y = 0 and the picture plane z = 0 is always `top - bottom` tall. There is no
+  // World units: the person stands at y = `ground` and the picture plane z = 0 is always `top - bottom` tall. There is no
   // ground: the tree floats, its trunk runs from `foot`, near the bottom edge, up to `crown`, and the roots go on below.
   let V = null;
   function layout() {
     const aspect = W / H, tall = smooth(1.25, 0.6, aspect);
-    const height = mix(11.3, 12.2, tall), bottom = mix(-2.25, -2.6, tall), half = (height * aspect) / 2;
+    const height = mix(13.4, 14.4, tall), bottom = mix(-3.7, -4.1, tall), half = (height * aspect) / 2;
     return {
       half, bottom, top: bottom + height, tall,
-      trunk: half * mix(0.44, 0.36, tall), foot: mix(0.1, -0.3, tall), crown: mix(4.6, 4.35, tall),
+      trunk: half * mix(0.44, 0.36, tall), foot: mix(-0.1, -0.35, tall), crown: mix(4.85, 4.7, tall),
       hue: [0.085 * mix(1, 2.3, tall), 0.06 * mix(1, 1.5, tall)],  // how fast the colours turn across and up; a phone shows a narrower tree
       person: -half * mix(0.7, 0.64, tall),
-      size: 0.8,
+      size: 0.95, ground: bottom + 0.205 * height,
       lines: Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), Math.round(mix(9000, 4600, smooth(1100, 420, W)))),
       links: 0,
       points: W < 700 ? 76 : 100,                   // points along each line
@@ -99,15 +99,15 @@
     const wayTo = (end) => { const way = []; for (let n = end; n; n = n.from) way.push(n); return way.reverse(); };
 
     /* the roots: a bonsai's, a handful of strong ones that arch out from the trunk and close over a rock that isn't there */
-    const room = Math.min(1, (tx - V.person) / 5.2), ends = [];
+    const room = Math.min(1, (tx - V.person) / 6), ends = [];
     const grow = (from, dir, reach, drop, start, forks) => {
       // out over the shoulder of the rock, then down its side, never quite straight
-      const steps = 26, seed = R() * 99, p0 = from.p, at0 = [Math.sin(start * 1.5), Math.pow(start, 1.45)];
+      const steps = 24, seed = R() * 99, p0 = from.p, at0 = [Math.sin(start * 1.5), Math.pow(start, 1.45)];
       let n = from;
       for (let k = 1; k <= steps; k++) {
-        const t = mix(start, 1, k / steps), out = (Math.sin(t * 1.5) - at0[0]) * reach, down = (Math.pow(t, 1.45) - at0[1]) * drop, loose = smooth(0, 0.35, k / steps), bend = loose * 0.42 * noise1(t * 8, seed);
-        n = node([p0[0] + dir[0] * out - dir[1] * bend + loose * 0.16 * noise1(t * 9, seed + 21), p0[1] - down + loose * 0.24 * noise1(t * 8.5, seed + 7), p0[2] + dir[1] * out + dir[0] * bend], n);
-        if (forks > 0 && k === [0, 13, 7][forks]) {
+        const t = mix(start, 1, k / steps), out = (Math.sin(t * 1.5) - at0[0]) * reach, down = (Math.pow(t, 1.45) - at0[1]) * drop, loose = smooth(0, 0.35, k / steps), bend = loose * 0.42 * noise1(t * 6.5, seed);
+        n = node([p0[0] + dir[0] * out - dir[1] * bend + loose * 0.16 * noise1(t * 7.5, seed + 21), p0[1] - down + loose * 0.24 * noise1(t * 7, seed + 7), p0[2] + dir[1] * out + dir[0] * bend], n);
+        if (forks > 0 && k === [0, 12, 6][forks]) {
           const a = (R() < 0.5 ? -1 : 1) * (0.55 + 0.5 * R());
           grow(n, [dir[0] * Math.cos(a) - dir[1] * Math.sin(a), dir[0] * Math.sin(a) + dir[1] * Math.cos(a)], reach * (0.7 + 0.3 * R()), drop * (0.75 + 0.35 * R()), t, forks - 1);
           forks--;
@@ -116,13 +116,13 @@
       ends.push(n);
     };
     const hub = node(axis(0), null);
-    for (const [a, reach, drop] of [[3.05, 4.0, 3.3], [2.5, 2.7, 3.7], [1.9, 1.4, 3.5], [1.1, 1.7, 3.9], [0.5, 3.1, 3.6], [0.0, 4.2, 3.2], [-2.5, 2.8, 3.0]]) {
+    for (const [a, reach, drop] of [[3.05, 3.9, 2.0], [2.5, 2.7, 2.45], [1.9, 1.4, 2.1], [1.1, 1.7, 2.5], [0.5, 3.1, 2.3], [0.0, 4.1, 1.7], [-2.5, 2.8, 1.5]]) {
       grow(hub, [Math.cos(a), Math.sin(a)], reach * room, drop, 0, tall > 0.5 ? 1 : 2);
     }
     // Lines set off all along a root, not only from its end, so it thins toward the tip.
     const rootPick = [];
     for (let i = 0; i < N; i++) {
-      const way = wayTo(ends[i % ends.length]), n = way[Math.max(2, Math.ceil((way.length - 1) * (0.2 + 0.8 * Math.pow(R(), 0.6))))];
+      const way = wayTo(ends[i % ends.length]), n = way[Math.max(2, Math.ceil((way.length - 1) * (0.14 + 0.86 * Math.pow(R(), 0.75))))];
       rootPick.push(n); for (let q = n; q; q = q.from) q.load++;
     }
     const roots = new Set(nodes);
@@ -373,7 +373,7 @@
   const PERSON_VS = `#version 300 es
     precision highp float; uniform vec4 uAt; uniform mat4 uProj; uniform vec3 uEye; uniform float uMirror; out vec2 vUv;
     void main() { vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1); vUv = vec2(q.x, 1.0 - q.y);
-      vec3 p = vec3(uAt.x + (q.x - 0.47) * uAt.w * ${(FIG_W / FIG_H).toFixed(4)}, (q.y - 0.036) * uAt.w, uAt.z); if (uMirror > 0.5) p.y = -p.y; gl_Position = uProj * vec4(p - uEye, 1.0); }`;
+      vec3 p = vec3(uAt.x + (q.x - 0.47) * uAt.w * ${(FIG_W / FIG_H).toFixed(4)}, uAt.y + (q.y - 0.036) * uAt.w * (uMirror > 0.5 ? -1.0 : 1.0), uAt.z); gl_Position = uProj * vec4(p - uEye, 1.0); }`;
   const PERSON_FS = `#version 300 es
     precision highp float; in vec2 vUv; uniform sampler2D uTex; uniform vec3 uGlow; uniform float uMirror; out vec4 o;
     void main() {
@@ -560,7 +560,7 @@
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     for (const mirror of [1, 0]) {
       u = bind(G.person, time, mirror);
-      gl.uniform4f(u.uAt, V.person, 0, 0.6, V.size * 1.06); gl.uniform3fv(u.uGlow, wheel(V.person * V.hue[0] - 5 * V.hue[1] - time * 0.012));
+      gl.uniform4f(u.uAt, V.person, V.ground, 0.6, V.size * 1.06); gl.uniform3fv(u.uGlow, wheel(V.person * V.hue[0] - 5 * V.hue[1] - time * 0.012));
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, G.me); gl.uniform1i(u.uTex, 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
@@ -581,7 +581,8 @@
     gl.uniform4f(u.uRoom, -V.half, V.bottom, 2 * V.half, V.top - V.bottom); gl.uniform1f(u.uTime, time);
     // height of its far edge, how much empty dark the picture skips, and where along x it starts and finishes fading out
     const edge = V.person + (V.trunk - V.person) * 0.5;
-    gl.uniform4f(u.uFloor, 0.42, 2.3, V.person - 0.35 * (edge - V.person), edge);
+    const far = V.ground + 0.5;
+    gl.uniform4f(u.uFloor, far, V.crown - 1.9 - far, V.person - 0.35 * (edge - V.person), edge);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
