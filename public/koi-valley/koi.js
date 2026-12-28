@@ -1180,10 +1180,10 @@ function rbox(ox, oy, ax, ay, oh, u0, u1, v0, v1, z0, z1, col, boost) {
   F([[u0, v0, z1], [u1, v0, z1], [u1, v1, z1], [u0, v1, z1]]);
 }
 const CODE_COLS = [[255, 170, 90], [140, 210, 255], [190, 240, 160], [240, 140, 200]];
-// a little "</>" drifting up now and then
+// a little "</>" drifting up from the laptop now and then
 function drawDeskCode(t) {
   const ph = (t * 0.0004) % 1;
-  if (ph < 0.6) { const c = P(...CW([0.1, 0, 0.9 + ph * 0.3])); ctx.font = `600 ${Math.max(8, TW * cam.zoom * 0.11) | 0}px ui-monospace, monospace`; ctx.textAlign = "center"; ctx.fillStyle = rgba(lit([255, 250, 240]), (1 - ph / 0.6) * 0.85); ctx.fillText("</>", c[0], c[1]); }
+  if (ph < 0.6) { const c = P(...CW([0.42, 0, 0.98 + ph * 0.3])); ctx.font = `600 ${Math.max(8, TW * cam.zoom * 0.11) | 0}px ui-monospace, monospace`; ctx.textAlign = "center"; ctx.fillStyle = rgba(lit([255, 250, 240]), (1 - ph / 0.6) * 0.85); ctx.fillText("</>", c[0], c[1]); }
 }
 // the little pond down the slope from my desk, the way into The Pond page
 const miniRing = (r, k0) => Array.from({ length: 20 }, (_, k) => { const a = k / 20 * Math.PI * 2, w = r * (1 + 0.1 * Math.sin(a * 3 + k0) + 0.05 * Math.cos(a * 5)); return [MINI.x + Math.cos(a) * w, MINI.y + Math.sin(a) * w * 0.85]; });
@@ -2877,15 +2877,15 @@ function makeMyHead(S2) {
 function makeMyArms(S2, l, r) {
   for (const [s, d] of [[1, l], [-1, r]]) {
     const z = -d * 0.007, fold = (u, k) => 1 + 0.055 * Math.sin(u * k);
-    const P0 = [[-0.194, 0.074, 0.408], [-0.178, 0.107, 0.384], [-0.148, 0.123, 0.35], [-0.112, 0.131, 0.333], [-0.07, 0.127, 0.332], [-0.01, 0.113, 0.339], [0.06, 0.096, 0.349], [0.118, 0.081, 0.356 + z * 0.4]], R = [0.034, 0.0375, 0.0365, 0.0365, 0.0345, 0.0315, 0.0285, 0.027];
-    S2.tube(P0.map(p => [p[0], p[1] * s, p[2]]), R.map((v, q) => v * fold(q, 2.6)), (u, v) => shadeC(ME.coat, (1 + 0.05 * v) * (0.97 + 0.05 * Math.sin(u * 19))), 12);
-    S2.tube([[0.112, s * 0.082, 0.356 + z * 0.4], [0.143, s * 0.0745, 0.3575 + z * 0.6]], [0.0245, 0.0215], ME.rib, 11);
-    S2.tube([[0.135, s * 0.0765, 0.357 + z * 0.6], [0.165, s * 0.07, 0.357 + z]], [[0.0135, 0.0105], [0.015, 0.0095]], ME.skin, 9); S2.ball(0.179, s * 0.0675, 0.3555 + z, 0.0195, 0.0175, 0.0095, ME.skin, 11, 8);
-    if (GL.on) for (let q = 0; q < 4; q++) { const y = 0.0675+ (q - 1.5) * 0.0092, L = [0.026, 0.031, 0.029, 0.022][q]; S2.tube([[0.189, s * y, 0.3565 + z], [0.193 + L * 0.55, s * (y + (q - 1.5) * 0.0012), 0.3585 + z], [0.19 + L, s * (y + (q - 1.5) * 0.0018), 0.3435 + z * (q % 2 ? 1 : 0.4)]], [0.0049, 0.0046, 0.0038], shadeC(ME.skin, 0.98), 6); }
-    S2.tube([[0.172, s * 0.054, 0.353 + z], [0.19, s * 0.043, 0.35 + z], [0.203, s * 0.0405, 0.3445 + z]], [0.0055, 0.0052, 0.004], ME.skin, 6);
+    const P0 = [[-0.066, 0.074, 0.428], [-0.062, 0.104, 0.404], [-0.066, 0.12, 0.368], [-0.068, 0.127, 0.336], [-0.044, 0.126, 0.319], [0.002, 0.117, 0.323], [0.05, 0.1, 0.339], [0.094, 0.084, 0.354 + z * 0.4]], R = [0.034, 0.0375, 0.0365, 0.0365, 0.0345, 0.0315, 0.0285, 0.027];
+    const A = curvy(P0.map((p, q) => [p[0], p[1] * s, p[2], R[q] * fold(q, 2.6)]), GL.on ? 2 : 1); S2.tube(A.map(p => p.slice(0, 3)), A.map(p => p[3]), (u, v) => shadeC(ME.coat, (1 + 0.05 * v) * (0.97 + 0.05 * Math.sin(u * 19))), 12);
+    S2.tube([[0.09, s * 0.0855, 0.353 + z * 0.4], [0.118, s * 0.0765, 0.357 + z * 0.6]], [0.0245, 0.0215], ME.rib, 11);
+    S2.tube([[0.112, s * 0.078, 0.3565 + z * 0.6], [0.141, s * 0.07, 0.357 + z]], [[0.0135, 0.0105], [0.015, 0.0095]], ME.skin, 9); S2.ball(0.155,s * 0.0675, 0.3555 + z, 0.0195, 0.0175, 0.0095, ME.skin, 11, 8);
+    if (GL.on) for (let q = 0; q < 4; q++) { const y = 0.0675+ (q - 1.5) * 0.0092, L = [0.026, 0.031, 0.029, 0.022][q]; S2.tube([[0.165, s * y, 0.3565 + z], [0.169 + L * 0.55, s * (y + (q - 1.5) * 0.0012), 0.3585 + z], [0.166 + L,s * (y + (q - 1.5) * 0.0018), 0.3435 + z * (q % 2 ? 1 : 0.4)]], [0.0049, 0.0046, 0.0038], shadeC(ME.skin, 0.98), 6); }
+    S2.tube([[0.148, s * 0.054, 0.353 + z], [0.166, s * 0.043, 0.35 + z], [0.179, s * 0.0405, 0.3445 + z]], [0.0055, 0.0052, 0.004], ME.skin, 6);
   }
 }
-// everything else of me, sitting: my middle is at x = -0.2, the seat at 0.22
+// everything else of me, measured from the chair: my middle is at x = -0.2, the seat at 0.22
 function makeMe(S2) {
   const { coat, rib, hood, pants, shoe, cord } = ME;
   for (const s of [-1, 1]) {
@@ -2894,29 +2894,30 @@ function makeMe(S2) {
     S2.tube([[0.002, s * 0.058, 0.03], [0.034, s * 0.059, 0.031], [0.07, s * 0.061, 0.022], [0.09, s * 0.062, 0.018]], [[0.021, 0.022], [0.0225, 0.022], [0.0225, 0.0145], [0.017, 0.01]], shoe, 11); S2.tube([[-0.006, s * 0.058, 0.007], [0.04, s * 0.0595, 0.007], [0.092, s * 0.062, 0.007]], [[0.0225, 0.0075], [0.0245, 0.0075], [0.021, 0.0075]], [250, 249, 246], 9); for (let q = 0; q < 3; q++) S2.tube([[0.046 + q * 0.01, s * 0.059 - 0.009, 0.0455 - q * 0.0045], [0.046 + q * 0.01, s * 0.059 + 0.009, 0.0455 - q * 0.0045]], 0.0018, [250, 249, 246], 4);
   }
   // the hoodie: loose at the waist, creased where it folds, sloping up from the shoulders to the neck
-  const B = [[0.214, -0.212, 0.078, 0.064], [0.236, -0.212, 0.086, 0.072], [0.27, -0.212, 0.087, 0.073], [0.31, -0.208, 0.084, 0.069], [0.35, -0.202, 0.086, 0.066], [0.385, -0.196, 0.09, 0.063], [0.41, -0.193, 0.086, 0.057], [0.428, -0.191, 0.066, 0.049], [0.444, -0.19, 0.044, 0.04]], n = Math.round(26 * DETAIL()), k = GL.on ? 2 : 1, m = (B.length - 1) * k;
+  const B = [[0.214, -0.212, 0.078, 0.064], [0.236, -0.212, 0.086, 0.072], [0.274, -0.212, 0.087, 0.073], [0.32, -0.208, 0.084, 0.069], [0.366, -0.202, 0.086, 0.066], [0.404, -0.196, 0.09, 0.063], [0.43, -0.193, 0.086, 0.057], [0.448, -0.191, 0.066, 0.049], [0.464, -0.19, 0.044, 0.04]], n = Math.round(26 * DETAIL()), k = GL.on ? 2 : 1, m = (B.length - 1) * k;
   const row = i => { const q = Math.min(B.length - 2, Math.floor(i / k)), t = i / k - q; return B[q].map((v, e) => lerp(v, B[q + 1][e], t)); }, at = (i, j) => { const [z, x, w, d] = row(i), b = j / n * 6.283185, g = 1 + 0.03 * Math.sin(z * 190 + Math.cos(b) * 2.2 + Math.sin(b * 2)) * smooth(0.37, 0.25, z); return [x + Math.cos(b) * d * g, Math.sin(b) * w * g, z]; };
   S2.net(m, n, at, (i, j) => { const [z] = row(i), b = j / n * 6.283185; return shadeC(coat, 0.98 + 0.07 * Math.sin(z * 190 + Math.cos(b) * 2.2 + Math.sin(b * 2)) * smooth(0.37, 0.25, z)); }, i => [row(i)[1], 0, row(i)[0]]);
   S2.lathe(-0.212, 0, [[0.077, 0.203], [0.0835, 0.207], [0.0845, 0.224], [0.078, 0.23]], (i, j) => shadeC(rib, j % 2 ? 1.08 : 0.94), 30, { sx: 0.86 });
   // pocket, cords, and the hood: a collar round the neck that swells into a soft fold down the back
   S2.net(3, 6, (i, j) => { const u = j / 6 * 2 - 1, v = i / 3, y = u * lerp(0.058, 0.036, v * v), z = lerp(0.236, 0.292, v); return [-0.212 + 0.0755 * Math.sqrt(Math.max(0, 1 - (y / 0.09) ** 2)) + 0.002, y, z]; }, shadeC(coat, 0.9), () => [-0.21, 0, 0.26], false, false);
-  S2.tube(Array.from({ length: 13 }, (_, q) => { const a = 0.42 + q / 12 * 5.443, c = Math.cos(a); return [-0.192 + c * 0.047, Math.sin(a) * 0.05, 0.4465 - c * 0.012]; }), Array.from({ length: 13 }, (_, q) => { const e = Math.sin(q / 12 * Math.PI); return [0.011 + 0.012 * e, 0.012 + 0.015 * e]; }), (u, v) => shadeC(hood, 1 + 0.05 * v), 11);
-  S2.net(8, 14, (i, j) => { const a = i / 8 * Math.PI, b = j / 14 * 6.283185, t = Math.cos(a), w = Math.sin(a) * lerp(0.066, 0.05, smooth(0.3, -1, t)); return [-0.249 + Math.sin(a) * Math.cos(b) * 0.031 - 0.007 * t, Math.sin(b) * w, 0.413 + t * 0.047]; }, (i, j) => shadeC(hood, 0.97 + 0.05 * Math.sin(i * 1.7)), () => [-0.249, 0, 0.413]);
-  for (const s of [-1, 1]) { const top = [-0.143, s * 0.021, 0.434]; S2.tube([top, [-0.1345, s * 0.0235, 0.41], [-0.1295, s * 0.0245, 0.372], [-0.1305, s * 0.0235 + 0.003, s > 0 ? 0.338 : 0.346]], 0.0027, cord, 5); S2.ball(-0.1305, s * 0.0235 + 0.003, s > 0 ? 0.336 : 0.344, 0.0038, 0.0038, 0.006, cord, 6, 5); }
-  S2.at(-0.168, 0, 0.553, () => makeMyHead(S2), { ry: 0.12 });
+  S2.tube(Array.from({ length: 13 }, (_, q) => { const a = 0.42 + q / 12 * 5.443, c = Math.cos(a); return [-0.192 + c * 0.047, Math.sin(a) * 0.05, 0.4665 - c * 0.012]; }), Array.from({ length: 13 }, (_, q) => { const e = Math.sin(q / 12 * Math.PI); return [0.011 + 0.012 * e, 0.012 + 0.015 * e]; }), (u, v) => shadeC(hood, 1 + 0.05 * v), 11);
+  S2.net(8, 14, (i, j) => { const a = i / 8 * Math.PI, b = j / 14 * 6.283185, t = Math.cos(a), w = Math.sin(a) * lerp(0.066, 0.05, smooth(0.3, -1, t)); return [-0.249 + Math.sin(a) * Math.cos(b) * 0.031 - 0.007 * t, Math.sin(b) * w, 0.433 + t * 0.047]; }, (i, j) => shadeC(hood, 0.97 + 0.05 * Math.sin(i * 1.7)), () => [-0.249, 0, 0.433]);
+  for (const s of [-1, 1]) { const top = [-0.143, s * 0.021, 0.454]; S2.tube([top, [-0.1345, s * 0.0235, 0.43], [-0.1295, s * 0.0245, 0.392], [-0.1305, s * 0.0235 + 0.003, s > 0 ? 0.358 : 0.366]], 0.0027, cord, 5); S2.ball(-0.1305, s * 0.0235 + 0.003, s > 0 ? 0.356 : 0.364, 0.0038, 0.0038, 0.006, cord, 6, 5); }
+  S2.at(-0.168, 0, 0.573, () => makeMyHead(S2), { ry: 0.12 });
 }
 // me at my desk: everything but the arms, which type
+const SEAT = 0.13, LAPTOP = -0.06; // how far the chair is pulled in, and the laptop toward me, so I needn't stretch
 function makeDesk(S2, night) {
   const wood = [184, 130, 82], dk = [126, 84, 54], metal = [70, 70, 80];
   // rug with a border and fringe
   S2.box(-0.58, 0.8, -0.53, 0.53, -0.03, 0.008, [150, 54, 44]); S2.box(-0.54, 0.76, -0.49, 0.49, 0, 0.011, [226, 196, 150]); S2.box(-0.52, 0.74, -0.47, 0.47, 0, 0.0135, [186, 76, 58]); for (let q = 0; q < 18; q++) for (const x of [-0.6, 0.8]) S2.box(x, x + 0.022, -0.51 + q * 0.0595, -0.49 + q * 0.0595, -0.02, 0.006, [236, 218, 184]); for (const x of [-0.36, 0.62]) for (let q = -2; q <= 2; q++) S2.poly([[x - 0.03, q * 0.16, 0.0145], [x, q * 0.16 - 0.045, 0.0145], [x + 0.03, q * 0.16, 0.0145], [x, q * 0.16 + 0.045, 0.0145]], [236, 204, 150]);
   // chair with a rounded back and a cushion
-  S2.box(-0.37, -0.11, -0.14, 0.14, 0.17, 0.195, dk, 0.008); S2.ball(-0.23, 0, 0.198, 0.12, 0.125, 0.022, [88, 118, 134], 14, 7); for (const [x, y] of [[-0.35, -0.12], [-0.35, 0.12], [-0.13, -0.12], [-0.13, 0.12]]) S2.tube([[x, y, 0], [x * 0.97, y * 0.94, 0.175]], [0.012, 0.016], dk, 7); for (const y of [-0.12, 0.12]) S2.tube([[-0.355, y, 0.18], [-0.385, y, 0.43]], 0.013, dk, 7); for (const z of [0.29, 0.35, 0.415]) S2.tube([[-0.37 - z * 0.03, -0.12, z], [-0.392 - z * 0.03, 0, z + 0.004], [-0.37 - z * 0.03, 0.12, z]], [[0.008, 0.02]], shadeC(dk, 1.12), 7);
+  S2.at(SEAT, 0, 0, () => { S2.box(-0.37, -0.11, -0.14, 0.14, 0.17, 0.195, dk, 0.008); S2.ball(-0.23, 0, 0.198, 0.12, 0.125, 0.022, [88, 118, 134], 14, 7); for (const [x, y] of [[-0.35, -0.12], [-0.35, 0.12], [-0.13, -0.12], [-0.13, 0.12]]) S2.tube([[x, y, 0], [x * 0.97, y * 0.94, 0.175]], [0.012, 0.016], dk, 7); for (const y of [-0.12, 0.12]) S2.tube([[-0.355, y, 0.18], [-0.385, y, 0.43]], 0.013, dk, 7); for (const z of [0.29, 0.35, 0.415]) S2.tube([[-0.37 - z * 0.03, -0.12, z], [-0.392 - z * 0.03, 0, z + 0.004], [-0.37 - z * 0.03, 0.12, z]], [[0.008, 0.02]], shadeC(dk, 1.12), 7); });
   // desk with a drawer
   S2.box(0.1, 0.62, -0.44, 0.44, 0.292, 0.32, wood, 0.007); for (const q of [-0.22, 0, 0.22]) S2.box(0.104, 0.616, q - 0.0015, q + 0.0015, 0.3195, 0.3207, shadeC(wood, 0.72)); for (const [x, y] of [[0.14, -0.4], [0.14, 0.4], [0.58, -0.4], [0.58, 0.4]]) S2.tube([[x, y * 1.02, 0], [x, y, 0.295]], [0.013, 0.021], dk, 8); S2.box(0.15, 0.59, 0.2, 0.4, 0.22, 0.293, shadeC(wood, 0.86), 0.006); S2.box(0.588, 0.596, 0.215, 0.385, 0.232, 0.283, shadeC(wood, 0.98), 0.003); S2.ball(0.602, 0.3, 0.257, 0.009, 0.009, 0.009, GOLD, 7, 5);
   // the laptop: a thin body, keys, and a lid leaning back
-  S2.box(0.2, 0.42, -0.165, 0.165, 0.32, 0.332, [186, 188, 198], 0.004); for (let r = 0; r < 4; r++) for (let q = 0; q < 10; q++) S2.box(0.285 + r * 0.03, 0.309 + r * 0.03, -0.142 + q * 0.0286, -0.118 + q * 0.0286, 0.331, 0.3345, [58, 60, 70]); S2.box(0.215, 0.272, -0.045, 0.045, 0.3315, 0.333, [164, 166, 178]);
-  S2.at(0.42, 0, 0.333, () => { S2.box(-0.004, 0.007, -0.165, 0.165, 0, 0.215, [196, 198, 208], 0.004); S2.lit(() => S2.poly([[-0.0048, 0.153, 0.012], [-0.0048, -0.153, 0.012], [-0.0048, -0.153, 0.204], [-0.0048, 0.153, 0.204]], night ? [46, 64, 102] : [34, 44, 68]), night ? 0.9 : 0.35); S2.ball(0.007, 0, 0.11, 0.003, 0.016, 0.016, [248, 250, 252], 10, 6); }, { ry: 0.2 });
+  S2.at(LAPTOP, 0, 0, () => { S2.box(0.2, 0.42, -0.165, 0.165, 0.32, 0.332, [186, 188, 198], 0.004); for (let r = 0; r < 4; r++) for (let q = 0; q < 10; q++) S2.box(0.285 + r * 0.03, 0.309 + r * 0.03, -0.142 + q * 0.0286, -0.118 + q * 0.0286, 0.331, 0.3345, [58, 60, 70]); S2.box(0.215, 0.272, -0.045, 0.045, 0.3315, 0.333, [164, 166, 178]);
+  S2.at(0.42, 0, 0.333, () => { S2.box(-0.004, 0.007, -0.165, 0.165, 0, 0.215, [196, 198, 208], 0.004); S2.lit(() => S2.poly([[-0.0048, 0.153, 0.012], [-0.0048, -0.153, 0.012], [-0.0048, -0.153, 0.204], [-0.0048, 0.153, 0.204]], night ? [46, 64, 102] : [34, 44, 68]), night ? 0.9 : 0.35); S2.ball(0.007, 0, 0.11, 0.003, 0.016, 0.016, [248, 250, 252], 10, 6); }, { ry: 0.2 }); });
   // a mug, a plant in its pot, books and a lamp
   S2.lathe(0.46, 0.3, [[0.024, 0.32], [0.027, 0.325], [0.027, 0.376], [0.022, 0.376], [0.021, 0.366], [0, 0.365]], i => i >= 4 ? [92, 58, 40] : [232, 104, 60], 14); S2.tube([[0.483, 0.308, 0.364], [0.503, 0.315, 0.358], [0.503, 0.315, 0.338], [0.483, 0.308, 0.333]], 0.0045, [232, 104, 60], 6);
   S2.lathe(0.5, -0.33, [[0.028, 0.32], [0.038, 0.372], [0.041, 0.374], [0.041, 0.386], [0.034, 0.386], [0, 0.38]], [202, 124, 84], 12); for (let q = 0; q < 11; q++) { const a = q * 2.4, r = 0.026 + 0.03 * hash(q, 61), z = 0.425 + 0.05 * hash(q, 62); S2.tube([[0.5, -0.33, 0.38], [0.5 + Math.cos(a) * r * 0.6, -0.33 + Math.sin(a) * r * 0.6, z], [0.5 + Math.cos(a) * r * 1.7, -0.33 + Math.sin(a) * r * 1.7, z + 0.008]], [[0.004, 0.003], [0.017, 0.004], [0.002, 0.001]], shadeC([92, 154, 86], 0.85 + 0.35 * hash(q, 63)), 6); }
@@ -2985,7 +2986,7 @@ const lily = (k, season) => model("lily" + k + season, S2 => {
 // ---------- the models in their places ----------
 const wn = () => (SEASON === "winter" ? "w" : "") + (isNight() ? "n" : "");
 const CAVE_DIR = Math.atan2(CAVE.out[1], CAVE.out[0]), CAVE_Z = CAVE.h + 0.05;
-function drawDeskSpot() { const n = isNight(); place3(model("desk" + n, S2 => { makeDesk(S2, n); makeMe(S2); }), CAVE.x, CAVE.y, CAVE_Z, CAVE_DIR, CK); }
+function drawDeskSpot() { const n = isNight(); place3(model("desk" + n, S2 => { makeDesk(S2, n); S2.at(SEAT, 0, 0, makeMe); }), CAVE.x, CAVE.y, CAVE_Z, CAVE_DIR, CK); }
 // the parts of me that move: two arms, and the lines of code they type
 function drawMe(t) {
   const l = Math.sin(t * 0.016) > 0 ? 1 : 0, r = Math.sin(t * 0.016 + 1.9) > 0 ? 1 : 0;
@@ -2993,7 +2994,7 @@ function drawMe(t) {
   const typed = (t * 0.0009) % 8;
   for (let q = 0; q < 6; q++) {
     const step = Math.floor(clamp(typed - q, 0, 1) * 6); if (!step) continue;
-    place3(model("code" + q + step, S2 => S2.lit(() => S2.at(0.42, 0, 0.333, () => { const v = 0.13 - [0, 0.03, 0.06, 0.06, 0.03, 0][q], w = (0.08 + hash(q, 5) * 0.16) * step / 6, z = 0.18 - q * 0.027; S2.poly([[-0.0062, v, z], [-0.0062, v - w, z], [-0.0062, v - w, z + 0.011], [-0.0062, v, z + 0.011]], CODE_COLS[q % 4]); }, { ry: 0.2 }))), CAVE.x, CAVE.y, CAVE_Z, CAVE_DIR, CK);
+    place3(model("code" + q + step, S2 => S2.lit(() => S2.at(0.42 + LAPTOP, 0, 0.333, () => { const v = 0.13 - [0, 0.03, 0.06, 0.06, 0.03, 0][q], w = (0.08 + hash(q, 5) * 0.16) * step / 6, z = 0.18 - q * 0.027; S2.poly([[-0.0062, v, z], [-0.0062, v - w, z], [-0.0062, v - w, z + 0.011], [-0.0062, v, z + 0.011]], CODE_COLS[q % 4]); }, { ry: 0.2 }))), CAVE.x, CAVE.y, CAVE_Z, CAVE_DIR, CK);
   }
   const c = P(...CW([0, 0, 0.5])); CAVE.sx = c[0]; CAVE.sy = c[1];
 }
