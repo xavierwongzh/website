@@ -43,13 +43,13 @@
   let V = null;
   function layout() {
     const aspect = W / H, tall = smooth(1.25, 0.6, aspect);
-    const height = mix(10.4, 11.6, tall), bottom = mix(-1.35, -2.0, tall), half = (height * aspect) / 2;
+    const height = mix(11.3, 12.2, tall), bottom = mix(-2.25, -2.6, tall), half = (height * aspect) / 2;
     return {
       half, bottom, top: bottom + height, tall,
-      trunk: half * mix(0.44, 0.36, tall), foot: mix(-0.3, -0.75, tall), crown: mix(4.6, 4.35, tall),
+      trunk: half * mix(0.44, 0.36, tall), foot: mix(0.1, -0.3, tall), crown: mix(4.6, 4.35, tall),
       hue: [0.085 * mix(1, 2.3, tall), 0.06 * mix(1, 1.5, tall)],  // how fast the colours turn across and up; a phone shows a narrower tree
       person: -half * mix(0.7, 0.64, tall),
-      size: 0.74,
+      size: 0.8,
       lines: Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), Math.round(mix(9000, 4600, smooth(1100, 420, W)))),
       links: 0,
       points: W < 700 ? 76 : 100,                   // points along each line
@@ -102,12 +102,12 @@
     const room = Math.min(1, (tx - V.person) / 5.2), ends = [];
     const grow = (from, dir, reach, drop, start, forks) => {
       // out over the shoulder of the rock, then down its side, never quite straight
-      const steps = 18, seed = R() * 99, p0 = from.p, at0 = [Math.sin(start * 1.5), Math.pow(start, 1.45)];
+      const steps = 26, seed = R() * 99, p0 = from.p, at0 = [Math.sin(start * 1.5), Math.pow(start, 1.45)];
       let n = from;
       for (let k = 1; k <= steps; k++) {
-        const t = mix(start, 1, k / steps), out = (Math.sin(t * 1.5) - at0[0]) * reach, down = (Math.pow(t, 1.45) - at0[1]) * drop, loose = smooth(0, 0.35, k / steps), bend = loose * 0.42 * noise1(t * 5, seed);
-        n = node([p0[0] + dir[0] * out - dir[1] * bend + loose * 0.16 * noise1(t * 6, seed + 21), p0[1] - down + loose * 0.24 * noise1(t * 5.5, seed + 7), p0[2] + dir[1] * out + dir[0] * bend], n);
-        if (forks > 0 && k === [0, 9, 5][forks]) {
+        const t = mix(start, 1, k / steps), out = (Math.sin(t * 1.5) - at0[0]) * reach, down = (Math.pow(t, 1.45) - at0[1]) * drop, loose = smooth(0, 0.35, k / steps), bend = loose * 0.42 * noise1(t * 8, seed);
+        n = node([p0[0] + dir[0] * out - dir[1] * bend + loose * 0.16 * noise1(t * 9, seed + 21), p0[1] - down + loose * 0.24 * noise1(t * 8.5, seed + 7), p0[2] + dir[1] * out + dir[0] * bend], n);
+        if (forks > 0 && k === [0, 13, 7][forks]) {
           const a = (R() < 0.5 ? -1 : 1) * (0.55 + 0.5 * R());
           grow(n, [dir[0] * Math.cos(a) - dir[1] * Math.sin(a), dir[0] * Math.sin(a) + dir[1] * Math.cos(a)], reach * (0.7 + 0.3 * R()), drop * (0.75 + 0.35 * R()), t, forks - 1);
           forks--;
@@ -116,13 +116,13 @@
       ends.push(n);
     };
     const hub = node(axis(0), null);
-    for (const [a, reach, drop] of [[3.05, 3.3, 1.35], [2.5, 2.3, 1.95], [1.9, 1.2, 1.7], [1.1, 1.5, 2.1], [0.5, 2.7, 1.8], [0.0, 3.5, 1.15], [-2.5, 2.4, 1.0]]) {
+    for (const [a, reach, drop] of [[3.05, 4.0, 3.3], [2.5, 2.7, 3.7], [1.9, 1.4, 3.5], [1.1, 1.7, 3.9], [0.5, 3.1, 3.6], [0.0, 4.2, 3.2], [-2.5, 2.8, 3.0]]) {
       grow(hub, [Math.cos(a), Math.sin(a)], reach * room, drop, 0, tall > 0.5 ? 1 : 2);
     }
     // Lines set off all along a root, not only from its end, so it thins toward the tip.
     const rootPick = [];
     for (let i = 0; i < N; i++) {
-      const way = wayTo(ends[i % ends.length]), n = way[Math.max(2, Math.ceil((way.length - 1) * (0.12 + 0.88 * Math.pow(R(), 0.8))))];
+      const way = wayTo(ends[i % ends.length]), n = way[Math.max(2, Math.ceil((way.length - 1) * (0.2 + 0.8 * Math.pow(R(), 0.6))))];
       rootPick.push(n); for (let q = n; q; q = q.from) q.load++;
     }
     const roots = new Set(nodes);
