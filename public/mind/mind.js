@@ -818,7 +818,7 @@
       else if (e.key === "ArrowLeft" || e.key === "ArrowDown") { e.preventDefault(); scrubTo(hour - by); }
     });
   }
-  // The clock is a pill, and the scrubber pops out above it.
+  // The clock is a pill that opens into a card with the scrubber in it.
   const panel = document.querySelector(".mi-panel"), toggle = document.getElementById("mi-toggle");
   const openPanel = (open) => { panel.classList.toggle("open", open); toggle.setAttribute("aria-expanded", String(open)); };
   if (panel && toggle) {

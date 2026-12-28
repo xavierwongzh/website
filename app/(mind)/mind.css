@@ -50,7 +50,8 @@ body {
   color: rgba(239, 230, 214, 0.66);
 }
 
-/* The way back and the clock sit low on the right as two pills; the scrubber pops out above, as wide as the two together. */
+/* The way back and the clock sit low on the right as two pills. Press the clock and one card takes their place, exactly as
+   wide as the two together, with the scrubber and the way back inside it. */
 .mi-panel {
   position: fixed;
   right: 24px;
@@ -105,29 +106,48 @@ body {
 .mi-panel.open .chev {
   transform: translateY(-2px) rotate(225deg);
 }
-.mi-more {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(100% + 10px);
+.mi-more,
+.mi-panel.open > .mi-back {
+  display: none;
+}
+.mi-panel.open {
   box-sizing: border-box;
+  width: 338px;
   display: grid;
-  gap: 12px;
+  gap: 10px;
   padding: 14px 16px 16px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--veil);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  visibility: hidden;
-  opacity: 0;
-  transform: translateY(8px);
-  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s;
+  animation: mi-open 0.2s ease;
+}
+@keyframes mi-open {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.mi-panel.open .mi-pill {
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+}
+.mi-panel.open .time {
+  font-size: 20px;
+  line-height: 1.2;
+}
+.mi-panel.open .phase {
+  min-width: 0;
+  margin-left: auto;
+  font-size: 15px;
 }
 .mi-panel.open .mi-more {
-  visibility: visible;
-  opacity: 1;
-  transform: none;
+  display: grid;
+  gap: 8px;
 }
 .mi-more label {
   font-size: 11px;
@@ -136,7 +156,9 @@ body {
   color: rgba(239, 230, 214, 0.66);
 }
 .mi-more .mi-back {
-  display: none;
+  margin-top: 4px;
+  padding-right: 14px;
+  background: none;
 }
 /* the track shows the colours the tree takes through the day */
 .mi-more input {
@@ -201,58 +223,32 @@ body {
   .mi-panel {
     right: 16px;
   }
-  /* there is only room for the clock, so the way back moves in with the scrubber, and the pill itself opens into the card */
-  .mi-panel > .mi-back,
-  .mi-more {
+  /* there is only room for the clock, and the card stays clear of the title and the person */
+  .mi-panel > .mi-back {
     display: none;
   }
   .mi-pill .phase {
     min-width: 0;
   }
-  /* no wider than the pill, so that it stays clear of the title and the person */
   .mi-panel.open {
-    box-sizing: border-box;
-    width: 184px;
-    display: grid;
+    width: clamp(184px, 100vw - 178px, 208px);
     gap: 8px;
     padding: 10px 12px 12px;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: var(--veil);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
   }
   .mi-panel.open .mi-pill {
-    height: auto;
     gap: 8px;
-    padding: 0;
-    border: 0;
-    border-radius: 4px;
-    background: none;
   }
   .mi-panel.open .time {
     font-size: 16px;
-    line-height: 1.2;
   }
   .mi-panel.open .phase {
-    margin-left: auto;
+    font-size: 13px;
   }
   .mi-panel.open .mi-more {
-    position: static;
-    display: grid;
     gap: 4px;
-    padding: 0;
-    border: 0;
-    background: none;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
   }
   .mi-more .mi-back {
-    display: flex;
     height: 30px;
-    margin-top: 4px;
-    padding-right: 14px;
-    background: none;
   }
 }
 @media (max-width: 340px) {
@@ -261,7 +257,7 @@ body {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .mi-more {
-    transition: none;
+  .mi-panel.open {
+    animation: none;
   }
 }
