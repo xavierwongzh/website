@@ -1251,11 +1251,13 @@ function goForest() {
   if (!live) q.push("hour=" + hourNow.toFixed(2));
   location.href = "/forest" + (q.length ? "?" + q.join("&") : "");
 }
+// The Mind takes its colours from the hour.
+function mindLink() { return "/mind" + (live ? "" : "?hour=" + hourNow.toFixed(2)); }
 function groveAt(x, y) { const c = P(GROVE.x, GROVE.y, GROVE.h + 0.8); return Math.hypot(c[0] - x, c[1] - y) < TW * cam.zoom * 0.9 && !occluded(GROVE.x, GROVE.y, GROVE.h + 1); }
 function miniAt(x, y) { const c = P(MINI.x, MINI.y, MINI.h); return Math.hypot(c[0] - x, c[1] - y) < TW * cam.zoom * 0.45 && !occluded(MINI.x, MINI.y, MINI.h + 0.2); }
 function caveAt(x, y) { return CAVE.sx && Math.hypot(CAVE.sx - x, CAVE.sy - y) < TW * 0.5 && !occluded(...CW([0, 0, 0.6])); }
 function visitCave() {
-  showToast(`<span><b>You found me.</b> Probably fixing a bug I wrote yesterday.</span><a class="chip" href="/mind">What's on my mind</a><button class="chip" data-place="about" type="button">About me</button>`);
+  showToast(`<span><b>You found me.</b> Probably fixing a bug I wrote yesterday.</span><a class="chip" href="${mindLink()}">What's on my mind</a><button class="chip" data-place="about" type="button">About me</button>`);
 }
 // a point s along the path up to the gate, and which way it heads there
 function trailAt(s) {
@@ -3993,7 +3995,7 @@ const TAGS = [...MARKS.map(m => ({ key: m.key, label: m.label, m })), { key: "pr
 for (const t of TAGS) {
   const b = document.createElement("button"); b.className = "tag-btn"; b.textContent = t.label; b.type = "button";
   // The Pond is its own page with its own root layout, so a full page load
-  b.addEventListener("click", e => { e.stopPropagation(); if (t.mini) goPond(); else if (t.mind) location.href = "/mind"; else if (t.grove) goForest(); else if (t.swing) goSwing(); else openPlace(t.key); });
+  b.addEventListener("click", e => { e.stopPropagation(); if (t.mini) goPond(); else if (t.mind) location.href = mindLink(); else if (t.grove) goForest(); else if (t.swing) goSwing(); else openPlace(t.key); });
   t.el = b; tagsEl.appendChild(b);
 }
 // this runs for every label each frame, so it reads the ground from a grid worked out once (-99 off the island)

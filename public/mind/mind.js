@@ -1,5 +1,5 @@
 /* The Mind: a massive tree made only of thin lines, thousands of nerve fibres that run from the roots up the trunk and out to
-   the tips of the crown, with a few signals on their way up and one small person looking up at it. */
+   the tips of a few signals on their way up, a light letting go now and then, jellyfish in the dark, and one small person looking up at it. */
 (function () {
   "use strict";
 
@@ -215,36 +215,80 @@
 
   // Painted in two halves side by side: on the left what the clothes, skin and hair look like, on the right how much
   // of the tree's light lands on them. Each part is rounded by lighting the side that faces the tree, up and to the right.
-  const FIG_W = 512, FIG_H = 1100;
-  function drawPerson() {
-    const make = (w) => { const cv = document.createElement("canvas"); cv.width = w; cv.height = FIG_H; return [cv, cv.getContext("2d")]; };
-    const [cv, c] = make(FIG_W * 2), [lit, l] = make(FIG_W), [tmp, t] = make(FIG_W);
-    let turn = null;
-    const pose = (g) => { g.setTransform(1, 0, 0, 1, 0, 0); if (turn) { g.translate(turn[0], turn[1]); g.rotate(turn[2]); g.scale(turn[3], turn[3]); } };
+  // The picture is wide enough to lie down in: FIG_W by FIG_H units, starting at FIG_X.
+  const FIG_W = 1200, FIG_H = 1100, FIG_X = -550;
+
+  // How the body is held. Hip and ankles are points, the rest are turns away from how the figure is drawn standing;
+  // the knees follow from where the hip and the ankles are.
+  const STAND = { hip: [236, 560], back: 0, head: 0, near: [200, 1018], far: [283, 1014], toe: 0 };
+  const CROUCH = { hip: [96, 850], back: 0.5, head: -0.25, near: [208, 1018], far: [290, 1014], toe: 0 };
+  const SIT = { hip: [20, 1000], back: -0.2, head: 0.06, near: [236, 1018], far: [322, 1014], toe: 0 };
+  const LEAN = { hip: [22, 994], back: -0.85, head: 0.3, near: [240, 1018], far: [350, 1014], toe: 0 };
+  const LIE = { hip: [24, 984], back: -1.5, head: 0.42, near: [262, 1018], far: [452, 1012], toe: -1.05 };
+  const between = (a, b, t) => { const o = {}; for (const k in a) o[k] = Array.isArray(a[k]) ? a[k].map((v, i) => mix(v, b[k][i], t)) : mix(a[k], b[k], t); return o; };
+  // 0 standing, 1 sitting, 2 lying down, and every moment on the way
+  function poseAt(p) {
+    const via = (a, m, b, t) => between(between(a, m, smooth(0, 0.62, t)), b, smooth(0.38, 1, t));
+    return p < 1 ? via(STAND, CROUCH, SIT, p) : via(SIT, LEAN, LIE, p - 1);
+  }
+  const spin = (p, a) => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(a) + p[1] * Math.cos(a)];
+  // Moves the points of a drawn outline.
+  const shift = (d, f) => d.replace(/(-?[\d.]+) (-?[\d.]+)/g, (m, x, y) => f([+x, +y]).map((v) => v.toFixed(1)).join(" "));
+
+  function drawPerson(p, scale) {
+    const w = Math.round(FIG_W * scale), h = Math.round(FIG_H * scale), still = p === 0, body = poseAt(p);
+    const make = (w) => { const cv = document.createElement("canvas"); cv.width = w; cv.height = h; return [cv, cv.getContext("2d")]; };
+    const [cv, c] = make(w * 2), [lit, l] = make(w), [tmp, t] = make(w), STEPS = still ? 24 : 9;
+    const reset = (g) => g.setTransform(scale, 0, 0, scale, -FIG_X * scale, 0);
+    let turn = null, bones = null;
+    // the upper body turns about the hip; a leg bends at the knee; a shoe stays flat on the ground
+    const torso = (q) => { const o = spin([q[0] - STAND.hip[0], q[1] - STAND.hip[1]], body.back); return [body.hip[0] + o[0], body.hip[1] + o[1]]; };
+    const leg = (knee, side) => {
+      const H = STAND.hip, A = STAND[side], H1 = body.hip, A1 = body[side], a = Math.hypot(knee[0] - H[0], knee[1] - H[1]), b = Math.hypot(A[0] - knee[0], A[1] - knee[1]);
+      const dx = A1[0] - H1[0], dy = A1[1] - H1[1], d = Math.min(a + b - 0.1, Math.hypot(dx, dy)), bend = Math.acos(clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1));
+      const up = Math.atan2(dy, dx) - bend, K1 = [H1[0] + Math.cos(up) * a, H1[1] + Math.sin(up) * a];
+      const thigh = up - Math.atan2(knee[1] - H[1], knee[0] - H[0]), shin = Math.atan2(A1[1] - K1[1], A1[0] - K1[0]) - Math.atan2(A[1] - knee[1], A[0] - knee[0]);
+      return (q) => {
+        const m = spin([q[0] - H[0], q[1] - H[1]], thigh), n = spin([q[0] - knee[0], q[1] - knee[1]], shin), k = smooth(knee[1] - 50, knee[1] + 50, q[1]);
+        return [mix(H1[0] + m[0], K1[0] + n[0], k), mix(H1[1] + m[1], K1[1] + n[1], k)];
+      };
+    };
+    const shoe = (side) => (q) => { const o = spin([q[0] - STAND[side][0], q[1] - STAND[side][1]], side === "far" ? body.toe : 0); return [body[side][0] + o[0], body[side][1] + o[1]]; };
+    const nearLeg = leg([222, 800], "near"), farLeg = leg([295, 800], "far");
+    const held = (d) => (still || !bones ? d : shift(d, bones));
+    const pose = (g) => { reset(g); if (turn) { g.translate(turn[0], turn[1]); g.rotate(turn[2]); g.scale(turn[3], turn[3]); } };
     const part = (d, base, glow, depth, soft) => { // soft: a plainer outline for the light to fall across
+      d = held(d);
       const path = new Path2D(d), inner = soft ? new Path2D(soft) : path;
       pose(c); c.fillStyle = base; c.fill(path);
       pose(l); l.globalCompositeOperation = "destination-out"; l.fillStyle = "#000"; l.fill(path);
-      for (let k = 1; k <= 24; k++) {
-        t.globalCompositeOperation = "source-over"; t.setTransform(1, 0, 0, 1, 0, 0); t.clearRect(0, 0, FIG_W, FIG_H);
+      for (let k = 1; k <= STEPS; k++) {
+        t.globalCompositeOperation = "source-over"; t.setTransform(1, 0, 0, 1, 0, 0); t.clearRect(0, 0, w, h);
         pose(t); t.fillStyle = "#fff"; t.fill(path);
-        const s = depth * Math.pow(k / 24, 1.5);
-        t.globalCompositeOperation = "destination-out"; t.setTransform(1, 0, 0, 1, 0, 0); t.translate(-s, s * 0.62);
+        const s = depth * Math.pow(k / STEPS, 1.5);
+        t.globalCompositeOperation = "destination-out"; reset(t); t.translate(-s, s * 0.62);
         if (turn) { t.translate(turn[0], turn[1]); t.rotate(turn[2]); t.scale(turn[3], turn[3]); }
         t.fill(inner);
-        l.setTransform(1, 0, 0, 1, 0, 0); l.globalCompositeOperation = "lighter"; l.globalAlpha = glow / 24 * (1.75 - k / 24); l.drawImage(tmp, 0, 0); l.globalAlpha = 1;
+        l.setTransform(1, 0, 0, 1, 0, 0); l.globalCompositeOperation = "lighter"; l.globalAlpha = glow / STEPS * (1.75 - k / STEPS); l.drawImage(tmp, 0, 0); l.globalAlpha = 1;
       }
     };
-    const line = (d, colour, width) => { pose(c); c.strokeStyle = colour; c.lineWidth = width; c.lineCap = c.lineJoin = "round"; c.stroke(new Path2D(d)); };
+    const line = (d, colour, width) => { pose(c); c.strokeStyle = colour; c.lineWidth = width; c.lineCap = c.lineJoin = "round"; c.stroke(new Path2D(held(d))); };
     const SHOE = "#b9b4ad", PANTS = "#23242c", HOODIE = "#7a4c2e", DARK = "#5c371f", SKIN = "#e0ac86", HAIR = "#17141a";
 
     /* far leg and shoe, then the near ones */
+    bones = shoe("far");
     part("M262 1022 C262 1012 270 1006 280 1006 L300 1010 C318 1024 340 1030 350 1042 C354 1050 352 1058 344 1059 L272 1059 C264 1057 261 1048 262 1022 Z", SHOE, 0.7, 14);
+    bones = farLeg;
     part("M226 560 C236 640 262 720 268 800 C270 880 264 960 262 1024 C274 1032 294 1030 304 1022 C312 940 324 860 320 790 C318 700 316 620 306 552 Z", "#1a1b22", 0.75, 26);
+    bones = shoe("near");
     part("M172 1026 C172 1014 180 1010 192 1010 L214 1014 C232 1028 252 1032 262 1044 C266 1052 264 1061 256 1062 L182 1062 C174 1060 171 1052 172 1026 Z", SHOE, 0.8, 16);
+    bones = nearLeg;
     part("M178 540 C176 620 186 710 190 800 C190 890 178 960 174 1026 C186 1036 210 1036 220 1028 C234 950 252 880 254 806 C260 730 288 650 300 552 Z", PANTS, 0.9, 34);
     line("M196 800 C212 806 232 804 246 796 M184 1006 C196 1014 212 1012 222 1004 M200 560 C214 584 236 590 262 578", "#15161c", 4);
 
+    bones = torso;
+    // the seat of the trousers, which only shows once the legs fold
+    if (!still) part("M176 540 C176 500 296 500 298 540 C300 600 270 622 236 622 C200 622 176 600 176 540 Z", PANTS, 0.7, 26);
     /* neck, then the hoodie: an easy fit, with the hood resting behind the neck */
     part("M206 130 C204 170 200 196 194 214 L258 226 C250 208 247 190 250 172 C251 162 256 152 262 140 Z", SKIN, 0.45, 14);
     part("M196 200 C168 212 152 244 148 290 C144 350 152 430 158 500 C160 530 162 552 168 566 C206 582 270 580 310 566 C318 540 318 510 318 480 C320 420 326 350 316 290 C308 244 288 216 262 206 C240 216 214 214 196 200 Z", HOODIE, 0.95, 42);
@@ -258,7 +302,8 @@
     line("M262 440 C282 452 296 476 300 504", "#4a2a17", 4);
 
     /* the head, tipped back to look up at the crown */
-    turn = [232, 112, -0.3, 1.0];
+    bones = null;
+    { const at = torso([232 + 26 * Math.sin(body.head), 112 + 10 * Math.abs(body.head)]); turn = [at[0], at[1], -0.3 + body.back + body.head, 1.0]; }
     part("M20 -52 C36 -50 44 -38 45 -22 C45.5 -16 43 -11 43 -7 C45 0 49 6 52.5 11.5 C54 15 51.5 18 47 19 C46 22 47.5 24 48 26.5 C48.4 28.6 47 30 45.4 30.6 C47 32 47.2 34.4 45.8 36.4 C43.4 38.6 43 41 44.4 45 C45.4 52 42 58 35 59 C24 60 8 52 -8 38 C-16 36 -28 34 -36 28 L-36 -30 Z", SKIN, 0.85, 30,
       "M20 -52 C36 -50 44 -38 45 -22 C45.5 -8 45 4 45 16 C45 30 45 40 44 46 C43 54 40 58 35 59 C24 60 8 52 -8 38 C-16 36 -28 34 -36 28 L-36 -30 Z");
     /* brow, eye, the corner of the mouth, the wing of the nose, the line of the jaw */
@@ -278,13 +323,20 @@
     line("M-16 5 C-21 5 -21 12 -17 17", "#9b6448", 2);
 
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.fillStyle = "#000"; c.fillRect(FIG_W, 0, FIG_W, FIG_H); c.drawImage(lit, FIG_W, 0);
+    c.fillStyle = "#000"; c.fillRect(w, 0, w, h); c.drawImage(lit, w, 0);
     return cv;
   }
 
   /* ── drawing ──────────────────────────────────────────────────────── */
 
   const DASHES = 14;  // fast signals that can be on their way at once
+
+  // How many lights can be falling at once, jellyfish swimming, lines in each jellyfish, points along each of those.
+  const FALLS = 6, JELLIES = 3, JELLY_LINES = 90, JELLY_POINTS = 48;
+
+  // Six colours and round again; which six depends on the hour (see hues).
+  const GLSL_WHEEL = `uniform vec3 uWheel[6];
+    vec3 wheel(float h) { h = fract(h) * 6.0; int i = int(h) % 6; return mix(uWheel[i], uWheel[(i + 1) % 6], smoothstep(0.0, 1.0, h - floor(h))); }`;
 
   // Every point of every line lives in one texture, a line to a row; the shaders look positions up from it, so
   // all the movement happens on the graphics card.
@@ -295,13 +347,7 @@
     vec4 place(vec3 p) { return uProj * vec4(p - uEye, 1.0); }
     vec4 at(int line, int k) { return texelFetch(uLines, ivec2(clamp(k, 0, uSize.x - 1), line), 0); }
     float hash(float n) { return fract(sin(n * 12.9898 + 4.1) * 43758.5453); }
-    // red, amber, green, cyan, blue, violet and round again
-    vec3 wheel(float h) {
-      h = fract(h) * 6.0;
-      vec3 c0 = vec3(1.0, 0.07, 0.20), c1 = vec3(1.0, 0.42, 0.05), c2 = vec3(0.10, 0.95, 0.34), c3 = vec3(0.04, 0.76, 1.0), c4 = vec3(0.16, 0.24, 1.0), c5 = vec3(0.86, 0.12, 1.0);
-      float f = smoothstep(0.0, 1.0, fract(h));
-      return h < 1.0 ? mix(c0, c1, f) : h < 2.0 ? mix(c1, c2, f) : h < 3.0 ? mix(c2, c3, f) : h < 4.0 ? mix(c3, c4, f) : h < 5.0 ? mix(c4, c5, f) : mix(c5, c0, f);
-    }
+    ${GLSL_WHEEL}
     // A line keeps one colour from root to tip, set by where in the crown it ends, so the trunk carries them all.
     vec3 colour(int line) {
       vec3 e = at(line, uSize.x - 1).xyz; float r = hash(float(line));
@@ -338,16 +384,68 @@
     // lie thick together still read as separate lines, near ones over far ones
     void main() { float a = smoothstep(0.92, 0.18, abs(vV)); o = vec4(vC * a, 1.0); }`;
 
-  // Points of light: 0 tips of the lines, 1 slow signals, 2 motes in the air, 3 dashes, each a string of 80 that dwindles behind the first.
+  // Jellyfish, made of the same thin lines: ribs down the bell, rings round it, threads trailing from the rim and a few
+  // ruffled arms in the middle. The bell closes quickly and opens slowly, and the threads follow late.
+  const JELLY_VS = `#version 300 es
+    ${GLSL_LINES}
+    uniform vec2 uView; uniform float uWidth; uniform vec4 uJelly[${JELLIES}], uSwim[${JELLIES}]; // where and how large; stroke, light, colour, lean
+    out vec3 vC; out float vV;
+    float stroke(float h) { h = fract(h); return smoothstep(0.0, 0.3, h) * (1.0 - smoothstep(0.3, 1.0, h)); }
+    vec3 bell(float a, float s, float c) {
+      float th = s * 1.9, r = sin(th) * (1.0 - 0.3 * c * s * s);
+      return vec3(cos(a) * r, cos(th) * (0.76 + 0.2 * c) + 0.05 * sin(a * 8.0) * s * s * s * s, sin(a) * r);
+    }
+    vec3 body(int l, float s, float r, float h) {
+      if (l < 44) return bell(float(l) / 44.0 * ${TAU}, clamp(s, 0.0, 1.0), stroke(h - 0.08 * s));
+      if (l < 49) { float ring = 0.4 + 0.15 * float(l - 44); return bell(s * ${TAU}, ring, stroke(h - 0.08 * ring)); }
+      if (l < 77) {
+        float a = (float(l) - 49.0 + r) / 28.0 * ${TAU}, sway = s * (0.12 + 0.4 * s); vec3 p = bell(a, 1.0, stroke(h - 0.08));
+        p.xz *= mix(1.0, 0.6, s); p.y -= (2.2 + 2.6 * r) * s * (1.0 - 0.08 * stroke(h - 0.5 * s));
+        return p + sway * vec3(sin(s * 4.2 - uTime * 0.7 + a * 0.6 + r * 2.0), 0.0, cos(s * 3.4 - uTime * 0.6 + r * 5.0));
+      }
+      float a = float(l) * 2.4, w = 0.1 + 0.12 * s + 0.05 * sin(s * 34.0 + r * 20.0) * (0.3 + s);
+      return vec3(cos(a + s * 3.0) * w, 0.25 - (1.7 + 1.2 * r) * s, sin(a + s * 3.0) * w) + 0.3 * s * s * vec3(sin(s * 3.0 - uTime * 0.6), 0.0, cos(s * 2.6 - uTime * 0.5));
+    }
+    vec3 swim(int j, int l, float s, float r) {
+      vec3 p = body(l, s, r, uSwim[j].x); float x = 0.34, z = uSwim[j].w;
+      p.yz = mat2(cos(x), sin(x), -sin(x), cos(x)) * p.yz; p.xy = mat2(cos(z), sin(z), -sin(z), cos(z)) * p.xy;
+      return uJelly[j].xyz + p * uJelly[j].w;
+    }
+    void main() {
+      int j = gl_InstanceID / ${JELLY_LINES}, l = gl_InstanceID % ${JELLY_LINES}, k = gl_VertexID >> 1; float side = float(gl_VertexID & 1) * 2.0 - 1.0, e = 1.0 / ${(JELLY_POINTS - 1).toFixed(1)};
+      float s = float(k) * e, r = hash(float(gl_InstanceID) + 0.31); vec3 p = swim(j, l, s, r);
+      vec4 c = place(p), ca = place(swim(j, l, s - e, r)), cb = place(swim(j, l, s + e, r));
+      vec2 d = (cb.xy / cb.w - ca.xy / ca.w) * uView; d /= max(length(d), 1e-4);
+      c.xy += vec2(-d.y, d.x) * side * uWidth / uView * c.w;
+      gl_Position = c; vV = side;
+      float light = l < 44 ? 0.16 + 0.5 * s * s * s : l < 49 ? 0.34 : l < 77 ? 0.55 * pow(1.0 - s, 1.3) : 0.42 * (1.0 - s);
+      light *= mix(0.4, 1.0, smoothstep(-0.8, 0.8, (p.z - uJelly[j].z) / uJelly[j].w));
+      vC = wheel(uSwim[j].z + (l < 49 ? 0.0 : 0.16 * s) + (l < 77 ? 0.0 : 0.12) + 0.05 * r) * light * uSwim[j].y;
+    }`;
+  const JELLY_FS = `#version 300 es
+    precision highp float; in vec3 vC; in float vV; out vec4 o;
+    void main() { o = vec4(vC * smoothstep(0.92, 0.18, abs(vV)), 0.0); }`;
+
+  // Points of light: 0 tips of the lines, 1 slow signals, 2 motes in the air, 3 dashes, each a string of 80 that dwindles behind
+  // the first, 4 lights that have let go of a tip, each a string of 20.
   const DOT_VS = `#version 300 es
     ${GLSL_LINES}
-    uniform int uKind; uniform float uScale; uniform vec3 uRoom;
+    uniform int uKind; uniform float uScale; uniform vec3 uRoom; uniform vec4 uFrom[${FALLS}], uTo[${FALLS}];
     out vec3 vC;
     void main() {
       int i = gl_VertexID; float r = hash(float(i) + 0.9), size = 1.0, light = 1.0; vec3 p, c;
       if (uKind == 0) {
         vec4 e = at(i, uSize.x - 1); p = e.xyz; c = colour(i);
         light = (0.25 + 0.55 * r * r) * (0.8 + 0.2 * sin(uTime * (0.4 + r) + r * 40.0)); size = 1.9 + 1.3 * r;
+      } else if (uKind == 4) {
+        // it sinks the way a leaf does, sliding from side to side, and slows where it slides
+        vec4 a = uFrom[i / 20], b = uTo[i / 20]; float back = float(i % 20) / 20.0, s = a.w - back * 0.024, q = clamp(s, 0.0, 1.0), wave = q * b.w * 0.75 + a.x * 5.0;
+        p = mix(a.xyz, b.xyz, q); float loose = smoothstep(0.0, 0.12, q) * smoothstep(1.0, 0.8, q);
+        p.x += loose * 0.42 * sin(wave); p.z += loose * 0.25 * cos(wave * 0.7); p.y += loose * 0.16 * cos(wave * 2.0);
+        c = wheel(a.x * uHue.x - a.y * uHue.y - uTime * 0.012);
+        light = a.w < 0.0 || s < 0.0 || s > 1.0 ? 0.0 : (i % 20 == 0 ? 1.3 : 0.34 * pow(1.0 - back, 1.6)) * smoothstep(0.0, 0.03, a.w) * (0.85 + 0.15 * sin(uTime * 3.0 + a.x)); size = 3.7 - 2.2 * back;
+        vC = c * light; gl_Position = place(p); gl_PointSize = size * uScale * 2.0; if (light <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
       } else if (uKind != 2) {
         bool dash = uKind == 3; vec4 q = dash ? uDash[i / 80] : vec4(0.0); float back = float(i % 80) / 80.0; if (dash) i = int(q.x);
         float h = dash ? q.y - back * 0.2 : signal(i), f = min(h, 1.0) * float(uSize.x - 1); int k = int(f);
@@ -371,16 +469,23 @@
     void main() { float d = length(gl_PointCoord - 0.5) * 2.0, g = max(0.0, 1.0 - d); o = vec4(vC * g * g * 1.2 + (vC + 0.35 * dot(vC, vec3(0.4))) * smoothstep(0.55, 0.2, d) * 0.8, 0.0); }`;
 
   const PERSON_VS = `#version 300 es
-    precision highp float; uniform vec4 uAt; uniform mat4 uProj; uniform vec3 uEye; uniform float uMirror; out vec2 vUv;
+    precision highp float; uniform vec4 uAt; uniform mat4 uProj; uniform vec3 uEye; uniform float uMirror; out vec2 vUv;  // how strongly it mirrors, 0 for the person themselves
+    // the figure's own ground is 1060 units down, and it stands around x = 240
     void main() { vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1); vUv = vec2(q.x, 1.0 - q.y);
-      vec3 p = vec3(uAt.x + (q.x - 0.47) * uAt.w * ${(FIG_W / FIG_H).toFixed(4)}, uAt.y + (q.y - 0.036) * uAt.w * (uMirror > 0.5 ? -1.0 : 1.0), uAt.z); gl_Position = uProj * vec4(p - uEye, 1.0); }`;
+      vec3 p = vec3(uAt.x + (q.x - ${((240 - FIG_X) / FIG_W).toFixed(4)}) * uAt.w * ${(FIG_W / FIG_H).toFixed(4)}, uAt.y + (q.y - 0.036) * uAt.w * (uMirror > 0.0 ? -1.0 : 1.0), uAt.z); gl_Position = uProj * vec4(p - uEye, 1.0); }`;
   const PERSON_FS = `#version 300 es
-    precision highp float; in vec2 vUv; uniform sampler2D uTex; uniform vec3 uGlow; uniform float uMirror; out vec4 o;
+    precision highp float; in vec2 vUv; uniform sampler2D uTex; uniform vec3 uGlow, uPose; uniform vec2 uTiles; uniform float uMirror; out vec4 o;
+    // two pictures of a sheet, and how far from the first to the second
+    vec4 get(float x) {
+      vec2 p = vec2(x, vUv.y), a = vec2(mod(uPose.x, uTiles.x), floor(uPose.x / uTiles.x)), b = vec2(mod(uPose.y, uTiles.x), floor(uPose.y / uTiles.x));
+      return mix(texture(uTex, (a + p) / uTiles), texture(uTex, (b + p) / uTiles), uPose.z);
+    }
     void main() {
-      vec4 t = texture(uTex, vec2(vUv.x * 0.5, vUv.y)); float lit = texture(uTex, vec2(0.5 + vUv.x * 0.5, vUv.y)).r;
+      if (vUv.x > 0.975) discard;  // the light's half of the picture starts right after
+      vec4 t = get(vUv.x * 0.5); float lit = get(0.5 + vUv.x * 0.5).r;
       vec3 skin = pow(t.rgb / max(t.a, 0.01), vec3(1.8)), light = mix(uGlow, vec3(1.0), 0.6);
       vec3 col = skin * (0.16 + 2.1 * lit * light) + uGlow * lit * lit * 0.3;
-      if (uMirror > 0.5) col *= 0.6 * smoothstep(0.2, 1.0, vUv.y);
+      if (uMirror > 0.0) col *= uMirror * smoothstep(0.2, 1.0, vUv.y);
       o = vec4(col * t.a, t.a);
     }`;
 
@@ -391,24 +496,34 @@
     vec3 tap(vec2 d) { vec3 c = texture(uTex, vUv + d * uStep).rgb; return uCut > 0.0 ? c * smoothstep(uCut * 0.4, uCut * 1.6, max(c.r, max(c.g, c.b))) : c; }
     void main() { o = vec4(tap(vec2(0.0)) * 0.227 + (tap(vec2(1.385)) + tap(vec2(-1.385))) * 0.316 + (tap(vec2(3.231)) + tap(vec2(-3.231))) * 0.0703, 1.0); }`;
   const FINAL_FS = `#version 300 es
-    precision highp float; in vec2 vUv; uniform sampler2D uTex, uNear, uFar; uniform vec4 uFloor, uRoom; uniform float uTime; out vec4 o;
+    precision highp float; in vec2 vUv; uniform sampler2D uTex, uNear, uFar; uniform vec4 uFloor, uRoom, uRing[${FALLS}]; uniform float uTime; out vec4 o;
+    ${GLSL_WHEEL}
     // The dark mirror the person stands on. The crown is far too high to show in it, so its picture is squeezed into the
     // strip below their feet, smeared downward as on wet ground, and gone before it gets to the roots.
     vec3 floorLight() {
       vec2 w = uRoom.xy + vUv * uRoom.zw;                       // where this spot is, in world units
       float down = uFloor.x - w.y, side = smoothstep(uFloor.w, uFloor.z, w.x + 0.25 * down);
       // nothing is lit where the person or a root is in the way
-      float near = smoothstep(0.0, 0.6, down) * side * side * (1.0 - clamp(texture(uTex, vUv).a, 0.0, 1.0));
+      float bare = side * (1.0 - clamp(texture(uTex, vUv).a, 0.0, 1.0)), near = smoothstep(0.0, 0.6, down) * side * bare;
       if (near <= 0.0) return vec3(0.0);
+      // a light that lands sends out rings, seen from low down, that carry its colour and shake the picture
+      vec3 rings = vec3(0.0); float shake = 0.0;
+      for (int i = 0; i < ${FALLS}; i++) {
+        vec4 r = uRing[i]; if (r.z < 0.0) continue;
+        float d = length(vec2(w.x - r.x, (w.y - r.y) * 3.4)), out1 = 0.62 * pow(r.z, 0.8), wide = 0.05 + 0.03 * r.z, fade = exp(-r.z * 0.75) * smoothstep(5.0, 3.5, r.z);
+        float a = (d - out1) / wide, b = (d - out1 * 0.62) / wide, e = (d - out1 * 0.3) / wide, wave = exp(-a * a) + 0.6 * exp(-b * b) + 0.35 * exp(-e * e);
+        rings += wheel(r.w) * fade * (wave * 0.75 + 0.8 * exp(-d * d * 9.0 - r.z * 2.5) + 0.12 * smoothstep(out1, 0.0, d)); shake += wave * fade;
+      }
+      rings *= smoothstep(0.0, 0.25, down) * bare;
       float ripple = sin(down * 34.0 + 2.0 * sin(w.x * 1.7) + uTime * 0.5) * 0.6 + sin(down * 61.0 - w.x * 2.3 - uTime * 0.35) * 0.4;
       vec3 c = vec3(0.0);
       for (int i = 0; i < 7; i++) {
         float k = float(i) / 6.0;
-        vec2 q = vec2(w.x + ripple * 0.05 * (0.4 + down), uFloor.x + uFloor.y + (down + (k - 0.5) * 0.12) * 3.3);
+        vec2 q = vec2(w.x + ripple * 0.05 * (0.4 + down) + shake * 0.12, uFloor.x + uFloor.y + (down + (k - 0.5) * 0.12) * 3.3);
         q = (q - uRoom.xy) / uRoom.zw;
         c += texture(uTex, q).rgb * 0.5 + texture(uNear, q).rgb * 0.9 + texture(uFar, q).rgb * 0.7;
       }
-      return c / 7.0 * near * (0.75 + 0.25 * ripple);
+      return c / 7.0 * near * (0.75 + 0.25 * ripple + 0.5 * shake) + rings;
     }
     void main() {
       vec3 c = texture(uTex, vUv).rgb + texture(uNear, vUv).rgb * 0.75 + texture(uFar, vUv).rgb * 0.45 + floorLight() * 0.9;
@@ -436,16 +551,34 @@
   function setupGL() {
     // Half-float colour keeps the lights from clipping; without it plain colour still works.
     const hdr = gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float");
-    G = { hdr, line: program(LINE_VS, LINE_FS), dot: program(DOT_VS, DOT_FS), person: program(PERSON_VS, PERSON_FS), blur: program(FULL_VS, BLUR_FS), final: program(FULL_VS, FINAL_FS) };
+    G = { hdr, line: program(LINE_VS, LINE_FS), dot: program(DOT_VS, DOT_FS), jelly: program(JELLY_VS, JELLY_FS), person: program(PERSON_VS, PERSON_FS), blur: program(FULL_VS, BLUR_FS), final: program(FULL_VS, FINAL_FS) };
     G.empty = gl.createVertexArray();
     G.lines = gl.createTexture(); G.targets = null;
     G.me = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, G.me);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, drawPerson());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, drawPerson(0, 0.5));
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    finishPicture();
+    setTimeout(drawMoves, 1500, G, null, 0);
+  }
+  function finishPicture() {
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+  // Sitting and lying down are a sheet of small pictures, painted one at a time while the person still stands.
+  const MOVES = 36, ACROSS = 4, SMALL = 0.25;
+  function drawMoves(g, sheet, i) {
+    if (g !== G || gl.isContextLost()) return;
+    const w = FIG_W * 2 * SMALL, h = FIG_H * SMALL;
+    gl.activeTexture(gl.TEXTURE0);
+    if (!sheet) { sheet = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, sheet); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w * ACROSS, h * MOVES / ACROSS, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); }
+    gl.bindTexture(gl.TEXTURE_2D, sheet);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, (i % ACROSS) * w, Math.floor(i / ACROSS) * h, gl.RGBA, gl.UNSIGNED_BYTE, drawPerson(Math.max(1e-4, (i / (MOVES - 1)) * 2), SMALL));
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    if (i + 1 < MOVES) return void setTimeout(drawMoves, 90, g, sheet, i + 1);
+    finishPicture(); G.moves = sheet;
   }
   function table(tex, w, h, data) {
     gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, data);
@@ -514,7 +647,58 @@
     // four of them, not all from the same bundle
     for (let q = 0; q < 4 && found.length; q++) { const [, line, from] = found[Math.min(found.length - 1, q * 9)]; send(line, from); }
   }
+  // Now and then a tip lets go of its light. Most sink to the floor by the person and ring there, some fall on into the dark.
+  // from: where it let go and how far down it is, 0 to 1; to: where it comes down and how long that takes; ring: where, since when, colour.
+  const from = new Float32Array(FALLS * 4).fill(-1), to = new Float32Array(FALLS * 4), ring = new Float32Array(FALLS * 4).fill(-1);
+  let hold = 3, next = 0;
+  function letGo() {
+    const edge = V.person + (V.trunk - V.person) * 0.5, lands = Math.random() < 0.75, M = V.points, drawn = Math.floor(V.lines * share);
+    // low tips, so that it needn't sink through the whole crown; those that land start out not too far to the side
+    let best = null, low = 1e9;
+    for (let q = 0; q < 60; q++) {
+      const o = ((V.links + Math.floor(Math.random() * (drawn - V.links))) * M + M - 1) * 4, x = lines[o], y = lines[o + 1];
+      const off = lands ? Math.max(0, Math.abs(x - mix(V.person, edge, 0.4)) - 0.45 * (edge - V.person)) : Math.max(0, x - V.trunk);
+      if (Math.abs(x) < V.half * 0.96 && y + off * 2 < low) { low = y + off * 2; best = [x, y, lines[o + 2]]; }
+    }
+    if (!best) return;
+    const o = next * 4, x = lands ? clamp(best[0] + (Math.random() - 0.5) * 1.6, Math.max(-V.half * 0.92, V.person - 1.6), mix(V.person, edge, 0.6)) : best[0] + Math.random() - 0.5;
+    from.set([...best, 0], o);
+    to.set([x, lands ? V.ground + mix(-0.75, 0.2, Math.random()) : V.bottom - 0.6, lands ? 0 : best[2], (best[1] - V.ground) * mix(1.7, 2.2, Math.random())], o);
+    next = (next + 1) % FALLS;
+  }
+  function sink(dt) {
+    for (let k = 0; k < from.length; k += 4) {
+      if (ring[k + 2] >= 0 && (ring[k + 2] += dt) > 5) ring[k + 2] = -1;
+      if (from[k + 3] < 0) continue;
+      const was = from[k + 3]; from[k + 3] += dt / to[k + 3];
+      if (was < 1 && from[k + 3] >= 1 && to[k + 1] > V.bottom) ring.set([to[k], to[k + 1], 0, from[k] * V.hue[0] - from[k + 1] * V.hue[1] - time * 0.012], k);
+      if (from[k + 3] > 1.06) from[k + 3] = -1;
+    }
+    if ((hold -= dt) < 0) { letGo(); hold = 5 + Math.random() * 6; }
+  }
+
+  // Each jellyfish climbs slowly out of the dark, behind the tree, and is gone before it gets to the crown.
+  const jelly = new Float32Array(JELLIES * 4), swim = new Float32Array(JELLIES * 4);
+  function drift(time) {
+    const narrow = V.tall, gap = V.trunk - V.person;
+    [[0.52, 0.74, -2.6, 96, 0.26, 0.5], [1.55, 0.5, -3.4, 84, 0.72, 0.12], [0.76, 0.36, -4.4, 110, 0.55, 0.86]].forEach(([x, size, z, lasts, start, hue], j) => {
+      const q = time / lasts + start, n = Math.floor(q), p = q - n, own = rng(n * 7 + j + 1), h = time / (4 + size * 1.6) + j * 0.37, f = h - Math.floor(h);
+      const at = V.person + gap * (x + (own() - 0.5) * 0.16), y = mix(V.ground + 0.2, V.crown - 0.2, p), lean = (own() - 0.5) * 0.5 + 0.1 * Math.sin(time * 0.11 + j * 2);
+      // each stroke carries it a little way up, and it sinks back slightly before the next
+      jelly.set([at - lean * (p - 0.5) * 5 * (1 - 0.6 * narrow) + 0.18 * Math.sin(time * 0.13 + j), y + 0.13 * size * (smooth(0.05, 0.45, f) - f), z, size * mix(1, 0.72, narrow)], j * 4);
+      swim.set([h, smooth(0, 0.14, p) * smooth(1, 0.84, p) * [1, 0.8, 0.55][j], hue + n * 0.29 - time * 0.004, lean], j * 4);
+    });
+  }
+
+  // Someone who stays sees the person sit down, and later lie back. How far along they are, 0 to 2.
+  let rest = 0;
+  function settle(dt) {
+    const want = !G.moves ? 0 : time > 52 ? 2 : time > 24 ? 1 : 0;
+    rest = want > rest ? Math.min(want, rest + dt / 3) : want;
+  }
+
   function step(dt) {
+    sink(dt); settle(dt);
     for (let k = 0; k < dashes.length; k += 4) {
       if (dashes[k] < 0) continue;
       dashes[k + 1] += dt * mix(0.35, 0.95, smooth(0, 0.4, dashes[k + 1] - dashes[k + 2]));
@@ -523,8 +707,23 @@
     if ((wait -= dt) < 0) { sendAny(); wait = 3 + Math.random() * 5; }
   }
 
+  // The colours follow the clock: every colour there is by day and through the evening, warm around sunset, blue and
+  // violet in the small hours, soft at dawn. Each row is an hour and the six colours of the wheel then.
+  const FULL = [[1, 0.07, 0.2], [1, 0.42, 0.05], [0.1, 0.95, 0.34], [0.04, 0.76, 1], [0.16, 0.24, 1], [0.86, 0.12, 1]];
+  const DUSK = [[1, 0.06, 0.22], [1, 0.3, 0.04], [1, 0.6, 0.1], [1, 0.2, 0.3], [0.4, 0.14, 1], [0.95, 0.08, 0.62]];
+  const DREAM = [[0.92, 0.08, 0.6], [0.5, 0.1, 1], [0.1, 0.16, 1], [0.03, 0.5, 1], [0.03, 0.82, 0.72], [0.3, 0.2, 1]];
+  const DAWN = [[1, 0.16, 0.36], [1, 0.42, 0.2], [1, 0.68, 0.28], [0.2, 0.8, 0.66], [0.2, 0.5, 1], [0.74, 0.3, 1]];
+  const HOURS = [[0, FULL], [1.5, DREAM], [4.5, DREAM], [6.5, DAWN], [8.5, FULL], [16.5, FULL], [18.8, DUSK], [20.5, FULL], [24, FULL]];
+  let WHEEL = FULL;
+  const wheels = new Float32Array(18), fixed = parseFloat(params.get("hour"));
+  function hues() {
+    const d = new Date(), h = Number.isFinite(fixed) ? ((fixed % 24) + 24) % 24 : d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
+    let i = 0; while (h >= HOURS[i + 1][0]) i++;
+    const f = smooth(HOURS[i][0], HOURS[i + 1][0], h);
+    WHEEL = HOURS[i][1].map((c, k) => c.map((v, q) => mix(v, HOURS[i + 1][1][k][q], f)));
+    wheels.set(WHEEL.flat());
+  }
   // the light on the person takes the colour of the crown above, worked out here as in the shader's wheel
-  const WHEEL = [[1, 0.07, 0.2], [1, 0.42, 0.05], [0.1, 0.95, 0.34], [0.04, 0.76, 1], [0.16, 0.24, 1], [0.86, 0.12, 1]];
   function wheel(h) { h = (h - Math.floor(h)) * 6; const i = Math.floor(h) % 6, f = smooth(0, 1, h - Math.floor(h)); return [0, 1, 2].map((c) => mix(WHEEL[i][c], WHEEL[(i + 1) % 6][c], f)); }
 
   function bind({ p, u }, time, mirror) {
@@ -532,6 +731,7 @@
     gl.uniformMatrix4fv(u.uProj, false, proj); gl.uniform3fv(u.uEye, eye); if (u.uMirror) gl.uniform1f(u.uMirror, mirror);
     if (u.uTime) gl.uniform1f(u.uTime, time);
     if (u.uHue) gl.uniform2fv(u.uHue, V.hue);
+    if (u.uWheel) gl.uniform3fv(u.uWheel, wheels);
     if (u.uDash) gl.uniform4fv(u.uDash, dashes);
     if (u.uLinks) gl.uniform1i(u.uLinks, V.links);
     if (u.uSize) gl.uniform2i(u.uSize, V.points, V.lines);
@@ -540,7 +740,7 @@
   }
   function draw(time) {
     const T = G.targets;
-    aim();
+    aim(); hues(); drift(time);
     gl.bindFramebuffer(gl.FRAMEBUFFER, T[0].fb); gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(0, 0, 0, 0); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.bindVertexArray(G.empty); gl.enable(gl.DEPTH_TEST);
@@ -549,19 +749,25 @@
     gl.uniform2f(u.uView, canvas.width / 2, canvas.height / 2); gl.uniform1f(u.uWidth, (W < 700 ? 0.8 : 1.05) * DPR);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, V.points * 2, Math.round(V.lines * share));
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
+    u = bind(G.jelly, time);
+    gl.uniform2f(u.uView, canvas.width / 2, canvas.height / 2); gl.uniform1f(u.uWidth, (W < 700 ? 0.8 : 1.05) * DPR);
+    gl.uniform4fv(u.uJelly, jelly); gl.uniform4fv(u.uSwim, swim);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, JELLY_POINTS * 2, JELLIES * JELLY_LINES);
     u = bind(G.dot, time);
-    gl.uniform1f(u.uScale, DPR); gl.uniform3f(u.uRoom, V.half, V.top, V.bottom);
-    [V.lines * share, V.lines * share, W < 700 ? 70 : 170, DASHES * 80].forEach((n, kind) => {
+    gl.uniform1f(u.uScale, DPR); gl.uniform3f(u.uRoom, V.half, V.top, V.bottom); gl.uniform4fv(u.uFrom, from); gl.uniform4fv(u.uTo, to);
+    [V.lines * share, V.lines * share, W < 700 ? 70 : 170, DASHES * 80, FALLS * 20].forEach((n, kind) => {
       if (kind === 3) gl.disable(gl.DEPTH_TEST);  // a dash shows through the lines in front of it
       gl.uniform1i(u.uKind, kind); gl.drawArrays(gl.POINTS, 0, Math.round(n));
     });
     gl.enable(gl.DEPTH_TEST);
     // the person, with a faint reflection to stand on
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    for (const mirror of [1, 0]) {
+    for (const mirror of [mix(0.6, 0.22, rest / 2), 0]) {
       u = bind(G.person, time, mirror);
       gl.uniform4f(u.uAt, V.person, V.ground, 0.6, V.size * 1.06); gl.uniform3fv(u.uGlow, wheel(V.person * V.hue[0] - 5 * V.hue[1] - time * 0.012));
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, G.me); gl.uniform1i(u.uTex, 0);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, rest > 0 ? G.moves : G.me); gl.uniform1i(u.uTex, 0);
+      const f = (rest / 2) * (MOVES - 1), i = Math.min(MOVES - 2, Math.floor(f));
+      if (rest > 0) { gl.uniform2f(u.uTiles, ACROSS, MOVES / ACROSS); gl.uniform3f(u.uPose, i, i + 1, f - i); } else { gl.uniform2f(u.uTiles, 1, 1); gl.uniform3f(u.uPose, 0, 0, 0); }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
@@ -577,7 +783,7 @@
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
     gl.useProgram(G.final.p);
     [[full, "uTex"], [b, "uNear"], [b8, "uFar"]].forEach(([t, name], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.uniform1i(G.final.u[name], i); });
-    u = G.final.u;
+    u = G.final.u; gl.uniform4fv(u.uRing, ring); gl.uniform3fv(u.uWheel, wheels);
     gl.uniform4f(u.uRoom, -V.half, V.bottom, 2 * V.half, V.top - V.bottom); gl.uniform1f(u.uTime, time);
     // height of its far edge, how much empty dark the picture skips, and where along x it starts and finishes fading out
     const edge = V.person + (V.trunk - V.person) * 0.5;
