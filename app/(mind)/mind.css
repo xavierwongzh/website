@@ -2,6 +2,9 @@
 :root {
   --display: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
   --body: "Zen Kaku Gothic New", "Hiragino Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --veil: rgba(8, 9, 16, 0.78);
+  --line: rgba(239, 230, 214, 0.22);
 }
 
 html,
@@ -47,23 +50,137 @@ body {
   color: rgba(239, 230, 214, 0.66);
 }
 
-.mi-back {
+/* The clock sits low on the right as a pill; the scrubber pops out above it. */
+.mi-panel {
   position: fixed;
   right: 24px;
-  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
-  padding: 9px 14px;
-  border: 1px solid rgba(239, 230, 214, 0.22);
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mi-back,
+.mi-pill {
+  box-sizing: border-box;
+  height: 34px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(8, 9, 16, 0.72);
+  background: var(--veil);
   color: inherit;
   font: 500 12px/1 var(--body);
   text-decoration: none;
 }
-.mi-back:hover {
-  border-color: #f08a5d;
+.mi-pill {
+  gap: 10px;
+  cursor: pointer;
+}
+.mi-pill .time {
+  font: 500 15px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.mi-pill .phase {
+  /* wide enough for the longest one, so the pill holds still while the day runs past */
+  min-width: 78px;
+  text-align: left;
+  font: 700 13px/1 var(--display);
   color: #f08a5d;
 }
-.mi-back:focus-visible {
+.mi-pill .chev {
+  width: 7px;
+  height: 7px;
+  border-left: 1.5px solid rgba(239, 230, 214, 0.7);
+  border-top: 1.5px solid rgba(239, 230, 214, 0.7);
+  transform: translateY(2px) rotate(45deg);
+}
+.mi-panel.open .chev {
+  transform: translateY(-2px) rotate(225deg);
+}
+.mi-more {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 32px));
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--veil);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s;
+}
+.mi-panel.open .mi-more {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+}
+.mi-more label {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(239, 230, 214, 0.66);
+}
+.mi-more .mi-back {
+  display: none;
+}
+/* the track shows the colours the tree takes through the day */
+.mi-more input {
+  --day: linear-gradient(90deg, #e0389a, #6a3cff 8%, #1f8cff 14%, #19c9b4 19%, #ff8f9c 27%, #ffc46b 33%, #35e27a 42%, #22b8ff 52%, #8a4dff 62%, #ff3fa8 70%, #ff7a2a 78%, #ff3e62 84%, #35d98a 91%, #7a4dff);
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: none;
+  touch-action: none;
+  cursor: ew-resize;
+}
+.mi-more input::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 6px;
+  background: var(--day);
+}
+.mi-more input::-moz-range-track {
+  height: 6px;
+  border-radius: 6px;
+  background: var(--day);
+}
+.mi-more input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: #efe6d6;
+  box-shadow: 0 0 0 3px rgba(8, 9, 16, 0.85), 0 0 12px rgba(239, 230, 214, 0.6);
+}
+.mi-more input::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: #efe6d6;
+  box-shadow: 0 0 0 3px rgba(8, 9, 16, 0.85), 0 0 12px rgba(239, 230, 214, 0.6);
+}
+.mi-back:hover,
+.mi-pill:hover {
+  border-color: #f08a5d;
+}
+.mi-back:hover {
+  color: #f08a5d;
+}
+.mi-back:focus-visible,
+.mi-pill:focus-visible,
+.mi-more input:focus-visible {
   outline: 2px solid #f2c46b;
   outline-offset: 2px;
 }
@@ -75,7 +192,23 @@ body {
   .mi-head p {
     font-size: 10px;
   }
-  .mi-back {
+  .mi-panel {
     right: 16px;
+  }
+  /* there is only room for the clock, so the way back moves into the panel */
+  .mi-panel > .mi-back {
+    display: none;
+  }
+  .mi-more .mi-back {
+    display: flex;
+  }
+  /* narrow enough to leave the person in view while the day runs past */
+  .mi-more {
+    width: 232px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mi-more {
+    transition: none;
   }
 }
