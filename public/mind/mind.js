@@ -1,5 +1,5 @@
 /* The Mind: a massive tree made only of thin lines, thousands of nerve fibres that run from the roots up the trunk and out to
-   the tips of the crown, with signals racing along them and one small person looking up at it. */
+   the tips of the crown, with a few signals on their way up and one small person looking up at it. */
 (function () {
   "use strict";
 
@@ -81,8 +81,11 @@
     for (let tries = 0; spots.length < want && tries < 60000; tries++) {
       const u = R() * 2 - 1, v = R(), w = R() * 2 - 1, r2 = u * u + v * v + w * w;
       if (r2 > 1 || r2 < 0.12) continue;
+      // toward the person the crown runs out thin and low, like the tip of a leaf
+      const s = Math.max(0, -u), slim = mix(1, 0.4, smooth(0.05, 0.85, s));
+      if (R() < 0.5 * smooth(0.25, 1, s)) continue;
       const droop = 1.25 * u * u;
-      const p = [tx + u * (u < 0 ? left : right), base + v * (peak - base) - droop * (1 - v), w * 3];
+      const p = [tx + u * (u < 0 ? left : right), base + v * slim * (peak - base) - droop * (1 - v) - 0.35 * s * s, w * 3 * slim];
       if (clump(p) < -0.16 + 0.1 * r2) continue;
       spots.push([p, Math.hypot(p[0] - tx, p[1] - 4, p[2])]);
     }
@@ -114,11 +117,10 @@
     lines = new Float32Array(N * M * 4);
     const links = V.links;
     for (let i = 0; i < N; i++) {
-      let pts = [], lead = 0;
+      let pts = [];
       if (i < links) {
         // a few run from one part of the crown to another, like the wiring between regions
         const from = pick[(R() * N) | 0], a = from.p; let b = null;
-        lead = -from.way;  // light reaches these only once it has climbed that far
         for (let q = 0; q < 80; q++) { const c = pick[(R() * N) | 0].p, d = dist(a, c); if (d > 0.8 && d < 2.6) { b = c; break; } }
         if (!b) b = from.from.from.p;
         const sag = (R() - 0.35) * 0.9, zz = (R() - 0.5) * 1.6;
@@ -137,7 +139,6 @@
         const foot = at(way[0], 0), o = norm([foot[0] - way[0].p[0], 0, foot[2] - way[0].p[2]]);
         // the roots stop well short of the person
         const gap = tx - V.person, far = Math.min(5.8, mix(gap * 1.4, gap * 0.72 - dist(foot, way[0].p), smooth(0.35, -0.2, o[0]))), reach = 0.4 + (far - 0.4) * Math.pow(R(), 2.1);
-        lead = reach;
         for (let k = nr; k > 0; k--) {
           const t = k / nr, w = 0.16 * reach * noise1(t * reach * 0.8, i) * t + 0.07 * noise1(t * reach * 2.6, i + 900) * t, calm = 1 - 0.75 * Math.max(0, o[2]);
           pts.push([foot[0] + o[0] * t * reach - o[2] * w * calm, 0.02 * (1 - t) + 0.004, (foot[2] + o[2] * t * reach * 0.8 + o[0] * w * calm)]);
@@ -149,13 +150,7 @@
       }
       relax(pts, i < links ? 1 : 5);
       const p = resample(pts, M);
-      // how far along each point is, counted from the foot of the trunk
-      let run = -lead;
-      for (let k = 0; k < M; k++) {
-        const o = (i * M + k) * 4;
-        if (k) run += dist(p[k], p[k - 1]);
-        lines[o] = p[k][0]; lines[o + 1] = p[k][1]; lines[o + 2] = p[k][2]; lines[o + 3] = run;
-      }
+      for (let k = 0; k < M; k++) lines.set(p[k], (i * M + k) * 4);
     }
   }
   function relax(pts, times) {
@@ -201,46 +196,46 @@
       }
     };
     const line = (d, colour, width) => { pose(c); c.strokeStyle = colour; c.lineWidth = width; c.lineCap = c.lineJoin = "round"; c.stroke(new Path2D(d)); };
-    const SHOE = "#b9b4ad", PANTS = "#23242c", HOODIE = "#7a4c2e", DARK = "#5c371f", SKIN = "#e0ac86", HAIR = "#17141a";
+    const SHOE = "#b9b4ad", PANTS = "#23242c", HOODIE = "#7a4c2e", DARK = "#5c371f", SKIN = "#d09668", HAIR = "#15120f";
 
     /* far leg and shoe, then the near ones */
     part("M262 1022 C262 1012 270 1006 280 1006 L300 1010 C318 1024 340 1030 350 1042 C354 1050 352 1058 344 1059 L272 1059 C264 1057 261 1048 262 1022 Z", SHOE, 0.7, 14);
-    part("M226 560 C236 640 262 720 268 800 C270 880 264 960 262 1024 C274 1032 294 1030 304 1022 C312 940 324 860 320 790 C318 700 316 620 306 552 Z", "#1a1b22", 0.75, 26);
+    part("M226 560 C236 640 258 720 264 800 C266 880 260 960 258 1024 C272 1032 296 1030 308 1022 C318 940 332 860 330 790 C330 700 326 620 314 552 Z", "#1a1b22", 0.75, 26);
     part("M172 1026 C172 1014 180 1010 192 1010 L214 1014 C232 1028 252 1032 262 1044 C266 1052 264 1061 256 1062 L182 1062 C174 1060 171 1052 172 1026 Z", SHOE, 0.8, 16);
-    part("M178 540 C176 620 186 710 190 800 C190 890 178 960 174 1026 C186 1036 210 1036 220 1028 C234 950 252 880 254 806 C260 730 288 650 300 552 Z", PANTS, 0.9, 34);
+    part("M166 540 C164 620 176 710 180 800 C182 890 174 960 170 1026 C184 1036 212 1036 224 1028 C238 950 258 880 262 806 C268 730 296 650 308 552 Z", PANTS, 0.9, 34);
     line("M196 800 C212 806 232 804 246 796 M184 1006 C196 1014 212 1012 222 1004 M200 560 C214 584 236 590 262 578", "#15161c", 4);
 
     /* neck, then the hoodie: an easy fit, with the hood resting behind the neck */
-    part("M206 130 C204 170 200 196 194 214 L258 226 C250 208 247 190 250 172 C251 162 256 152 262 140 Z", SKIN, 0.45, 14);
-    part("M196 200 C168 212 152 244 148 290 C144 350 152 430 158 500 C160 530 162 552 168 566 C206 582 270 580 310 566 C318 540 318 510 318 480 C320 420 326 350 316 290 C308 244 288 216 262 206 C240 216 214 214 196 200 Z", HOODIE, 0.95, 42);
-    part("M166 548 C206 566 272 564 314 548 L311 574 C270 590 206 590 168 574 Z", DARK, 0.8, 16);
-    part("M210 190 C184 182 158 192 150 214 C146 236 162 250 186 250 C220 250 252 240 272 224 C274 214 268 206 258 202 C242 208 224 204 210 190 Z", "#875636", 0.95, 18);
-    line("M262 226 C264 250 262 268 266 288 M250 230 C250 250 246 262 248 276", "#c9a98d", 3.2);
+    part("M190 130 C190 168 188 194 184 214 L268 226 C262 208 260 192 262 176 C263 166 266 158 270 150 Z", SKIN, 0.45, 16);
+    part("M190 200 C156 210 138 242 134 290 C132 350 140 430 148 500 C152 530 156 552 164 566 C206 582 274 580 316 566 C326 540 328 510 330 480 C334 420 340 350 330 290 C320 242 296 216 268 206 C242 216 210 214 190 200 Z", HOODIE, 0.95, 42);
+    part("M160 548 C206 566 276 564 322 548 L318 574 C272 590 206 590 163 574 Z", DARK, 0.8, 16);
+    part("M200 190 C172 182 148 194 140 216 C136 238 154 252 180 252 C218 252 256 242 280 226 C282 215 276 206 266 202 C246 210 218 206 200 190 Z", "#875636", 0.95, 18);
+    line("M270 228 C272 250 270 268 274 288 M257 233 C257 252 253 264 255 278", "#c9a98d", 3.2);
     /* near arm, hand in the pocket */
-    part("M186 250 C164 264 158 306 160 350 C162 394 166 426 180 452 C196 474 226 484 256 486 C268 484 270 462 258 454 C240 446 226 436 220 418 C214 384 224 346 226 306 C226 270 210 246 186 250 Z", "#80502f", 1.0, 28);
+    part("M180 250 C156 264 148 306 151 350 C154 394 160 426 176 452 C196 474 226 484 256 486 C268 484 270 462 258 454 C240 446 226 436 220 418 C214 384 224 346 226 306 C228 268 208 244 180 250 Z", "#80502f", 1.0, 28);
     line("M226 300 C224 346 214 384 220 418 C226 436 240 446 258 454", "#4a2a17", 4);
     line("M176 420 C190 426 204 424 216 414 M170 392 C184 400 200 398 212 388", "#5c371f", 3.5);
     line("M262 440 C282 452 296 476 300 504", "#4a2a17", 4);
 
     /* the head, tipped back to look up at the crown */
-    turn = [232, 112, -0.3, 1.0];
-    part("M20 -52 C36 -50 44 -38 45 -22 C45.5 -16 43 -11 43 -7 C45 0 49 6 52.5 11.5 C54 15 51.5 18 47 19 C46 22 47.5 24 48 26.5 C48.4 28.6 47 30 45.4 30.6 C47 32 47.2 34.4 45.8 36.4 C43.4 38.6 43 41 44.4 45 C45.4 52 42 58 35 59 C24 60 8 52 -8 38 C-16 36 -28 34 -36 28 L-36 -30 Z", SKIN, 0.85, 30,
-      "M20 -52 C36 -50 44 -38 45 -22 C45.5 -8 45 4 45 16 C45 30 45 40 44 46 C43 54 40 58 35 59 C24 60 8 52 -8 38 C-16 36 -28 34 -36 28 L-36 -30 Z");
+    turn = [230, 116, -0.26, 1.08];
+    part("M20 -54 C36 -53 44 -42 45 -27 C45.4 -20 43.4 -14 43.4 -9 C45 -3 48.6 4 51.6 9.6 C53.6 14 51 18.4 46.6 19 C46 21.6 47.8 23.4 48.4 26.4 C48.8 28.8 47.4 30 45.8 30.6 C47.6 32 47.8 35 46 37 C43.8 39 43.6 41.4 45 45.4 C46 53 42 60 34 61 C22 62 2 56 -9 42 C-16 38 -28 36 -36 28 L-36 -30 Z", SKIN, 0.75, 30,
+      "M20 -54 C36 -53 44 -42 45 -27 C45.5 -8 45.4 4 45.4 16 C45.4 30 45.6 40 44.6 46 C43.6 56 40 60 34 61 C22 62 2 56 -9 42 C-16 38 -28 36 -36 28 L-36 -30 Z");
     /* brow, eye, the corner of the mouth, the wing of the nose, the line of the jaw */
-    line("M23 -16 C29 -21 37 -21 43 -18", "#1d1517", 4.2);
-    line("M27 -3 C31 -8 38 -8 42 -5", "#1d1517", 3);
-    line("M36 -4 L36.5 -2.5", "#1d1517", 4.6);
-    line("M28 0 C32 2 37 2 40 0", "#b98464", 1.6);
-    line("M44.5 30.6 C41 31.4 38 31 35 29.4", "#a05c48", 2.2);
-    line("M43 17.5 C40.5 17.5 39.6 15 41.2 12.4", "#b57c5e", 2);
-    line("M2 45 C-6 39 -11 33 -13 26", "#c08a68", 2.6);
-    /* hair: clean at the sides, full on top and swept off the forehead */
-    part("M-11 24 C-9 14 -6 6 -5 -4 C-3 -16 4 -24 16 -28 C6 -46 -22 -54 -42 -38 C-58 -24 -60 4 -52 26 C-50 31 -45 35 -38 36 C-28 36 -17 33 -11 24 Z", "#211c24", 0.5, 14);
-    part("M46 -16 C41 -20 38 -25 37 -31 C36 -24 33 -20 28 -17 C28 -23 26 -28 23 -31 C20 -25 13 -21 5 -20 C7 -24 7 -27 6 -30 C-2 -20 -16 -12 -30 -12 C-40 -12 -50 -14 -58 -8 C-66 -20 -68 -38 -60 -50 C-60 -64 -46 -76 -32 -76 C-22 -86 -2 -88 10 -80 C22 -84 38 -78 44 -68 C55 -64 60 -50 56 -38 C54 -29 50 -23 46 -16 Z", HAIR, 0.85, 18);
-    line("M42 -24 C48 -38 46 -52 34 -62 M34 -34 C36 -48 28 -60 14 -66 M22 -34 C22 -48 10 -60 -8 -64 M4 -30 C2 -44 -12 -54 -30 -54 M-14 -18 C-20 -32 -34 -42 -50 -38 M-32 -16 C-38 -24 -46 -28 -56 -24", "#413843", 2.4);
+    line("M22 -17 C28 -21.5 37 -21 42.5 -18", "#1a1210", 4.6);
+    line("M28 -4 C32 -8 38 -8 41.6 -5.6", "#1a1210", 2.6);
+    line("M36.4 -4 L36.8 -2.6", "#1a1210", 4.2);
+    line("M44.8 30.6 C41 31.6 37 31 33.4 28.6", "#7d4433", 2.4);
+    line("M42.6 17.6 C39 18 37.6 14.4 40 11.4", "#9a6240", 2.2);
+    line("M8 52 C-3 45 -10 37 -13 26", "#a06a45", 2.6);
+    /* hair: a short everyday cut, faded at the sides, a little length on top brushed up off the forehead */
+    const fade = c.createLinearGradient(0, -34, 0, 32); fade.addColorStop(0, "#1a1613"); fade.addColorStop(0.45, "#3a2a20"); fade.addColorStop(1, "#9a6b49");
+    part("M-12 20 C-10 12 -8 6 -3 6 C-1 -6 2 -20 10 -32 L-10 -52 L-42 -46 C-54 -30 -55 0 -48 18 C-45 27 -41 31 -36 31 C-28 31 -17 28 -12 20 Z", fade, 0.4, 14);
+    part("M44 -38 C39 -41 34 -41 29 -38 C22 -37 15 -33 10 -26 C-4 -29 -30 -27 -53.5 -12 C-57 -30 -52 -46 -41 -55 C-32 -63 -18 -68 -4 -69.5 L0 -72.5 L4 -70 C8 -70.5 11 -70.5 14 -70 L19 -73 L22 -69.5 C26 -69 29 -68.5 32 -67.5 L38 -69 L39 -65 C46 -62 50 -57 49.5 -50 C49 -45 47 -41 44 -38 Z", HAIR, 0.8, 13);
+    line("M40 -44 C42 -52 39 -58 34 -62 M27 -42 C29 -52 25 -60 18 -65 M12 -36 C13 -48 7 -58 -2 -63 M-6 -36 C-8 -48 -16 -56 -24 -59 M-24 -34 C-28 -43 -34 -49 -41 -51", "#3b322b", 2.2);
     /* ear */
-    part("M-14 0 C-22 -4 -28 2 -26 12 C-25 22 -18 28 -13 24 C-9 18 -9 6 -14 0 Z", "#cf9873", 0.9, 9);
-    line("M-16 5 C-21 5 -21 12 -17 17", "#9b6448", 2);
+    part("M-14 0 C-22 -4 -28 2 -26 12 C-25 22 -18 28 -13 24 C-9 18 -9 6 -14 0 Z", "#b97d54", 0.8, 9);
+    line("M-16 5 C-21 5 -21 12 -17 17", "#84523a", 2);
 
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.fillStyle = "#000"; c.fillRect(FIG_W, 0, FIG_W, FIG_H); c.drawImage(lit, FIG_W, 0);
@@ -254,7 +249,7 @@
   const GLSL_LINES = `
     precision highp float; precision highp sampler2D;
     uniform sampler2D uLines; uniform ivec2 uSize;
-    uniform mat4 uProj; uniform vec3 uEye; uniform float uMirror, uTime; uniform vec4 uSurge; uniform int uLinks;
+    uniform mat4 uProj; uniform vec3 uEye; uniform float uMirror, uTime; uniform vec4 uDash; uniform int uLinks;
     vec4 place(vec3 p) { return uProj * vec4(p - uEye, 1.0); }
     vec4 at(int line, int k) { return texelFetch(uLines, ivec2(clamp(k, 0, uSize.x - 1), line), 0); }
     float hash(float n) { return fract(sin(n * 12.9898 + 4.1) * 43758.5453); }
@@ -270,16 +265,9 @@
       vec3 e = at(line, uSize.x - 1).xyz; float r = hash(float(line));
       return wheel(e.x * 0.085 - e.y * 0.06 + 0.10 * sin(e.y * 0.9 + e.z) + (r - 0.5) * 0.16 - uTime * 0.012);
     }
-    // how far this line's signal has got: 0 at the root, 1 at the tip, a little past 1 once it has let go
-    float signal(int line) { float r = hash(float(line) + 0.37); return fract(uTime * (0.045 + 0.05 * hash(float(line) + 0.71)) + r) * 1.25; }
-    bool fires(int line) { return line >= uLinks && hash(float(line) + 0.13) < 0.42; }
-    // Light passing through: surges that gather at the far ends of the roots, run in to the foot of the trunk and
-    // climb the whole tree. Nothing ever starts part way up.
-    float passing(float run) {
-      vec4 d = run - uSurge;
-      vec4 w = mix(exp(-d * d * 0.5), exp(-d * d * 9.0), step(0.0, d));
-      return dot(w, vec4(1.0));
-    }
+    // A few lines carry a slow signal: how far it has got, 0 at the root, 1 at the tip, a little past 1 once it has let go.
+    float signal(int line) { float r = hash(float(line) + 0.37); return fract(uTime * (0.016 + 0.03 * hash(float(line) + 0.71)) + r) * 1.25; }
+    bool fires(int line) { return line >= uLinks && hash(float(line) + 0.13) < 0.018; }
     float depth(float z) { return mix(0.3, 1.0, smoothstep(-2.6, 1.4, z)); }
     float faint(float y) { return uMirror > 0.5 ? 0.3 * exp(-y * 0.75) : 1.0; }`;
 
@@ -299,10 +287,8 @@
       gl_Position = c; vV = side;
       // most lines are quiet and some carry more, so single threads stand out of the bundle
       float r = hash(float(line) + 0.53), quiet = 0.24 + 1.1 * r * r * r;
-      float breathe = 0.7 + 0.3 * sin(uTime * 0.35 + p.x * 0.8 + p.y * 0.6 + r * 5.0);
-      float light = quiet * breathe;
+      float light = quiet * 0.9;
       if (fires(line)) { float h = signal(line) - s; light += h > 0.0 ? 1.5 * exp(-h * 26.0) : 1.5 * exp(h * 400.0); }
-      light += passing(here.w) * (0.3 + 0.9 * r);
       // the ground lets its lines fade out toward their far ends
       float ground = smoothstep(0.0, 0.1, s);
       vC = colour(line) * light * depth(p.z) * mix(0.25, 1.0, ground) * faint(p.y) * uDim;
@@ -313,7 +299,7 @@
     // lie thick together still read as separate lines, near ones over far ones
     void main() { float a = smoothstep(0.92, 0.18, abs(vV)); o = vec4(vC * a, 1.0); }`;
 
-  // Points of light: 0 tips of the lines, 1 signals on their way, 2 motes in the air.
+  // Points of light: 0 tips of the lines, 1 slow signals, 2 motes in the air, 3 dashes, each a string of 80 that dwindles behind the first.
   const DOT_VS = `#version 300 es
     ${GLSL_LINES}
     uniform int uKind; uniform float uScale; uniform vec3 uRoom;
@@ -322,14 +308,15 @@
       int i = gl_VertexID; float r = hash(float(i) + 0.9), size = 1.0, light = 1.0; vec3 p, c;
       if (uKind == 0) {
         vec4 e = at(i, uSize.x - 1); p = e.xyz; c = colour(i);
-        light = (0.25 + 0.55 * r * r) * (0.65 + 0.35 * sin(uTime * (0.4 + r) + r * 40.0)) + passing(e.w) * 0.8; size = 1.9 + 1.3 * r;
-      } else if (uKind == 1) {
-        float h = signal(i), f = min(h, 1.0) * float(uSize.x - 1); int k = int(f);
+        light = (0.25 + 0.55 * r * r) * (0.8 + 0.2 * sin(uTime * (0.4 + r) + r * 40.0)); size = 1.9 + 1.3 * r;
+      } else if (uKind != 2) {
+        bool dash = uKind == 3; vec2 q = i < 80 ? uDash.xy : uDash.zw; float back = float(i % 80) / 80.0; if (dash) i = int(q.x);
+        float h = dash ? q.y - back * 0.2 : signal(i), f = min(h, 1.0) * float(uSize.x - 1); int k = int(f);
         p = mix(at(i, k).xyz, at(i, k + 1).xyz, fract(f)); c = colour(i);
         float gone = max(0.0, h - 1.0) * 4.0;
         // past the tip it drifts off as a loose spark
         p += gone * vec3(0.5 * sin(r * 40.0) , 0.35 + 0.5 * r, 0.4 * cos(r * 40.0));
-        light = fires(i) ? 1.5 * (1.0 - gone) * smoothstep(0.0, 0.04, h) : 0.0; size = 3.1 - gone;
+        light = dash || fires(i) ? (dash ? 0.9 * pow(1.0 - back, 2.2) : 1.5) * max(0.0, 1.0 - gone) * smoothstep(0.0, 0.04, h) : 0.0; size = (dash ? 3.6 - 2.0 * back : 3.1) - gone;
       } else {
         float a = uTime * (0.03 + 0.05 * r) + r * 90.0; vec3 q = vec3(hash(float(i) + 0.21), hash(float(i) + 0.47), hash(float(i) + 0.83));
         p = vec3((q.x * 2.0 - 1.0) * uRoom.x * 1.1, 0.1 + q.y * uRoom.y, q.z * 5.0 - 2.5) + 0.35 * vec3(cos(a), sin(a * 0.8), sin(a));
@@ -432,21 +419,30 @@
   /* ── frame ────────────────────────────────────────────────────────── */
 
   const D = 12;
-  const proj = new Float32Array(16), eye = [0, 1.7, D], pointer = { x: 0, y: 0, ex: 0, ey: 0 };
-  // The window stays fixed on z = 0 while the eye moves behind it, so near and far shift past each other but the layout holds.
+  const proj = new Float32Array(16), eye = [0, 1.7, D];
+  // The eye never moves, so the tree holds as still as a painting and only the lights travel.
   function aim() {
-    eye[0] = pointer.ex * 1.1; eye[1] = 1.7 - pointer.ey * 0.3;
     const n = 1, f = 60, k = n / D, l = (-V.half - eye[0]) * k, r = (V.half - eye[0]) * k, b = (V.bottom - eye[1]) * k, t = (V.top - eye[1]) * k;
     proj.set([2 * n / (r - l), 0, 0, 0, 0, 2 * n / (t - b), 0, 0, (r + l) / (r - l), (t + b) / (t - b), -(f + n) / (f - n), -1, 0, 0, -2 * f * n / (f - n), 0]);
   }
 
-  // Now and then a surge sets off from the ends of the roots; a tap sends one straight away.
-  const surges = new Float32Array([-6, 99, 99, 99]);
-  let rest = 0;
-  function sendSurge() { let k = 0; for (let i = 1; i < 4; i++) if (surges[i] > surges[k]) k = i; surges[k] = -6; rest = 0; }
+  // Now and then a single signal dashes the whole way from the end of a root to a tip in about a second and a half.
+  const dashes = new Float32Array([-1, 9, -1, 9]);  // line and how far along, twice
+  let wait = 2;
+  function sendDash() {
+    const k = dashes[1] > dashes[3] ? 0 : 2, drawn = Math.floor(V.lines * share);
+    // of a handful of lines take the one that runs nearest the front, so it isn't lost behind the others
+    let best = 0, near = -1e9;
+    for (let q = 0; q < 40; q++) {
+      const i = V.links + Math.floor(Math.random() * (drawn - V.links));
+      let z = 0; for (let j = 0.25; j < 1; j += 0.15) z += lines[(i * V.points + Math.floor(j * V.points)) * 4 + 2];
+      if (z > near) { near = z; best = i; }
+    }
+    dashes[k] = best; dashes[k + 1] = 0;
+  }
   function step(dt) {
-    for (let i = 0; i < 4; i++) surges[i] += dt * mix(3.2, 5.2, smooth(-6, 2, surges[i]));
-    if ((rest += dt) > 11) sendSurge();
+    for (const k of [1, 3]) dashes[k] = Math.min(9, dashes[k] + dt * mix(0.35, 0.95, smooth(0, 0.4, dashes[k])));
+    if ((wait -= dt) < 0) { sendDash(); wait = 3 + Math.random() * 5; }
   }
 
   // the light on the person takes the colour of the crown above, worked out here as in the shader's wheel
@@ -457,7 +453,7 @@
     gl.useProgram(p);
     gl.uniformMatrix4fv(u.uProj, false, proj); gl.uniform3fv(u.uEye, eye); gl.uniform1f(u.uMirror, mirror);
     if (u.uTime) gl.uniform1f(u.uTime, time);
-    if (u.uSurge) gl.uniform4fv(u.uSurge, surges);
+    if (u.uDash) gl.uniform4fv(u.uDash, dashes);
     if (u.uLinks) gl.uniform1i(u.uLinks, V.links);
     if (u.uSize) gl.uniform2i(u.uSize, V.points, V.lines);
     if (u.uLines) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, G.lines); gl.uniform1i(u.uLines, 0); }
@@ -478,7 +474,11 @@
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
       u = bind(G.dot, time, mirror);
       gl.uniform1f(u.uScale, DPR); gl.uniform3f(u.uRoom, V.half, V.top, 0);
-      [V.lines * share, V.lines * share, W < 700 ? 120 : 260].forEach((n, kind) => { gl.uniform1i(u.uKind, kind); gl.drawArrays(gl.POINTS, 0, Math.round(mirror ? n / 2 : n)); });
+      [V.lines * share, V.lines * share, W < 700 ? 40 : 80, 160].forEach((n, kind) => {
+        if (kind === 3) gl.disable(gl.DEPTH_TEST);  // a dash shows through the lines in front of it
+        gl.uniform1i(u.uKind, kind); gl.drawArrays(gl.POINTS, 0, Math.round(mirror && kind < 3 ? n / 2 : n));
+      });
+      gl.enable(gl.DEPTH_TEST);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       u = bind(G.person, time, mirror);
       gl.uniform4f(u.uAt, V.person, 0, 0.6, V.size * 1.06); gl.uniform3fv(u.uGlow, wheel(V.person * 0.085 - 0.3 - time * 0.012));
@@ -508,8 +508,6 @@
     const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016) * (reduced.matches ? 0.25 : 1);
     if (last) watchSpeed(now - last);
     last = now; time += dt;
-    const ease = 1 - Math.exp(-dt * 2.2);
-    pointer.ex += (pointer.x - pointer.ex) * ease; pointer.ey += (pointer.y - pointer.ey) * ease;
     step(dt);
     draw(time);
   }
@@ -536,9 +534,6 @@
   window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(resize, 150); });
   canvas.addEventListener("webglcontextlost", (e) => e.preventDefault());
   canvas.addEventListener("webglcontextrestored", () => { setupGL(); resize(); });
-
-  window.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") { pointer.x = (e.clientX / W) * 2 - 1; pointer.y = (e.clientY / H) * 2 - 1; } });
-  canvas.addEventListener("pointerdown", sendSurge);
 
   requestAnimationFrame(frame);
 })();

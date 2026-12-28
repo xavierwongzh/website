@@ -22,7 +22,6 @@ body {
   height: 100dvh;
   display: block;
   touch-action: none;
-  cursor: crosshair;
 }
 
 .mi-head {
