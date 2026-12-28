@@ -379,7 +379,7 @@
     vec3 swim(int j, int l, float s, float r) { return uJelly[j].xyz + lean(j, body(l, s, r, uSwim[j].x)) * uJelly[j].w; }
     void main() {
       int j = gl_InstanceID / ${JELLY_LINES}, l = gl_InstanceID % ${JELLY_LINES}, k = gl_VertexID >> 1; float side = float(gl_VertexID & 1) * 2.0 - 1.0, e = 1.0 / ${(JELLY_POINTS - 1).toFixed(1)};
-      float s = float(k) * e, r = hash(float(gl_InstanceID) + 0.31); vec3 p = swim(j, l, s, r);
+      float s = min(float(k) * e, 1.0), r = hash(float(gl_InstanceID) + 0.31); vec3 p = swim(j, l, s, r);
       vec4 c = place(p), ca = place(swim(j, l, s - e, r)), cb = place(swim(j, l, s + e, r));
       vec2 d = (cb.xy / cb.w - ca.xy / ca.w) * uView; d /= max(length(d), 1e-4);
       c.xy += vec2(-d.y, d.x) * side * uWidth / uView * c.w;
@@ -407,23 +407,23 @@
   const SKIN_FS = `#version 300 es
     precision highp float; in vec3 vN, vP; in vec2 vAt; flat in vec3 vC, vC2; flat in float vIn; uniform vec3 uEye; out vec4 o;
     void main() {
-      vec3 n = normalize(vN), v = normalize(uEye - vP); float f = dot(n, v), s = vAt.y, a = vAt.x, near = f > 0.0 ? 1.0 : 0.4, edge = pow(1.0 - min(abs(f), 1.0), 2.6) * smoothstep(0.0, 0.24, abs(f));
+      vec3 n = vN / max(length(vN), 1e-6), v = normalize(uEye - vP); float f = dot(n, v), s = vAt.y, a = vAt.x, near = f > 0.0 ? 1.0 : 0.4, edge = pow(max(1.0 - abs(f), 0.0), 2.6) * smoothstep(0.0, 0.24, abs(f));
       vec3 c;
       if (vIn > 0.5) {
         // the petals: four horseshoes round the crown of the inner bell
         float q = mod(a, 1.5708) - 0.7854, d = length(vec2(q * (0.3 + s) * 1.05, (s - 0.5) * 1.25)), open = smoothstep(-0.35, 0.1, 0.62 - s);
-        float petal = exp(-pow((d - 0.24) / 0.055, 2.0)) * open + 0.22 * smoothstep(0.24, 0.1, d);
+        float off = (d - 0.24) / 0.055, petal = exp(-off * off) * open + 0.22 * smoothstep(0.24, 0.1, d);
         c = vC * (0.05 + 0.34 * edge) + vC2 * petal * 0.85;
         c *= smoothstep(1.0, 0.8, s);
       } else {
         // ribs that gather toward the rim, finer between the strong ones, and a paler band where the skin thickens
-        float rib = pow(0.5 + 0.5 * cos(a * 32.0), 14.0) * 0.6 + pow(0.5 + 0.5 * cos(a * 16.0 + 3.1416), 30.0), down = smoothstep(0.3, 1.0, s);
+        float rib = pow(max(0.5 + 0.5 * cos(a * 32.0), 0.0), 14.0) * 0.6 + pow(max(0.5 - 0.5 * cos(a * 16.0), 0.0), 30.0), down = smoothstep(0.3, 1.0, s);
         c = vC * (0.035 + 0.62 * edge + 0.3 * rib * down * down + 0.22 * smoothstep(0.86, 1.0, s));
         // the crown of the tree shining on wet skin
         vec3 l = normalize(vec3(0.5, 0.75, 0.55)); float shine = f > 0.0 ? pow(max(dot(n, normalize(l + v)), 0.0), 46.0) : 0.0;
         c += (vC * 0.5 + vec3(0.35) * max(vC.r, max(vC.g, vC.b))) * shine * 0.9;
       }
-      o = vec4(c * near, 0.0);
+      o = vec4(max(c * near, 0.0), 0.0);
     }`;
 
   // Points of light: 0 tips of the lines, 1 slow signals, 2 motes in the air, 3 dashes, each a string of 80 that dwindles behind
@@ -487,7 +487,8 @@
     out vec2 vUv; void main() { vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1); vUv = q * 2.0; gl_Position = vec4(q * 4.0 - 1.0, 0.0, 1.0); }`;
   const BLUR_FS = `#version 300 es
     precision highp float; in vec2 vUv; uniform sampler2D uTex; uniform vec2 uStep; uniform float uCut; out vec4 o;
-    vec3 tap(vec2 d) { vec3 c = texture(uTex, vUv + d * uStep).rgb; return uCut > 0.0 ? c * smoothstep(uCut * 0.4, uCut * 1.6, max(c.r, max(c.g, c.b))) : c; }
+    // held within bounds, so that one bad pixel can't spread into a black square
+    vec3 tap(vec2 d) { vec3 c = min(max(texture(uTex, vUv + d * uStep).rgb, 0.0), 64.0); return uCut > 0.0 ? c * smoothstep(uCut * 0.4, uCut * 1.6, max(c.r, max(c.g, c.b))) : c; }
     void main() { o = vec4(tap(vec2(0.0)) * 0.227 + (tap(vec2(1.385)) + tap(vec2(-1.385))) * 0.316 + (tap(vec2(3.231)) + tap(vec2(-3.231))) * 0.0703, 1.0); }`;
   const FINAL_FS = `#version 300 es
     precision highp float; in vec2 vUv; uniform sampler2D uTex, uNear, uFar; uniform vec4 uFloor, uRoom, uRing[${FALLS}]; uniform float uTime; out vec4 o;
@@ -520,7 +521,7 @@
       return c / 7.0 * near * (0.75 + 0.25 * ripple + 0.5 * shake) + rings;
     }
     void main() {
-      vec3 c = texture(uTex, vUv).rgb + texture(uNear, vUv).rgb * 0.75 + texture(uFar, vUv).rgb * 0.45 + floorLight() * 0.9;
+      vec3 c = min(max(texture(uTex, vUv).rgb, 0.0), 64.0) + texture(uNear, vUv).rgb * 0.75 + texture(uFar, vUv).rgb * 0.45 + floorLight() * 0.9;
       // where many lines meet the light turns hot, toward a pale tint of its colour
       float m = max(c.r, max(c.g, c.b)); c = mix(c, vec3(m), smoothstep(1.0, 6.0, m) * 0.5);
       c = 1.0 - exp(-c * 1.5); c = pow(c, vec3(1.0 / 1.65));
@@ -814,12 +815,12 @@
       else if (e.key === "ArrowLeft" || e.key === "ArrowDown") { e.preventDefault(); scrubTo(hour - by); }
     });
   }
-  // The clock is a pill, and the scrubber pops out above it.
+  // On phones the panel folds into a pill showing the time, like Koi Valley's clock.
   const panel = document.querySelector(".mi-panel"), toggle = document.getElementById("mi-toggle");
   const openPanel = (open) => { panel.classList.toggle("open", open); toggle.setAttribute("aria-expanded", String(open)); };
   if (panel && toggle) {
-    toggle.addEventListener("click", () => openPanel(!panel.classList.contains("open")));
-    panel.addEventListener("keydown", (e) => { if (e.key === "Escape") { openPanel(false); toggle.focus(); } });
+    toggle.addEventListener("click", () => { if (innerWidth <= 600) openPanel(!panel.classList.contains("open")); });
+    panel.addEventListener("keydown", (e) => { if (e.key === "Escape" && panel.classList.contains("open")) { openPanel(false); toggle.focus(); } });
   }
 
   let last = 0, time = parseFloat(params.get("t")) || 0;
