@@ -223,7 +223,7 @@ body {
   }
   /* narrow enough to leave the person in view while the day runs past */
   .mi-panel.open {
-    width: 232px;
+    width: 220px;
     padding: 12px 14px 14px;
   }
   .mi-panel.open .time {
