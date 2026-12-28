@@ -201,22 +201,63 @@ body {
   .mi-panel {
     right: 16px;
   }
-  /* there is only room for the clock, so the way back moves into the panel */
-  .mi-panel > .mi-back {
-    display: none;
-  }
-  .mi-more .mi-back {
-    display: flex;
-    padding-right: 14px;
-    background: none;
-  }
-  /* narrow enough to leave the person in view while the day runs past */
+  /* there is only room for the clock, so the way back moves in with the scrubber, and the pill itself opens into the card */
+  .mi-panel > .mi-back,
   .mi-more {
-    left: auto;
-    width: 220px;
+    display: none;
   }
   .mi-pill .phase {
     min-width: 0;
+  }
+  /* no wider than the pill, so that it stays clear of the title and the person */
+  .mi-panel.open {
+    box-sizing: border-box;
+    width: 184px;
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px 12px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--veil);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+  .mi-panel.open .mi-pill {
+    height: auto;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+  }
+  .mi-panel.open .time {
+    font-size: 16px;
+    line-height: 1.2;
+  }
+  .mi-panel.open .phase {
+    margin-left: auto;
+  }
+  .mi-panel.open .mi-more {
+    position: static;
+    display: grid;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .mi-more .mi-back {
+    display: flex;
+    height: 30px;
+    margin-top: 4px;
+    padding-right: 14px;
+    background: none;
+  }
+}
+@media (max-width: 340px) {
+  .mi-head h1 {
+    font-size: 22px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -361,22 +361,23 @@
     ${GLSL_LINES} ${GLSL_JELLY}
     uniform vec2 uView; uniform float uWidth;
     out vec3 vC; out float vV;
-    vec3 body(int l, float s, float r, float h) {
+    vec3 body(int j, int l, float s, float r, float h) {
+      float t = uTime + float(j) * 2.3; // each in its own time, or all their threads would trail to the same side at once
       if (l == 0) return bell(s * ${TAU}, 1.0, h);
       if (l < 37) {
         float a = (float(l) - 1.0 + 0.8 * r) / 36.0 * ${TAU}, sway = s * (0.1 + 0.42 * s); vec3 p = bell(a, 1.0, h);
         p.xz *= mix(1.0, 0.55, s); p.y -= (1.6 + 3.4 * r * r) * s * (1.0 - 0.08 * stroke(h - 0.5 * s));
-        return p + sway * vec3(sin(s * 4.2 - uTime * 0.7 + a * 0.6 + r * 2.0), 0.0, cos(s * 3.4 - uTime * 0.6 + r * 5.0));
+        return p + sway * vec3(sin(s * 4.2 - t * 0.7 + a * 0.6 + r * 2.0), 0.0, cos(s * 3.4 - t * 0.6 + r * 5.0));
       }
       // four ruffled arms, each a ribbon of eight threads that ripple one after the other
       int n = l - 37; float a = float(n / 8) * 1.5708 + 0.5 + s * 1.6, i = (float(n % 8) - 3.5) / 3.5, span = 2.5 + 0.7 * sin(float(n / 8) * 2.3);
-      float wide = (0.05 + 0.13 * sin(min(s * 3.6, 1.5708))) * (1.0 - 0.75 * s), frill = sin(s * 24.0 - uTime * 0.9 + float(n / 8) * 1.7 + abs(i) * 1.2);
+      float wide = (0.05 + 0.13 * sin(min(s * 3.6, 1.5708))) * (1.0 - 0.75 * s), frill = sin(s * 24.0 - t * 0.9 + float(n / 8) * 1.7 + abs(i) * 1.2);
       vec3 out1 = vec3(cos(a), 0.0, sin(a)), side = vec3(-sin(a), 0.0, cos(a));
       vec3 p = out1 * (0.15 + 0.1 * s + 0.09 * frill * abs(i) * (1.0 - 0.6 * s)) + side * wide * i * (1.0 + 0.25 * frill);
       p.y = 0.42 - span * s - 0.04 * frill * abs(i);
-      return p + 0.34 * s * s * vec3(sin(s * 3.0 - uTime * 0.6), 0.0, cos(s * 2.6 - uTime * 0.5));
+      return p + 0.34 * s * s * vec3(sin(s * 3.0 - t * 0.6), 0.0, cos(s * 2.6 - t * 0.5));
     }
-    vec3 swim(int j, int l, float s, float r) { return uJelly[j].xyz + lean(j, body(l, s, r, uSwim[j].x)) * uJelly[j].w; }
+    vec3 swim(int j, int l, float s, float r) { return uJelly[j].xyz + lean(j, body(j, l, s, r, uSwim[j].x)) * uJelly[j].w; }
     void main() {
       int j = gl_InstanceID / ${JELLY_LINES}, l = gl_InstanceID % ${JELLY_LINES}, k = gl_VertexID >> 1; float side = float(gl_VertexID & 1) * 2.0 - 1.0, e = 1.0 / ${(JELLY_POINTS - 1).toFixed(1)};
       float s = min(float(k) * e, 1.0), r = hash(float(gl_InstanceID) + 0.31); vec3 p = swim(j, l, s, r);
@@ -655,15 +656,15 @@
   }
 
   // Two to each side of the trunk, a larger and a smaller one. Each jellyfish climbs slowly out of the dark, behind the
-  // tree, and is gone before it gets to the crown.
+  // tree, on a heading of its own, and is gone before it gets to the crown.
   const jelly = new Float32Array(JELLIES * 4), swim = new Float32Array(JELLIES * 4);
   function drift(time) {
     const narrow = V.tall, gap = V.trunk - V.person;
-    [[0.76, 0.52, -2.4, 96, 0.26, 0.5], [1.55, 0.44, -3.4, 84, 0.72, 0.12], [0.95, 0.3, -4.4, 110, 0.55, 0.86], [1.34, 0.32, -4.2, 102, 0.42, 0.3]].forEach(([x, size, z, lasts, start, hue], j) => {
+    [[0.76, 0.52, -2.4, 96, 0.26, 0.5, 0.5], [1.55, 0.44, -3.4, 84, 0.72, 0.12, 0.44], [0.95, 0.3, -4.4, 110, 0.55, 0.86, -0.04], [1.34, 0.32, -4.2, 102, 0.42, 0.3, -0.3]].forEach(([x, size, z, lasts, start, hue, way], j) => {
       const q = time / lasts + start, n = Math.floor(q), p = q - n, own = rng(n * 7 + j + 1), h = time / (4 + size * 1.6) + j * 0.37, f = h - Math.floor(h);
-      const at = V.person + gap * (x + (own() - 0.5) * 0.06), y = mix(V.ground + 0.2, V.crown - 0.2, p), lean = (own() - 0.5) * 0.5 + 0.1 * Math.sin(time * 0.11 + j * 2);
+      const at = V.person + gap * (x + (own() - 0.5) * 0.06), y = mix(V.ground + 0.2, V.crown - 0.2, p), lean = way + (own() - 0.5) * 0.16 + 0.06 * Math.sin(time * 0.11 + j * 2);
       // each stroke carries it a little way up, and it sinks back slightly before the next
-      jelly.set([at - lean * (p - 0.5) * 2.5 * (1 - 0.6 * narrow) + 0.18 * Math.sin(time * 0.13 + j), y + 0.13 * size * (smooth(0.05, 0.45, f) - f), z, size * mix(1, 0.72, narrow)], j * 4);
+      jelly.set([at - lean * (p - 0.5) * 4.5 * (1 - 0.6 * narrow) + 0.18 * Math.sin(time * 0.13 + j), y + 0.13 * size * (smooth(0.05, 0.45, f) - f), z, size * mix(1, 0.72, narrow)], j * 4);
       swim.set([h, smooth(0, 0.14, p) * smooth(1, 0.84, p) * [1, 0.8, 0.55, 0.6][j], hue + n * 0.29 - time * 0.004, lean], j * 4);
     });
   }
