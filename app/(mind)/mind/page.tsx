@@ -18,7 +18,7 @@ export default function Mind() {
         <button className="mi-pill" id="mi-toggle" type="button" aria-expanded="false" aria-controls="mi-more">
           <span className="time">--:--</span>
           <span className="phase">Night</span>
-          <span className="close">Just the tree</span>
+          <span className="close">Hide the clock</span>
           <span className="chev" aria-hidden="true" />
         </button>
         <div className="mi-more" id="mi-more">
