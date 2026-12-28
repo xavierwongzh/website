@@ -288,7 +288,7 @@
 
   // How many lights can be falling at once, jellyfish swimming, lines in each jellyfish, points along each of those, and how finely
   // its bell is cut, round and down.
-  const FALLS = 6, JELLIES = 3, JELLY_LINES = 69, JELLY_POINTS = 64, SKIN_ROUND = 64, SKIN_DOWN = 24;
+  const FALLS = 6, JELLIES = 4, JELLY_LINES = 69, JELLY_POINTS = 64, SKIN_ROUND = 64, SKIN_DOWN = 24;
 
   // Six colours and round again; which six depends on the hour (see hues).
   const GLSL_WHEEL = `uniform vec3 uWheel[6];
@@ -654,16 +654,17 @@
     if ((hold -= dt) < 0) { letGo(); hold = 5 + Math.random() * 6; }
   }
 
-  // Each jellyfish climbs slowly out of the dark, behind the tree, and is gone before it gets to the crown.
+  // Two to each side of the trunk, a larger and a smaller one. Each jellyfish climbs slowly out of the dark, behind the
+  // tree, and is gone before it gets to the crown.
   const jelly = new Float32Array(JELLIES * 4), swim = new Float32Array(JELLIES * 4);
   function drift(time) {
     const narrow = V.tall, gap = V.trunk - V.person;
-    [[0.76, 0.52, -2.4, 96, 0.26, 0.5], [1.55, 0.44, -3.4, 84, 0.72, 0.12], [0.95, 0.3, -4.4, 110, 0.55, 0.86]].forEach(([x, size, z, lasts, start, hue], j) => {
+    [[0.76, 0.52, -2.4, 96, 0.26, 0.5], [1.55, 0.44, -3.4, 84, 0.72, 0.12], [0.95, 0.3, -4.4, 110, 0.55, 0.86], [1.34, 0.32, -4.2, 102, 0.42, 0.3]].forEach(([x, size, z, lasts, start, hue], j) => {
       const q = time / lasts + start, n = Math.floor(q), p = q - n, own = rng(n * 7 + j + 1), h = time / (4 + size * 1.6) + j * 0.37, f = h - Math.floor(h);
       const at = V.person + gap * (x + (own() - 0.5) * 0.06), y = mix(V.ground + 0.2, V.crown - 0.2, p), lean = (own() - 0.5) * 0.5 + 0.1 * Math.sin(time * 0.11 + j * 2);
       // each stroke carries it a little way up, and it sinks back slightly before the next
       jelly.set([at - lean * (p - 0.5) * 2.5 * (1 - 0.6 * narrow) + 0.18 * Math.sin(time * 0.13 + j), y + 0.13 * size * (smooth(0.05, 0.45, f) - f), z, size * mix(1, 0.72, narrow)], j * 4);
-      swim.set([h, smooth(0, 0.14, p) * smooth(1, 0.84, p) * [1, 0.8, 0.55][j], hue + n * 0.29 - time * 0.004, lean], j * 4);
+      swim.set([h, smooth(0, 0.14, p) * smooth(1, 0.84, p) * [1, 0.8, 0.55, 0.6][j], hue + n * 0.29 - time * 0.004, lean], j * 4);
     });
   }
 
@@ -815,7 +816,7 @@
       else if (e.key === "ArrowLeft" || e.key === "ArrowDown") { e.preventDefault(); scrubTo(hour - by); }
     });
   }
-  // The clock is a pill that opens into the card with the scrubber.
+  // The clock is a pill, and the scrubber pops out above it.
   const panel = document.querySelector(".mi-panel"), toggle = document.getElementById("mi-toggle");
   const openPanel = (open) => { panel.classList.toggle("open", open); toggle.setAttribute("aria-expanded", String(open)); };
   if (panel && toggle) {
