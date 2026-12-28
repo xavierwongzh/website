@@ -770,7 +770,7 @@
 
   /* ── the panel: the same clock and scrubber as Koi Valley and the other pages ─ */
 
-  const timeEl = document.getElementById("mi-time"), phaseEl = document.getElementById("mi-phase"), slider = document.getElementById("mi-hour");
+  const timeEls = document.querySelectorAll(".mi-panel .time"), phaseEls = document.querySelectorAll(".mi-panel .phase"), slider = document.getElementById("mi-hour");
   function phaseOf(h) {
     if (h < 5) return "Deep night"; if (h < 6.3) return "Before dawn"; if (h < 8) return "Sunrise";
     if (h < 11.5) return "Morning"; if (h < 14.5) return "Midday"; if (h < 17.3) return "Afternoon";
@@ -782,8 +782,8 @@
   function setHour(h) {
     hour = ((h % 24) + 24) % 24;
     const hh = Math.floor(hour), mm = Math.floor((hour - hh) * 60);
-    if (timeEl) timeEl.textContent = String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
-    if (phaseEl) phaseEl.textContent = phaseOf(hour);
+    for (const el of timeEls) el.textContent = String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
+    for (const el of phaseEls) el.textContent = phaseOf(hour);
     if (slider) slider.value = hour.toFixed(2);
   }
   function scrubTo(h) { live = false; tween = null; lastScrub = performance.now(); setHour(h); }
@@ -818,7 +818,7 @@
       else if (e.key === "ArrowLeft" || e.key === "ArrowDown") { e.preventDefault(); scrubTo(hour - by); }
     });
   }
-  // The clock is a pill that opens into a card with the scrubber in it.
+  // The clock is a pill that opens a card with the scrubber in it.
   const panel = document.querySelector(".mi-panel"), toggle = document.getElementById("mi-toggle");
   const openPanel = (open) => { panel.classList.toggle("open", open); toggle.setAttribute("aria-expanded", String(open)); };
   if (panel && toggle) {

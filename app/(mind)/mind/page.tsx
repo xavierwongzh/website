@@ -16,11 +16,16 @@ export default function Mind() {
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         <a className="mi-back" href="/">&larr; Back to Koi Valley</a>
         <button className="mi-pill" id="mi-toggle" type="button" aria-expanded="false" aria-controls="mi-more">
-          <span className="time" id="mi-time">--:--</span>
-          <span className="phase" id="mi-phase">Night</span>
+          <span className="time">--:--</span>
+          <span className="phase">Night</span>
+          <span className="close">Just the tree</span>
           <span className="chev" aria-hidden="true" />
         </button>
         <div className="mi-more" id="mi-more">
+          <div className="now">
+            <span className="time">--:--</span>
+            <span className="phase">Night</span>
+          </div>
           <label htmlFor="mi-hour">Scrub the day</label>
           <input id="mi-hour" type="range" min="0" max="23.99" step="0.05" defaultValue="12" />
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
