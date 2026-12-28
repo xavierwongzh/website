@@ -99,15 +99,15 @@
     const wayTo = (end) => { const way = []; for (let n = end; n; n = n.from) way.push(n); return way.reverse(); };
 
     /* the roots: a bonsai's, a handful of strong ones that arch out from the trunk and close over a rock that isn't there */
-    const room = Math.min(1, (tx - V.person) / 6), ends = [];
+    const room = Math.min(1, (tx - V.person) / 5.2), ends = [];
     const grow = (from, dir, reach, drop, start, forks) => {
       // out over the shoulder of the rock, then down its side, never quite straight
-      const steps = 24, seed = R() * 99, p0 = from.p, at0 = [Math.sin(start * 1.5), Math.pow(start, 1.45)];
+      const steps = 18, seed = R() * 99, p0 = from.p, at0 = [Math.sin(start * 1.5), Math.pow(start, 1.45)];
       let n = from;
       for (let k = 1; k <= steps; k++) {
-        const t = mix(start, 1, k / steps), out = (Math.sin(t * 1.5) - at0[0]) * reach, down = (Math.pow(t, 1.45) - at0[1]) * drop, loose = smooth(0, 0.35, k / steps), bend = loose * 0.42 * noise1(t * 6.5, seed);
-        n = node([p0[0] + dir[0] * out - dir[1] * bend + loose * 0.16 * noise1(t * 7.5, seed + 21), p0[1] - down + loose * 0.24 * noise1(t * 7, seed + 7), p0[2] + dir[1] * out + dir[0] * bend], n);
-        if (forks > 0 && k === [0, 12, 6][forks]) {
+        const t = mix(start, 1, k / steps), out = (Math.sin(t * 1.5) - at0[0]) * reach, down = (Math.pow(t, 1.45) - at0[1]) * drop, loose = smooth(0, 0.35, k / steps), bend = loose * 0.42 * noise1(t * 5, seed);
+        n = node([p0[0] + dir[0] * out - dir[1] * bend + loose * 0.16 * noise1(t * 6, seed + 21), p0[1] - down + loose * 0.24 * noise1(t * 5.5, seed + 7), p0[2] + dir[1] * out + dir[0] * bend], n);
+        if (forks > 0 && k === [0, 9, 5][forks]) {
           const a = (R() < 0.5 ? -1 : 1) * (0.55 + 0.5 * R());
           grow(n, [dir[0] * Math.cos(a) - dir[1] * Math.sin(a), dir[0] * Math.sin(a) + dir[1] * Math.cos(a)], reach * (0.7 + 0.3 * R()), drop * (0.75 + 0.35 * R()), t, forks - 1);
           forks--;
@@ -116,13 +116,13 @@
       ends.push(n);
     };
     const hub = node(axis(0), null);
-    for (const [a, reach, drop] of [[3.05, 3.9, 2.0], [2.5, 2.7, 2.45], [1.9, 1.4, 2.1], [1.1, 1.7, 2.5], [0.5, 3.1, 2.3], [0.0, 4.1, 1.7], [-2.5, 2.8, 1.5]]) {
-      grow(hub, [Math.cos(a), Math.sin(a)], reach * room, drop, 0, tall > 0.5 ? 1 : 2);
+    for (const [a, reach, drop] of [[3.05, 3.3, 1.35], [2.5, 2.3, 1.95], [1.9, 1.2, 1.7], [1.1, 1.5, 2.1], [0.5, 2.7, 1.8], [0.0, 3.5, 1.15], [-2.5, 2.4, 1.0]]) {
+      grow(hub, [Math.cos(a), Math.sin(a)], reach * room, drop * mix(1, 1.17, tall), 0, tall > 0.5 ? 1 : 2);
     }
     // Lines set off all along a root, not only from its end, so it thins toward the tip.
     const rootPick = [];
     for (let i = 0; i < N; i++) {
-      const way = wayTo(ends[i % ends.length]), n = way[Math.max(2, Math.ceil((way.length - 1) * (0.14 + 0.86 * Math.pow(R(), 0.75))))];
+      const way = wayTo(ends[i % ends.length]), n = way[Math.max(2, Math.ceil((way.length - 1) * (0.12 + 0.88 * Math.pow(R(), 0.8))))];
       rootPick.push(n); for (let q = n; q; q = q.from) q.load++;
     }
     const roots = new Set(nodes);
