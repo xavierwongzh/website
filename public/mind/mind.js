@@ -31,8 +31,8 @@
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const canvas = document.getElementById("mind");
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance" });
-  // Without WebGL 2 the page keeps the still picture that the stylesheet puts behind the canvas.
-  if (!gl) { canvas.style.display = "none"; return; }
+  // Without WebGL 2 the page is a still picture of the tree, with no clock to turn.
+  if (!gl) { document.documentElement.classList.add("still"); return; }
 
   let W = 0, H = 0, DPR = 1;
 

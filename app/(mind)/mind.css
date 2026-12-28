@@ -26,6 +26,10 @@ body {
   display: block;
   touch-action: none;
 }
+/* for a browser that can't draw the tree */
+.still #mind {
+  background: url("/mind/still.jpg") 78% 100% / cover;
+}
 
 .mi-head {
   position: fixed;
@@ -288,6 +292,25 @@ body {
   .mi-head h1 {
     font-size: 22px;
   }
+}
+/* a phone on its side: the words keep below the person's feet */
+@media (max-height: 500px) {
+  .mi-head {
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  .mi-head h1 {
+    font-size: 20px;
+  }
+  .mi-head p {
+    margin-top: 3px;
+    font-size: 10px;
+  }
+}
+.still .mi-pill {
+  display: none;
+}
+.still .mi-panel > .mi-back {
+  display: flex;
 }
 @media (prefers-reduced-motion: reduce) {
   .mi-panel.open,
