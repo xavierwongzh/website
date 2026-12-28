@@ -46,7 +46,7 @@
     const height = mix(10.4, 11.6, tall), bottom = mix(-1.35, -2.0, tall), half = (height * aspect) / 2;
     return {
       half, bottom, top: bottom + height, tall,
-      trunk: half * mix(0.44, 0.36, tall), foot: mix(1.35, 1.2, tall),
+      trunk: half * mix(0.44, 0.36, tall), foot: mix(1.05, 0.8, tall),
       person: -half * mix(0.7, 0.64, tall),
       size: 0.74,
       lines: Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), Math.round(mix(9000, 4600, smooth(1100, 420, W)))),
@@ -66,11 +66,11 @@
     const R = rng(20261229), { trunk: tx, foot, half, tall, top } = V;
     const N = V.lines, M = V.points;
     V.links = Math.round(N * 0.06);
-    const axis = (y) => [tx + 0.2 * Math.sin(y * 0.8 + 0.3) - 0.05 * y, foot + y, 0.12 * Math.sin(y * 0.9)];
+    const axis = (y) => [tx + 0.3 * Math.sin(y * 0.95 + 0.2) - 0.07 * y, foot + y, 0.12 * Math.sin(y * 0.9)];
     let nodes = [];
     const node = (p, from) => { const n = { p, from, kids: 0, load: 0, way: from ? from.way + dist(p, from.p) : 0 }; if (from) from.kids++; nodes.push(n); return n; };
-    // Joins the points on, nearest first. `sag` bends the long steps a little, up in the crown and down in the roots.
-    const join = (spots, open, sag) => {
+    // Joins the points on, nearest first. Long steps arch up a little.
+    const join = (spots, open) => {
       spots.sort((a, b) => a[1] - b[1]);
       for (const [p] of spots) {
         let best = null, bc = 1e9;
@@ -79,13 +79,13 @@
           const d = dist(p, q.p);
           if (d > bc) continue;
           // turning back toward the trunk is dear, so routes keep running outward
-          const c = d + 0.4 * q.way + ((q.p[1] - p[1]) * sag > 0.9 ? 0.4 : 0);
+          const c = d + 0.4 * q.way + (q.p[1] > p[1] + 0.9 ? 0.4 : 0);
           if (c < bc) { bc = c; best = q; }
         }
         // long steps get points of their own, so later branches can leave from the middle
         const d = dist(p, best.p), k = Math.floor(d / 0.42);
         let at = best;
-        for (let i = 1; i <= k; i++) { const t = i / (k + 1); at = node([mix(best.p[0], p[0], t), mix(best.p[1], p[1], t) + sag * 0.03 * d * Math.sin(t * Math.PI), mix(best.p[2], p[2], t)], at); }
+        for (let i = 1; i <= k; i++) { const t = i / (k + 1); at = node([mix(best.p[0], p[0], t), mix(best.p[1], p[1], t) + 0.03 * d * Math.sin(t * Math.PI), mix(best.p[2], p[2], t)], at); }
         node(p, at);
       }
     };
@@ -97,30 +97,46 @@
     };
     const wayTo = (end) => { const way = []; for (let n = end; n; n = n.from) way.push(n); return way.reverse(); };
 
-    /* the roots: the same wiring upside down, spreading out under the trunk and hanging into nothing */
-    const reachL = Math.min(5.2, (tx - V.person) * mix(0.62, 0.5, tall)), reachR = 5.4, deep = foot - V.bottom + 0.5, hang = [];
-    node(axis(0), null);
-    for (let tries = 0, want = tall > 0.5 ? 170 : 380; hang.length < want && tries < 20000; tries++) {
-      const u = R() * 2 - 1, v = R(), w = R() * 2 - 1, r2 = u * u + v * v + w * w;
-      if (r2 > 1 || r2 < 0.05) continue;
-      const p = [tx + u * (u < 0 ? reachL : reachR), foot - 0.45 - v * deep - 1.3 * u * u, w * 2.4];
-      if (noise1(p[0] * 1.3 + 2 * noise1(p[1], 71), 41) < -0.25) continue;
-      hang.push([p, dist(p, axis(0))]);
+    /* the roots: a bonsai's, a handful of strong ones that arch out from the trunk and close over a rock that isn't there */
+    const room = Math.min(1, (tx - V.person) / 5.2), low = foot - V.bottom, ends = [];
+    const grow = (from, dir, reach, drop, start, forks) => {
+      // out over the shoulder of the rock, then down its side, never quite straight
+      const steps = 18, seed = R() * 99, p0 = from.p, at0 = [Math.sin(start * 1.5), Math.pow(start, 1.45)];
+      let n = from;
+      for (let k = 1; k <= steps; k++) {
+        const t = mix(start, 1, k / steps), out = (Math.sin(t * 1.5) - at0[0]) * reach, down = (Math.pow(t, 1.45) - at0[1]) * drop, loose = smooth(0, 0.35, k / steps), bend = loose * 0.42 * noise1(t * 5, seed);
+        n = node([p0[0] + dir[0] * out - dir[1] * bend + loose * 0.16 * noise1(t * 6, seed + 21), p0[1] - down + loose * 0.24 * noise1(t * 5.5, seed + 7), p0[2] + dir[1] * out + dir[0] * bend], n);
+        if (forks > 0 && k === [0, 9, 5][forks]) {
+          const a = (R() < 0.5 ? -1 : 1) * (0.55 + 0.5 * R());
+          grow(n, [dir[0] * Math.cos(a) - dir[1] * Math.sin(a), dir[0] * Math.sin(a) + dir[1] * Math.cos(a)], reach * (0.7 + 0.3 * R()), drop * (0.75 + 0.35 * R()), t, forks - 1);
+          forks--;
+        }
+      }
+      ends.push(n);
+    };
+    const hub = node(axis(0), null);
+    for (const [a, reach, drop] of [[3.05, 3.3, 1.35], [2.5, 2.3, 1.95], [1.9, 1.2, 1.7], [1.1, 1.5, 2.1], [0.5, 2.7, 1.8], [0.0, 3.5, 1.15], [-2.5, 2.4, 1.0]]) {
+      grow(hub, [Math.cos(a), Math.sin(a)], reach * room, drop * low / 2.4, 0, tall > 0.5 ? 1 : 2);
     }
-    join(hang, () => true, -1);
-    const rootPick = deal();
+    // Lines set off all along a root, not only from its end, so it thins toward the tip.
+    const rootPick = [];
+    for (let i = 0; i < N; i++) {
+      const way = wayTo(ends[i % ends.length]), n = way[Math.max(2, Math.ceil((way.length - 1) * (0.12 + 0.88 * Math.pow(R(), 0.8))))];
+      rootPick.push(n); for (let q = n; q; q = q.from) q.load++;
+    }
+    const roots = new Set(nodes);
     // so that lines keep to their own side: the roots in order from left to right, to be dealt out loosely in that order
     rootPick.sort((a, b) => a.p[0] - b.p[0]);
 
     /* the trunk, then the crown */
     nodes = [];
     let n0 = null;
-    const split = 2.5;
-    for (let y = 0; y <= 4.68; y += 0.234) n0 = node(axis(y), n0);
+    const split = 3.3;
+    for (let y = 0; y <= 5.72; y += 0.26) n0 = node(axis(y), n0);
     const stem = new Set(nodes);
 
     /* scatter the crown: a broad dome, reaching out to the left, hollow underneath, broken into clumps */
-    const base = foot + 2.75, peak = top + 0.35, left = tx + half * mix(1.0, 1.25, tall), right = half * mix(1.15, 1.5, tall) - tx;
+    const base = foot + 3.55, peak = top + 0.8, left = tx + half * mix(1.03, 1.25, tall), right = half * mix(1.15, 1.5, tall) - tx;
     const clump = (p) => noise1(p[0] * 0.95 + 3.1 * noise1(p[1] * 0.7, 3), 11) * 0.5 + noise1(p[1] * 1.3 + 2.0 * noise1(p[0] * 0.6 + p[2], 5), 23) * 0.5;
     const spots = [];
     const want = tall > 0.5 ? 800 : 2100;
@@ -128,14 +144,14 @@
       const u = R() * 2 - 1, v = R(), w = R() * 2 - 1, r2 = u * u + v * v + w * w;
       if (r2 > 1 || r2 < 0.12) continue;
       // toward the person the crown runs out thinner, like the tip of a leaf held up over them
-      const s = Math.max(0, -u), slim = mix(1, 0.5, smooth(0.05, 0.9, s));
-      if (R() < 0.35 * smooth(0.3, 1, s)) continue;
-      const droop = (u < 0 ? 0.95 : 1.15) * u * u;
-      const p = [tx + u * (u < 0 ? left : right), base + v * slim * (peak - base) - droop * (1 - v) + 0.42 * s, w * 3 * slim];
+      const s = Math.max(0, -u), slim = mix(1, 0.7, smooth(0.1, 0.95, s));
+      if (R() < 0.2 * smooth(0.3, 1, s)) continue;
+      const droop = (u < 0 ? 0.8 : 1.15) * u * u;
+      const p = [tx + u * (u < 0 ? left : right), base + v * slim * (peak - base) - droop * (1 - v) + 0.5 * s, w * 3 * slim];
       if (clump(p) < -0.16 + 0.1 * r2) continue;
-      spots.push([p, Math.hypot(p[0] - tx, p[1] - foot - 3.3, p[2])]);
+      spots.push([p, Math.hypot(p[0] - tx, p[1] - foot - 4.1, p[2])]);
     }
-    join(spots, (q) => q.p[1] > foot + split || !stem.has(q), 1);
+    join(spots, (q) => q.p[1] > foot + split || !stem.has(q));
     const pick = deal();
     const order = Array.from({ length: N }, (_, i) => [pick[i].p[0] + (R() - 0.5) * 9, i]).sort((a, b) => a[0] - b[0]), rootOf = [];
     order.forEach(([, i], k) => { rootOf[i] = rootPick[k]; });
@@ -159,11 +175,11 @@
         const a0 = R() * TAU, rho = Math.pow(R(), 0.42), lift = (R() * 2 - 1) * 0.8, turn = 0.5 + (R() - 0.5) * 1.5;
         const at = (n) => {
           const y = n.p[1] - foot, inTrunk = stem.has(n) && y < split, a = a0 + turn * clamp(y, -2, 5) * 0.5;
-          const r = rho * (wide * Math.sqrt(n.load) * (inTrunk ? 1 + 0.9 * Math.exp(-y / 0.5) + 0.4 * Math.exp(-y / 1.6) : 1) + 0.03 + 0.15 * smooth(160, 4, n.load));
+          const r = rho * (wide * Math.sqrt(n.load) * (inTrunk ? 1 + 0.55 * Math.exp(-y / 0.5) + 0.6 * Math.exp(-y / 1.9) : 1) + 0.03 + (roots.has(n) ? 0.03 : 0.15) * smooth(160, 4, n.load));
           return [n.p[0] + Math.cos(a) * r, n.p[1] + (inTrunk ? 0 : lift * r), n.p[2] + Math.sin(a) * r];
         };
         // a root ends in a loose thread that sinks and fades
-        const tip = at(root[0]), before = at(root[Math.min(3, root.length - 1)]), out = norm(add(tip, before, -1)), fall = 0.3 + 1.1 * R() * R(), sx = R() - 0.5, sz = R() - 0.5;
+        const tip = at(root[0]), before = at(root[Math.min(3, root.length - 1)]), out = norm(add(tip, before, -1)), fall = rootOf[i].kids ? 0.1 : 0.15 + 0.5 * R() * R(), sx = R() - 0.5, sz = R() - 0.5;
         for (let k = 4; k > 0; k--) { const t = k / 4; pts.push([tip[0] + (out[0] * 0.5 + sx * t) * fall * t, tip[1] + (out[1] * 0.5 - 0.7 * t) * fall * t, tip[2] + (out[2] * 0.5 + sz * t) * fall * t]); }
         for (const n of root) pts.push(at(n));
         for (const n of way) pts.push(at(n));
@@ -313,7 +329,7 @@
       float light = quiet * 0.9;
       if (fires(line)) { float h = signal(line) - s; light += h > 0.0 ? 1.5 * exp(-h * 26.0) : 1.5 * exp(h * 400.0); }
       float root = smoothstep(0.0, 0.16, s);  // the roots fade away toward their ends
-      vC = colour(line) * light * depth(p.z) * mix(0.12, 1.0, root);
+      vC = colour(line) * light * depth(p.z) * mix(0.05, 1.0, root);
     }`;
   const LINE_FS = `#version 300 es
     precision highp float; in vec3 vC; in float vV; out vec4 o;
@@ -533,7 +549,7 @@
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
     u = bind(G.dot, time);
     gl.uniform1f(u.uScale, DPR); gl.uniform3f(u.uRoom, V.half, V.top, V.bottom);
-    [V.lines * share, V.lines * share, W < 700 ? 60 : 130, DASHES * 80].forEach((n, kind) => {
+    [V.lines * share, V.lines * share, W < 700 ? 70 : 170, DASHES * 80].forEach((n, kind) => {
       if (kind === 3) gl.disable(gl.DEPTH_TEST);  // a dash shows through the lines in front of it
       gl.uniform1i(u.uKind, kind); gl.drawArrays(gl.POINTS, 0, Math.round(n));
     });
@@ -563,7 +579,7 @@
     gl.uniform4f(u.uRoom, -V.half, V.bottom, 2 * V.half, V.top - V.bottom); gl.uniform1f(u.uTime, time);
     // height of its far edge, how much empty dark the picture skips, and where along x it starts and finishes fading out
     const edge = V.person + (V.trunk - V.person) * 0.5;
-    gl.uniform4f(u.uFloor, params.get("floor") === "0" ? -99 : 0.42, 2.3, V.person - 0.35 * (edge - V.person), edge);
+    gl.uniform4f(u.uFloor, 0.42, 2.3, V.person - 0.35 * (edge - V.person), edge);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
