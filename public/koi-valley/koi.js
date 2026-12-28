@@ -477,6 +477,9 @@ const CAVE = (() => {
   return { x, y, out: [Math.cos(a), Math.sin(a)], tan: [-Math.sin(a), Math.cos(a)] };
 })();
 CAVE.h = hRaw(CAVE.x, CAVE.y);
+// the little pond lies down on the meadow below the desk, well in from the island's edge and on level ground of its own
+const MINI = { x: 6.45, y: 2.6, r: 0.4 };
+MINI.lie = hRaw(MINI.x, MINI.y); MINI.h = MINI.lie + 0.04;
 // zen garden on the right of the island
 const ZEN = { x0: 14.3, x1: 16.2, y0: 5.4, y1: 6.9 };
 ZEN.cx = (ZEN.x0 + ZEN.x1) / 2; ZEN.cy = (ZEN.y0 + ZEN.y1) / 2; ZEN.h = hRaw(ZEN.cx, ZEN.cy);
@@ -518,6 +521,7 @@ function hf(x, y) {
   const rw = runwayD(x, y); if (rw < 1.5) h = lerp(h, RUNWAY.h, smooth(1.5, 0.8, rw));
   for (const m of MARKS) { const d = Math.hypot(x - m.i - 0.5, y - m.j - 0.5); if (d < 1.05) h = lerp(h, m.flat, smooth(1.05, 0.6, d)); }
   if (NEWLAND) {
+    { const d = Math.hypot(x - MINI.x, y - MINI.y); if (d < 1.15) h = lerp(h, MINI.lie, smooth(1.15, 0.6, d)); }
     const [d, s] = climbAt(x, y), [e, u] = spurAt(x, y);
     const w = d < 0.78 && wallK(s) > 0 && sideOf(x, y, s) < 0 ? wallK(s) : 0; // behind the wall the bank falls at once
     if (d < 0.78) h = lerp(h, climbH(s) - 0.1, smooth(lerp(0.78, 0.3, w), lerp(0.34, 0.08, w), d));
@@ -1179,10 +1183,9 @@ const CODE_COLS = [[255, 170, 90], [140, 210, 255], [190, 240, 160], [240, 140, 
 // a little "</>" drifting up now and then
 function drawDeskCode(t) {
   const ph = (t * 0.0004) % 1;
-  if (ph < 0.6) { const c = P(...CW([0.1, 0, 0.95 + ph * 0.6])); ctx.font = `600 ${Math.max(8, TW * cam.zoom * 0.11) | 0}px ui-monospace, monospace`; ctx.textAlign = "center"; ctx.fillStyle = rgba(lit([255, 250, 240]), (1 - ph / 0.6) * 0.85); ctx.fillText("</>", c[0], c[1]); }
+  if (ph < 0.6) { const c = P(...CW([0.1, 0, 0.9 + ph * 0.3])); ctx.font = `600 ${Math.max(8, TW * cam.zoom * 0.11) | 0}px ui-monospace, monospace`; ctx.textAlign = "center"; ctx.fillStyle = rgba(lit([255, 250, 240]), (1 - ph / 0.6) * 0.85); ctx.fillText("</>", c[0], c[1]); }
 }
-// a little pond in front of my desk, the way into The Pond page
-const MINI = (() => { const [x, y] = CW([1.0, 0.62, 0]); return { x, y, h: CAVE.h + 0.04, r: 0.4 }; })();
+// the little pond down the slope from my desk, the way into The Pond page
 const miniRing = (r, k0) => Array.from({ length: 20 }, (_, k) => { const a = k / 20 * Math.PI * 2, w = r * (1 + 0.1 * Math.sin(a * 3 + k0) + 0.05 * Math.cos(a * 5)); return [MINI.x + Math.cos(a) * w, MINI.y + Math.sin(a) * w * 0.85]; });
 const MINI_RIM = miniRing(MINI.r, 0.7), MINI_WATER = miniRing(MINI.r * 0.8, 0.7);
 // rounded stones around the edge, drawn back to front so the near ones sit over the water
@@ -1248,11 +1251,13 @@ function goForest() {
   if (!live) q.push("hour=" + hourNow.toFixed(2));
   location.href = "/forest" + (q.length ? "?" + q.join("&") : "");
 }
+// The Mind takes its colours from the hour.
+function mindLink() { return "/mind" + (live ? "" : "?hour=" + hourNow.toFixed(2)); }
 function groveAt(x, y) { const c = P(GROVE.x, GROVE.y, GROVE.h + 0.8); return Math.hypot(c[0] - x, c[1] - y) < TW * cam.zoom * 0.9 && !occluded(GROVE.x, GROVE.y, GROVE.h + 1); }
 function miniAt(x, y) { const c = P(MINI.x, MINI.y, MINI.h); return Math.hypot(c[0] - x, c[1] - y) < TW * cam.zoom * 0.45 && !occluded(MINI.x, MINI.y, MINI.h + 0.2); }
 function caveAt(x, y) { return CAVE.sx && Math.hypot(CAVE.sx - x, CAVE.sy - y) < TW * 0.5 && !occluded(...CW([0, 0, 0.6])); }
 function visitCave() {
-  showToast(`<span><b>You found me.</b> Probably fixing a bug I wrote yesterday.</span><button class="chip" data-place="about" type="button">About me</button>`);
+  showToast(`<span><b>You found me.</b> Probably fixing a bug I wrote yesterday.</span><a class="chip" href="${mindLink()}">What's on my mind</a><button class="chip" data-place="about" type="button">About me</button>`);
 }
 // a point s along the path up to the gate, and which way it heads there
 function trailAt(s) {
@@ -3986,11 +3991,11 @@ function glNightInk(t, night, add) {
 
 // ---------- tags (HTML buttons over the scene) ----------
 const tagsEl = document.getElementById("tags");
-const TAGS = [...MARKS.map(m => ({ key: m.key, label: m.label, m })), { key: "projects", label: "Projects", pond: true }, { key: "pond", label: "The Pond", mini: true }, { key: "forest", label: "The Forest", grove: true }, { key: "swing", label: "The Swing", swing: true }];
+const TAGS = [...MARKS.map(m => ({ key: m.key, label: m.label, m })), { key: "projects", label: "Projects", pond: true }, { key: "pond", label: "The Pond", mini: true }, { key: "mind", label: "The Mind", mind: true }, { key: "forest", label: "The Forest", grove: true }, { key: "swing", label: "The Swing", swing: true }];
 for (const t of TAGS) {
   const b = document.createElement("button"); b.className = "tag-btn"; b.textContent = t.label; b.type = "button";
   // The Pond is its own page with its own root layout, so a full page load
-  b.addEventListener("click", e => { e.stopPropagation(); if (t.mini) goPond(); else if (t.grove) goForest(); else if (t.swing) goSwing(); else openPlace(t.key); });
+  b.addEventListener("click", e => { e.stopPropagation(); if (t.mini) goPond(); else if (t.mind) location.href = mindLink(); else if (t.grove) goForest(); else if (t.swing) goSwing(); else openPlace(t.key); });
   t.el = b; tagsEl.appendChild(b);
 }
 // this runs for every label each frame, so it reads the ground from a grid worked out once (-99 off the island)
@@ -4014,9 +4019,13 @@ function placeTags() {
       [x, y] = P(LAKE.cx, LAKE.cy, WATER_H + 1.1);
       hidden = occluded(LAKE.cx, LAKE.cy, WATER_H + 0.2);
     } else if (t.mini) {
-      // over the little pond in front of my desk
+      // over the little pond
       [x, y] = P(MINI.x, MINI.y, MINI.h + 0.9);
       hidden = occluded(MINI.x, MINI.y, MINI.h + 0.2);
+    } else if (t.mind) {
+      // over my head at the desk
+      [x, y] = P(...CW([0, 0, 1.34]));
+      hidden = occluded(...CW([0, 0, 0.6]));
     } else if (t.grove) {
       // above the thick grove in the wood on the right
       [x, y] = P(GROVE.x, GROVE.y, GROVE.h + 3.3);

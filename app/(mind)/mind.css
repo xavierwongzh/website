@@ -1,0 +1,320 @@
+/* The Mind keeps Koi Valley's type, but the picture is the page, so the words stay small and low. */
+:root {
+  --display: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
+  --body: "Zen Kaku Gothic New", "Hiragino Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --veil: rgba(0, 0, 0, 0.78);
+  --line: rgba(239, 230, 214, 0.22);
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: #efe6d6;
+  font-family: var(--body);
+  -webkit-tap-highlight-color: transparent;
+}
+
+#mind {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  display: block;
+  touch-action: none;
+}
+/* for a browser that can't draw the tree */
+.still #mind {
+  background: url("/mind/still.jpg") 78% 100% / cover;
+}
+
+.mi-head {
+  position: fixed;
+  left: 24px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+  /* on phones the roots run behind the words */
+  text-shadow: 0 0 3px #000, 0 0 10px #000;
+}
+.mi-head h1 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: clamp(26px, 3vw, 38px);
+  line-height: 1.05;
+}
+.mi-head p {
+  margin: 5px 0 0;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(239, 230, 214, 0.66);
+}
+
+/* The way back and the clock sit low on the right as two pills. Press the clock and a card pops out above, exactly as wide
+   as the two together, while the clock's own pill turns into the way to close it. */
+.mi-panel {
+  position: fixed;
+  right: 24px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mi-back,
+.mi-pill {
+  box-sizing: border-box;
+  height: 34px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--veil);
+  color: inherit;
+  font: 500 12px/1 var(--body);
+  text-decoration: none;
+}
+.mi-back {
+  /* the letters sit low in their line, and the arrow has space of its own on the left */
+  padding: 0 15px 2.5px 14px;
+}
+.mi-pill {
+  gap: 10px;
+  cursor: pointer;
+}
+.mi-panel .time {
+  font: 500 15px/1.2 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.mi-panel .phase {
+  position: relative;
+  top: -1px;
+  font: 700 13px/1 var(--display);
+  color: #f08a5d;
+}
+.mi-pill .phase {
+  /* wide enough for the longest one, so the pills and the card hold still while the day runs past */
+  min-width: 86px;
+  text-align: left;
+}
+.mi-pill .chev {
+  width: 7px;
+  height: 7px;
+  border-left: 1.5px solid rgba(239, 230, 214, 0.7);
+  border-top: 1.5px solid rgba(239, 230, 214, 0.7);
+  transform: translateY(2px) rotate(45deg);
+}
+.mi-panel.open .chev {
+  transform: translateY(-2px) rotate(225deg);
+}
+.mi-pill .close {
+  display: none;
+}
+.mi-more {
+  display: none;
+  gap: 8px;
+}
+.mi-panel.open .mi-more {
+  display: grid;
+}
+@keyframes mi-open {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.mi-more .now {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 2px;
+}
+.mi-more .time {
+  font-size: 20px;
+}
+.mi-more .phase {
+  font-size: 15px;
+}
+.mi-more label {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(239, 230, 214, 0.66);
+}
+/* the track shows the colours the tree takes through the day */
+.mi-more input {
+  --day: linear-gradient(90deg, #e0389a, #6a3cff 8%, #1f8cff 14%, #19c9b4 19%, #ff8f9c 27%, #ffc46b 33%, #35e27a 42%, #22b8ff 52%, #8a4dff 62%, #ff3fa8 70%, #ff7a2a 78%, #ff3e62 84%, #35d98a 91%, #7a4dff);
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: none;
+  touch-action: none;
+  cursor: ew-resize;
+}
+.mi-more input::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 6px;
+  background: var(--day);
+}
+.mi-more input::-moz-range-track {
+  height: 6px;
+  border-radius: 6px;
+  background: var(--day);
+}
+.mi-more input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: #efe6d6;
+  box-shadow: 0 0 0 3px rgba(8, 9, 16, 0.85), 0 0 12px rgba(239, 230, 214, 0.6);
+}
+.mi-more input::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: #efe6d6;
+  box-shadow: 0 0 0 3px rgba(8, 9, 16, 0.85), 0 0 12px rgba(239, 230, 214, 0.6);
+}
+.mi-back:hover,
+.mi-pill:hover {
+  border-color: #f08a5d;
+}
+.mi-back:hover {
+  color: #f08a5d;
+}
+.mi-back:focus-visible,
+.mi-pill:focus-visible,
+.mi-more input:focus-visible {
+  outline: 2px solid #f2c46b;
+  outline-offset: 2px;
+}
+
+@media (min-width: 601px) {
+  .mi-more {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 10px);
+    box-sizing: border-box;
+    padding: 14px 16px 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--veil);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    animation: mi-open 0.2s ease;
+  }
+  /* the clock has moved up into the card; it keeps its room here, so the pill stays the size it was */
+  .mi-panel.open .mi-pill {
+    position: relative;
+  }
+  .mi-panel.open .mi-pill .time,
+  .mi-panel.open .mi-pill .phase {
+    visibility: hidden;
+  }
+  .mi-panel.open .mi-pill .close {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding-bottom: 2.5px;
+  }
+  .mi-more .mi-back {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .mi-head {
+    left: 16px;
+  }
+  .mi-head p {
+    font-size: 10px;
+  }
+  .mi-panel {
+    right: 16px;
+  }
+  /* there is only room for the clock, so its pill opens into the card, which stays clear of the title and the person */
+  .mi-panel > .mi-back,
+  .mi-more .now {
+    display: none;
+  }
+  .mi-pill .phase {
+    min-width: 0;
+  }
+  .mi-panel.open {
+    box-sizing: border-box;
+    width: clamp(184px, 100vw - 178px, 208px);
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px 12px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--veil);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    animation: mi-open 0.2s ease;
+  }
+  .mi-panel.open .mi-pill {
+    height: auto;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+  }
+  .mi-panel.open .time {
+    font-size: 16px;
+  }
+  .mi-panel.open .phase {
+    margin-left: auto;
+  }
+  .mi-more {
+    gap: 4px;
+  }
+  .mi-more .mi-back {
+    height: 30px;
+    margin-top: 4px;
+    padding-right: 14px;
+    background: none;
+  }
+}
+@media (max-width: 340px) {
+  .mi-head h1 {
+    font-size: 22px;
+  }
+}
+/* a phone on its side: the words keep below the person's feet */
+@media (max-height: 500px) {
+  .mi-head {
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  .mi-head h1 {
+    font-size: 20px;
+  }
+  .mi-head p {
+    margin-top: 3px;
+    font-size: 10px;
+  }
+}
+.still .mi-pill {
+  display: none;
+}
+.still .mi-panel > .mi-back {
+  display: flex;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mi-panel.open,
+  .mi-more {
+    animation: none;
+  }
+}
