@@ -29,6 +29,8 @@ body {
   left: 24px;
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   pointer-events: none;
+  /* on phones the roots run behind the words */
+  text-shadow: 0 0 3px #000, 0 0 10px #000;
 }
 .mi-head h1 {
   margin: 0;
