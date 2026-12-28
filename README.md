@@ -1,8 +1,8 @@
 # Koi Valley — Xavier Wong's portfolio
 
-An explorable isometric island that holds my portfolio. A mountain with a waterfall, a koi pond, autumn trees, a small runway and a few wandering foxes float in the sky, and each landmark opens a part of the site. Three side pages hang off the island: The Pond, The Forest and The Swing.
+An explorable isometric island that holds my portfolio. A mountain with a waterfall, a koi pond, autumn trees, a small runway and a few wandering foxes float in the sky, and each landmark opens a part of the site. Four side pages hang off the island: The Pond, The Forest, The Swing and The Mind.
 
-**Live:** [xavierwongzh.vercel.app](https://xavierwongzh.vercel.app/) · **The Pond:** [/pond](https://xavierwongzh.vercel.app/pond) · **The Forest:** [/forest](https://xavierwongzh.vercel.app/forest) · **The Swing:** [/swing](https://xavierwongzh.vercel.app/swing) · **Classic site:** [/old](https://xavierwongzh.vercel.app/old)
+**Live:** [xavierwongzh.vercel.app](https://xavierwongzh.vercel.app/) · **The Pond:** [/pond](https://xavierwongzh.vercel.app/pond) · **The Forest:** [/forest](https://xavierwongzh.vercel.app/forest) · **The Swing:** [/swing](https://xavierwongzh.vercel.app/swing) · **The Mind:** [/mind](https://xavierwongzh.vercel.app/mind) · **Classic site:** [/old](https://xavierwongzh.vercel.app/old)
 
 ![Koi Valley on an autumn afternoon](docs/koi-valley.jpg)
 
@@ -15,9 +15,10 @@ An explorable isometric island that holds my portfolio. A mountain with a waterf
 | The torii on the mountain | Education |
 | The lantern | Contact |
 | The koi pond | Projects (every koi is a project) |
-| The little pond by my desk | [The Pond](#the-pond), a side page |
+| The little pond down the slope from my desk | [The Pond](#the-pond), a side page |
 | The thick grove in the wood on the right | [The Forest](#the-forest), a side page |
 | The rope swing on the big maple by the pond | [The Swing](#the-swing), a side page |
+| Me, at the desk behind the mountain | [The Mind](#the-mind), a side page |
 
 Tap a landmark or a koi and the island zooms in close on it (a little closer still on a phone) and opens its card. Each side page has a label over its spot on the island, and tapping the spot or the label takes you there. On a phone the card slides up from the bottom: swipe down to close it, and on a project page swipe right to go back to the list. Tap the mountain or empty ground to zoom back out.
 
@@ -63,6 +64,16 @@ The tree has long hanging strands that sway, and its shadows are worked out from
 
 The seasons change the tree and the ground: pink blossom and fallen petals in spring, fireflies on summer nights, maple leaves falling and piling up on the grass in autumn. In winter the branches are bare, the lake freezes (a tap cracks the ice, and it heals), snow falls and footprints wander off from the swing. The clock, scrubber, seasons and phone pill are the same as on the other side pages. On the island, tap the swing on the big maple at the front of the pond to come here; it carries over a hand-picked season or a scrubbed hour like The Pond does.
 
+## The Mind
+
+![The Mind at two in the afternoon](docs/the-mind.jpg)
+
+[The Mind](https://xavierwongzh.vercel.app/mind), the Tree of Wonders, is what goes on in my head, shown like an art installation: a massive tree grown like a neuron, glowing in every colour on black, and a small figure of me looking up at it. It is made only of thin lines, all the same width, about 9,000 of them on a desktop and 4,600 on a phone. Each one runs unbroken from a root through the trunk to its own tip in the crown.
+
+Slow lights travel along a few of the lines, and now and then one shoots past. Click or tap the tree to send fast ones racing to the tips. Every so often a light lets go of the crown and lands on the floor around me in a ring, and four glassy jellyfish drift up past the trunk.
+
+The colours follow the visitor's clock: every colour by day, warm around sunset, blue and violet in the small hours and soft at dawn. Press the clock at the bottom right to open "Scrub the day", which drifts back to the live time like the other pages. There are no seasons here. On the island, tap the label over my head at the desk behind the mountain to come here; a scrubbed hour comes along.
+
 ## Running it locally
 
 You need Node.js 18.17 or newer.
@@ -78,7 +89,7 @@ npm run dev        # http://localhost:3000
 
 ## How it's built
 
-The site is a Next.js 15 (App Router) app. Koi Valley, the three side pages and the classic site are kept apart with route groups, so each one has its own root layout and styles.
+The site is a Next.js 15 (App Router) app. Koi Valley, the four side pages and the classic site are kept apart with route groups, so each one has its own root layout and styles.
 
 ```
 app/
@@ -93,6 +104,7 @@ app/
 │   └── aquarium.css
 ├── (forest)/              # "/forest" — The Forest (layout, forest/page.tsx, forest.css)
 ├── (swing)/               # "/swing" — The Swing (layout, swing/page.tsx, swing.css)
+├── (mind)/                # "/mind" — The Mind (layout, mind/page.tsx, mind.css)
 ├── (classic)/             # "/old" — the previous site, unchanged
 │   ├── layout.tsx
 │   ├── globals.css        # Tailwind
@@ -108,8 +120,9 @@ public/
 ├── aquarium/aquarium.js   # the whole Pond: creatures, water, seasons and the day scrubber
 ├── forest/forest.js       # the whole Forest: layered wood, spirits, motes and flowers
 ├── swing/swing.js         # the whole Swing: tree, swing, lake, visitors, painted into dots
+├── mind/mind.js           # the whole Mind: tree, figure, jellyfish and clock (still.jpg stands in without WebGL2)
 ├── og.jpg                 # share image for link previews
-└── pond-og.jpg, forest-og.jpg, swing-og.jpg  # share images for the side pages (keep each under 600 KB, or WhatsApp drops it)
+└── pond-og.jpg, forest-og.jpg, swing-og.jpg, mind-og.jpg  # share images for the side pages (keep each under 600 KB, or WhatsApp drops it)
 lib/
 ├── koiContent.ts          # lifts the card text out of koi.js at build time
 └── siteMetadata.ts        # site URL, title and description
@@ -126,8 +139,9 @@ The side pages work the same way, each one a single plain-JavaScript program on 
 - `public/aquarium/aquarium.js` samples each creature's shape and lighting per character cell and picks a glyph by brightness.
 - `public/forest/forest.js` draws the wood as five masked layers recoloured for the hour, and builds each spirit from capsules along its limbs that its glowing motes are pinned to.
 - `public/swing/swing.js` paints the scene into a small canvas with one pixel per cell, then shows each pixel as a round dot. Shadows are found by looking from each patch of grass back toward the sun to see whether the tree is in the way. The ferns, ivy and reeds are cut-outs drawn once per season (how much of each dot a leaf covers, and its colour), then laid over the scene every frame, some behind the swing and some in front.
+- `public/mind/mind.js` grows the tree once: points scattered through the crown join whichever branch costs the least new fibre, the way nerve cells wire themselves, and every line follows those routes back to a root. The lines sit in one texture that the WebGL2 shaders read, so all the movement happens on the graphics card. The tree is grown for the shape of the window, so it differs a little from screen to screen.
 
-All three keep a copy of the island's sky keyframes, so if the `SKY` table in `koi.js` changes, change theirs to match.
+The Pond, The Forest and The Swing keep a copy of the island's sky keyframes, so if the `SKY` table in `koi.js` changes, change theirs to match.
 
 ## Contact
 
