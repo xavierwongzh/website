@@ -7,6 +7,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${SITE_URL}/pond`, changeFrequency: "yearly", priority: 0.3 },
     { url: `${SITE_URL}/forest`, changeFrequency: "yearly", priority: 0.3 },
     { url: `${SITE_URL}/swing`, changeFrequency: "yearly", priority: 0.3 },
+    { url: `${SITE_URL}/mind`, changeFrequency: "yearly", priority: 0.3 },
     { url: `${SITE_URL}/koi-valley/Xavier-Wong-Resume.pdf`, changeFrequency: "yearly", priority: 0.6 },
   ];
 }
