@@ -186,8 +186,8 @@
     const [cv, c] = make(FIG_W * 2), [lit, l] = make(FIG_W), [tmp, t] = make(FIG_W);
     let turn = null;
     const pose = (g) => { g.setTransform(1, 0, 0, 1, 0, 0); if (turn) { g.translate(turn[0], turn[1]); g.rotate(turn[2]); g.scale(turn[3], turn[3]); } };
-    const part = (d, base, glow, depth) => {
-      const path = new Path2D(d);
+    const part = (d, base, glow, depth, soft) => { // soft: a plainer outline for the light to fall across
+      const path = new Path2D(d), inner = soft ? new Path2D(soft) : path;
       pose(c); c.fillStyle = base; c.fill(path);
       pose(l); l.globalCompositeOperation = "destination-out"; l.fillStyle = "#000"; l.fill(path);
       for (let k = 1; k <= 24; k++) {
@@ -196,7 +196,7 @@
         const s = depth * Math.pow(k / 24, 1.5);
         t.globalCompositeOperation = "destination-out"; t.setTransform(1, 0, 0, 1, 0, 0); t.translate(-s, s * 0.62);
         if (turn) { t.translate(turn[0], turn[1]); t.rotate(turn[2]); t.scale(turn[3], turn[3]); }
-        t.fill(path);
+        t.fill(inner);
         l.setTransform(1, 0, 0, 1, 0, 0); l.globalCompositeOperation = "lighter"; l.globalAlpha = glow / 24 * (1.75 - k / 24); l.drawImage(tmp, 0, 0); l.globalAlpha = 1;
       }
     };
@@ -211,7 +211,7 @@
     line("M196 800 C212 806 232 804 246 796 M184 1006 C196 1014 212 1012 222 1004 M200 560 C214 584 236 590 262 578", "#15161c", 4);
 
     /* neck, then the hoodie: an easy fit, with the hood resting behind the neck */
-    part("M206 148 C204 176 200 196 194 214 L258 226 C252 208 250 194 252 170 Z", SKIN, 0.55, 18);
+    part("M206 130 C204 170 200 196 194 214 L258 226 C250 208 247 190 250 172 C251 162 256 152 262 140 Z", SKIN, 0.45, 14);
     part("M196 200 C168 212 152 244 148 290 C144 350 152 430 158 500 C160 530 162 552 168 566 C206 582 270 580 310 566 C318 540 318 510 318 480 C320 420 326 350 316 290 C308 244 288 216 262 206 C240 216 214 214 196 200 Z", HOODIE, 0.95, 42);
     part("M166 548 C206 566 272 564 314 548 L311 574 C270 590 206 590 168 574 Z", DARK, 0.8, 16);
     part("M210 190 C184 182 158 192 150 214 C146 236 162 250 186 250 C220 250 252 240 272 224 C274 214 268 206 258 202 C242 208 224 204 210 190 Z", "#875636", 0.95, 18);
@@ -224,17 +224,18 @@
 
     /* the head, tipped back to look up at the crown */
     turn = [232, 112, -0.3, 1.0];
-    part("M20 -52 C36 -50 45 -38 46 -22 C47 -16 44 -11 44 -7 C46 0 50 7 54 13 C56 17 53 20 48 21 C47 24 50 26 51 29 C52 31 50 33 48 34 C50 36 50 39 48 41 C46 43 45 46 46 50 C47 57 43 63 36 64 C24 65 8 58 -4 48 C-14 58 -30 60 -36 50 L-36 -30 Z", SKIN, 1.0, 22);
+    part("M20 -52 C36 -50 44 -38 45 -22 C45.5 -16 43 -11 43 -7 C45 0 49 6 52.5 11.5 C54 15 51.5 18 47 19 C46 22 47.5 24 48 26.5 C48.4 28.6 47 30 45.4 30.6 C47 32 47.2 34.4 45.8 36.4 C43.4 38.6 43 41 44.4 45 C45.4 52 42 58 35 59 C24 60 8 52 -8 38 C-16 36 -28 34 -36 28 L-36 -30 Z", SKIN, 0.85, 30,
+      "M20 -52 C36 -50 44 -38 45 -22 C45.5 -8 45 4 45 16 C45 30 45 40 44 46 C43 54 40 58 35 59 C24 60 8 52 -8 38 C-16 36 -28 34 -36 28 L-36 -30 Z");
     /* brow, eye, the corner of the mouth, the wing of the nose, the line of the jaw */
     line("M23 -16 C29 -21 37 -21 43 -18", "#1d1517", 4.2);
     line("M27 -3 C31 -8 38 -8 42 -5", "#1d1517", 3);
     line("M36 -4 L36.5 -2.5", "#1d1517", 4.6);
     line("M28 0 C32 2 37 2 40 0", "#b98464", 1.6);
-    line("M43 33.5 C40 34.5 37 34 34 32", "#a05c48", 2.2);
-    line("M44 19 C41 19 40 16 42 13", "#b57c5e", 2);
-    line("M4 54 C-6 47 -12 38 -14 27", "#c08a68", 2.6);
+    line("M44.5 30.6 C41 31.4 38 31 35 29.4", "#a05c48", 2.2);
+    line("M43 17.5 C40.5 17.5 39.6 15 41.2 12.4", "#b57c5e", 2);
+    line("M2 45 C-6 39 -11 33 -13 26", "#c08a68", 2.6);
     /* hair: clean at the sides, full on top and swept off the forehead */
-    part("M-11 24 C-9 14 -6 6 -5 -4 C-3 -16 4 -24 16 -28 C6 -46 -22 -54 -42 -38 C-58 -24 -60 4 -52 26 C-50 34 -45 41 -38 43 C-28 41 -17 35 -11 24 Z", "#211c24", 0.5, 14);
+    part("M-11 24 C-9 14 -6 6 -5 -4 C-3 -16 4 -24 16 -28 C6 -46 -22 -54 -42 -38 C-58 -24 -60 4 -52 26 C-50 31 -45 35 -38 36 C-28 36 -17 33 -11 24 Z", "#211c24", 0.5, 14);
     part("M46 -16 C41 -20 38 -25 37 -31 C36 -24 33 -20 28 -17 C28 -23 26 -28 23 -31 C20 -25 13 -21 5 -20 C7 -24 7 -27 6 -30 C-2 -20 -16 -12 -30 -12 C-40 -12 -50 -14 -58 -8 C-66 -20 -68 -38 -60 -50 C-60 -64 -46 -76 -32 -76 C-22 -86 -2 -88 10 -80 C22 -84 38 -78 44 -68 C55 -64 60 -50 56 -38 C54 -29 50 -23 46 -16 Z", HAIR, 0.85, 18);
     line("M42 -24 C48 -38 46 -52 34 -62 M34 -34 C36 -48 28 -60 14 -66 M22 -34 C22 -48 10 -60 -8 -64 M4 -30 C2 -44 -12 -54 -30 -54 M-14 -18 C-20 -32 -34 -42 -50 -38 M-32 -16 C-38 -24 -46 -28 -56 -24", "#413843", 2.4);
     /* ear */
