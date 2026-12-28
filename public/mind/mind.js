@@ -29,6 +29,8 @@
 
   const params = new URLSearchParams(location.search);
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  // ?colours=pastel shows the tree in pastel colours, to look at beside the usual ones; nothing links to it.
+  const pastel = (params.get("colours") || params.get("colors")) === "pastel";
   const canvas = document.getElementById("mind");
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance" });
   // Without WebGL 2 the page is a still picture of the tree, with no clock to turn.
@@ -493,7 +495,7 @@
     vec3 tap(vec2 d) { vec3 c = min(max(texture(uTex, vUv + d * uStep).rgb, 0.0), 64.0); return uCut > 0.0 ? c * smoothstep(uCut * 0.4, uCut * 1.6, max(c.r, max(c.g, c.b))) : c; }
     void main() { o = vec4(tap(vec2(0.0)) * 0.227 + (tap(vec2(1.385)) + tap(vec2(-1.385))) * 0.316 + (tap(vec2(3.231)) + tap(vec2(-3.231))) * 0.0703, 1.0); }`;
   const FINAL_FS = `#version 300 es
-    precision highp float; in vec2 vUv; uniform sampler2D uTex, uNear, uFar; uniform vec4 uFloor, uRoom, uRing[${FALLS}]; uniform float uTime; out vec4 o;
+    precision highp float; in vec2 vUv; uniform sampler2D uTex, uNear, uFar; uniform vec4 uFloor, uRoom, uRing[${FALLS}]; uniform float uTime, uPastel; out vec4 o;
     ${GLSL_WHEEL}
     // The dark mirror the person stands on. The crown is far too high to show in it, so its picture is squeezed into the
     // strip below their feet, smeared downward as on wet ground, and gone before it gets to the roots.
@@ -525,8 +527,12 @@
     void main() {
       vec3 c = min(max(texture(uTex, vUv).rgb, 0.0), 64.0) + texture(uNear, vUv).rgb * 0.75 + texture(uFar, vUv).rgb * 0.45 + floorLight() * 0.9;
       // where many lines meet the light turns hot, toward a pale tint of its colour
-      float m = max(c.r, max(c.g, c.b)); c = mix(c, vec3(m), smoothstep(1.0, 6.0, m) * 0.5);
-      c = 1.0 - exp(-c * 1.5); c = pow(c, vec3(1.0 / 1.65));
+      float m = max(c.r, max(c.g, c.b)); c = mix(c, vec3(m), smoothstep(1.0, 6.0, m) * 0.5 * (1.0 - 0.7 * uPastel));
+      // Pale colours wash out to white if red, green and blue each brighten on their own, so in pastel the light
+      // brightens mostly as a whole and the colour stays as mixed.
+      vec3 whole = c * (1.0 - exp(-m * 1.5)) / max(m, 1e-4);
+      c = mix(1.0 - exp(-c * 1.5), whole, uPastel * 0.7);
+      c = pow(c, vec3(1.0 / 1.65));
       c = max(vec3(0.0), mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 1.15));
       float d = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
       o = vec4(c + (d - 0.5) / 255.0, 1.0);
@@ -686,8 +692,15 @@
   const DUSK = [[1, 0.06, 0.22], [1, 0.3, 0.04], [1, 0.6, 0.1], [1, 0.2, 0.3], [0.4, 0.14, 1], [0.95, 0.08, 0.62]];
   const DREAM = [[0.92, 0.08, 0.6], [0.5, 0.1, 1], [0.1, 0.16, 1], [0.03, 0.5, 1], [0.03, 0.82, 0.72], [0.3, 0.2, 1]];
   const DAWN = [[1, 0.16, 0.36], [1, 0.42, 0.2], [1, 0.68, 0.28], [0.2, 0.8, 0.66], [0.2, 0.5, 1], [0.74, 0.3, 1]];
-  const HOURS = [[0, FULL], [1.5, DREAM], [4.5, DREAM], [6.5, DAWN], [8.5, FULL], [16.5, FULL], [18.8, DUSK], [20.5, FULL], [24, FULL]];
-  let WHEEL = FULL;
+  // the same four in pastel, colour for colour: rose, peach, mint, sky, periwinkle and lilac by day
+  const SOFT = new Map([
+    [FULL, [[1, 0.46, 0.58], [1, 0.7, 0.44], [0.5, 1, 0.66], [0.46, 0.85, 1], [0.56, 0.62, 1], [0.86, 0.54, 1]]],
+    [DUSK, [[1, 0.46, 0.56], [1, 0.62, 0.46], [1, 0.84, 0.5], [1, 0.54, 0.6], [0.7, 0.55, 1], [1, 0.5, 0.82]]],
+    [DREAM, [[1, 0.52, 0.82], [0.74, 0.54, 1], [0.52, 0.58, 1], [0.46, 0.78, 1], [0.48, 1, 0.88], [0.66, 0.58, 1]]],
+    [DAWN, [[1, 0.52, 0.62], [1, 0.68, 0.52], [1, 0.86, 0.56], [0.52, 1, 0.84], [0.54, 0.78, 1], [0.84, 0.6, 1]]],
+  ]);
+  const HOURS = [[0, FULL], [1.5, DREAM], [4.5, DREAM], [6.5, DAWN], [8.5, FULL], [16.5, FULL], [18.8, DUSK], [20.5, FULL], [24, FULL]].map(([h, six]) => [h, pastel ? SOFT.get(six) : six]);
+  let WHEEL = HOURS[0][1];
   const wheels = new Float32Array(18), asked = parseFloat(params.get("hour"));
   const nowHour = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; };
   let live = !(asked >= 0 && asked < 24), hour = live ? nowHour() : asked;
@@ -696,7 +709,9 @@
     let i = 0; while (h >= HOURS[i + 1][0]) i++;
     const f = smooth(HOURS[i][0], HOURS[i + 1][0], h);
     WHEEL = HOURS[i][1].map((c, k) => c.map((v, q) => mix(v, HOURS[i + 1][1][k][q], f)));
-    wheels.set(WHEEL.flat());
+    // thin lines on black need more light to look pale, less so on a phone, where they lie closer together
+    const gain = pastel ? mix(2, 1.35, V.tall) : 1;
+    wheels.set(WHEEL.flat().map((v) => v * gain));
   }
   // the light on the person takes the colour of the crown above, worked out here as in the shader's wheel
   function wheel(h) { h = (h - Math.floor(h)) * 6; const i = Math.floor(h) % 6, f = smooth(0, 1, h - Math.floor(h)); return [0, 1, 2].map((c) => mix(WHEEL[i][c], WHEEL[(i + 1) % 6][c], f)); }
@@ -760,7 +775,7 @@
     gl.useProgram(G.final.p);
     [[full, "uTex"], [b, "uNear"], [b8, "uFar"]].forEach(([t, name], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.uniform1i(G.final.u[name], i); });
     u = G.final.u; gl.uniform4fv(u.uRing, ring); gl.uniform3fv(u.uWheel, wheels);
-    gl.uniform4f(u.uRoom, -V.half, V.bottom, 2 * V.half, V.top - V.bottom); gl.uniform1f(u.uTime, time);
+    gl.uniform4f(u.uRoom, -V.half, V.bottom, 2 * V.half, V.top - V.bottom); gl.uniform1f(u.uTime, time); gl.uniform1f(u.uPastel, pastel ? 1 : 0);
     // height of its far edge, how much empty dark the picture skips, and where along x it starts and finishes fading out
     const edge = V.person + (V.trunk - V.person) * 0.5;
     const far = V.ground + 0.5;
