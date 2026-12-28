@@ -50,49 +50,86 @@ body {
   color: rgba(239, 230, 214, 0.66);
 }
 
-/* Koi Valley's clock panel in black, low on the right. */
-.mi-panel {
+/* Low on the right: the way back, and Koi Valley's clock in black, a pill that opens into the card with the scrubber. */
+.mi-low {
   position: fixed;
   right: 24px;
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.mi-panel {
   box-sizing: border-box;
-  width: 318px;
-  display: grid;
-  gap: 10px;
-  padding: 14px 15px 15px;
+  height: 34px;
+  padding: 0 14px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 17px;
   background: var(--veil);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
-/* the row is a button so phones can fold the panel into a pill; on desktop it is just the heading */
-.mi-panel .row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+.mi-panel.open {
+  width: 318px;
+  height: auto;
+  display: grid;
   gap: 10px;
-  padding: 0;
+  padding: 14px 15px 15px;
+  border-radius: 14px;
+}
+.mi-panel .row {
+  /* fills the pill, so that all of it can be pressed */
+  height: 100%;
+  margin: 0 -14px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   border: 0;
+  border-radius: 17px;
   background: none;
   color: inherit;
   font: inherit;
   text-align: left;
-  cursor: default;
+  cursor: pointer;
+}
+.mi-panel.open .row {
+  margin: 0;
+  padding: 0;
 }
 .mi-panel .more {
+  display: none;
+}
+.mi-panel.open .more {
   display: contents;
 }
 .mi-panel .time {
-  font: 400 22px/1.2 var(--mono);
+  font: 500 15px/1.2 var(--mono);
   font-variant-numeric: tabular-nums;
 }
 .mi-panel .phase {
-  font: 700 15px/1.2 var(--display);
+  min-width: 78px;
+  font: 700 13px/1.2 var(--display);
   color: #f08a5d;
 }
+.mi-panel.open .time {
+  font-weight: 400;
+  font-size: 22px;
+}
+.mi-panel.open .phase {
+  min-width: 0;
+  margin-left: auto;
+  font-size: 15px;
+}
 .mi-panel .chev {
-  display: none;
+  width: 7px;
+  height: 7px;
+  border-left: 1.5px solid #a9a3b8;
+  border-top: 1.5px solid #a9a3b8;
+  transform: translateY(2px) rotate(45deg);
+}
+.mi-panel.open .chev {
+  transform: translateY(-2px) rotate(225deg);
 }
 .mi-panel .label {
   font-size: 11px;
@@ -101,14 +138,22 @@ body {
   color: #a9a3b8;
 }
 .mi-back {
-  margin-top: 2px;
-  padding: 7px 10px;
+  box-sizing: border-box;
+  height: 34px;
+  /* the letters sit low in their line, and the arrow has space of its own on the left */
+  padding: 0 15px 2.5px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid var(--line);
   border-radius: 999px;
+  background: var(--veil);
   color: inherit;
-  font: 500 12px/1.2 var(--body);
-  text-align: center;
+  font: 500 12px/1 var(--body);
   text-decoration: none;
+}
+.mi-panel .mi-back {
+  display: none;
 }
 /* the track shows the colours the tree takes through the day */
 .mi-panel input {
@@ -149,8 +194,11 @@ body {
   background: #6f6c78;
   box-shadow: 0 0 0 2px #efe6d6;
 }
-.mi-back:hover {
+.mi-back:hover,
+.mi-panel:not(.open):hover {
   border-color: #f08a5d;
+}
+.mi-back:hover {
   color: #f08a5d;
 }
 .mi-back:focus-visible,
@@ -167,46 +215,31 @@ body {
   .mi-head p {
     font-size: 10px;
   }
-  /* open, it is narrow enough to leave the person in view while the day runs past */
-  .mi-panel {
+  .mi-low {
     right: 16px;
+  }
+  .mi-panel .phase {
+    min-width: 0;
+  }
+  /* narrow enough to leave the person in view while the day runs past */
+  .mi-panel.open {
     width: 232px;
     padding: 12px 14px 14px;
   }
-  .mi-panel .row {
-    align-items: center;
-    cursor: pointer;
-  }
-  .mi-panel .time {
+  .mi-panel.open .time {
     font-size: 18px;
   }
-  .mi-panel .phase {
-    margin-left: auto;
+  .mi-panel.open .phase {
     font-size: 14px;
   }
-  .mi-panel .chev {
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    border-left: 1.5px solid #a9a3b8;
-    border-top: 1.5px solid #a9a3b8;
-    transform: translateY(2px) rotate(45deg);
-  }
-  .mi-panel.open .chev {
-    transform: translateY(-2px) rotate(225deg);
-  }
-  .mi-panel:not(.open) {
-    width: max-content;
-    padding: 8px 14px;
-    border-radius: 999px;
-  }
-  .mi-panel:not(.open) .more {
+  /* there is only room for the clock, so the way back moves into the card */
+  .mi-low > .mi-back {
     display: none;
   }
-  .mi-panel:not(.open) .time {
-    font-size: 15px;
-  }
-  .mi-panel:not(.open) .phase {
-    font-size: 13px;
+  .mi-panel .mi-back {
+    display: flex;
+    margin-top: 2px;
+    padding-right: 14px;
+    background: none;
   }
 }

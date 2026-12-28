@@ -815,11 +815,11 @@
       else if (e.key === "ArrowLeft" || e.key === "ArrowDown") { e.preventDefault(); scrubTo(hour - by); }
     });
   }
-  // On phones the panel folds into a pill showing the time, like Koi Valley's clock.
+  // The clock is a pill that opens into the card with the scrubber.
   const panel = document.querySelector(".mi-panel"), toggle = document.getElementById("mi-toggle");
   const openPanel = (open) => { panel.classList.toggle("open", open); toggle.setAttribute("aria-expanded", String(open)); };
   if (panel && toggle) {
-    toggle.addEventListener("click", () => { if (innerWidth <= 600) openPanel(!panel.classList.contains("open")); });
+    toggle.addEventListener("click", () => openPanel(!panel.classList.contains("open")));
     panel.addEventListener("keydown", (e) => { if (e.key === "Escape" && panel.classList.contains("open")) { openPanel(false); toggle.focus(); } });
   }
 
