@@ -50,7 +50,7 @@
     const falls = Math.min(mix(4.9, 3.0, tall), half * 0.66), lip = mix(8.3, 9.6, tall);
     return {
       tall, half, bottom, top: bottom + height, falls, lip, eye: [0, mix(4.8, 5.4, tall), D],
-      hand: mix(0.42, 0.56, tall), koi: mix(1.6, 1.5, tall), dragon: mix(0.43, 0.33, tall), long: mix(16.5, 14, tall),
+      hand: mix(0.3, 0.42, tall), koi: mix(1.6, 1.5, tall), dragon: mix(0.43, 0.33, tall), long: mix(16.5, 14, tall),
       drops: Math.round(mix(30000, 17000, tall)),
       px: H / height,                               // css pixels to a unit, on the plane of the falls
     };
@@ -68,8 +68,8 @@
   const gorge = (y, side) => V.falls + 0.16 + 0.2 * noise2(y * 0.75, side * 9 + 3) + 0.1 * noise2(y * 2.3, side * 5) + 0.55 * smooth(2.4, -0.3, y);
   // the tops: a tall crag stands either side of the water, like a gate
   function rim(x) {
-    const s = x < 0 ? -1 : 1, a = Math.abs(x) - V.falls, crag = smooth(-0.1, 0.35, a) * smooth(s < 0 ? 3.4 : 2.7, 0.5, a);
-    return V.lip + (s < 0 ? 1.75 : 1.25) * crag + 0.28 * noise2(x * 1.1, 4) + 0.12 * noise2(x * 3.7, 8) - 0.35 * smooth(3, 8, a) + 0.5 * smooth(8, 13, a);
+    const s = x < 0 ? -1 : 1, a = Math.abs(x) - V.falls, crag = smooth(-0.1, 0.35, a) * smooth(s < 0 ? 3.3 : 3, 0.5, a);
+    return V.lip + (s < 0 ? 1.65 : 1.5) * crag + 0.28 * noise2(x * 1.1, 4) + 0.12 * noise2(x * 3.7, 8) - 0.35 * smooth(3, 8, a) + 0.5 * smooth(8, 13, a);
   }
   function rockZ(x, y) {
     const s = x < 0 ? -1 : 1, a = Math.abs(x) - gorge(y, s);
@@ -79,7 +79,8 @@
   }
 
   function buildScene() {
-    const R = rng(20261229), out = [], { half, lip, falls, tall } = V;
+    // P decides where the plants stand and starts over for each side, so both sides are planted alike; R does the small things.
+    let P = null; const plan = (n) => { P = rng(n); }, R = rng(20261229), out = [], { half, lip, falls, tall } = V;
     // place, then kind, colour, size, light, then phase, how far it can sway, how its dot is stretched
     const pt = (p, kind, ink, size, light, phase = 0, sway = 0, shape = 0) => out.push(p[0], p[1], p[2], kind, ink, size, light, phase, sway, shape);
     const dense = mix(1, 0.86, tall), wide = half * 1.12;
@@ -138,8 +139,9 @@
       }
     };
     for (const s of [-1, 1]) {
-      for (let y = 0.35; y < rim(s * (falls + 0.8)); y += 0.55 + 0.75 * R()) clump(s * (gorge(y, s) + 0.12 + 0.3 * R()), y, 0.34 + 0.42 * R() * R() + 0.12, 3 + Math.floor(R() * 5));
-      for (let i = 0; i < 13; i++) { const x = s * (falls + 0.9 + R() * (half - falls)); clump(x, R() < 0.4 ? rim(x) - 0.1 : 0.4 + R() * (lip - 1), 0.3 + 0.35 * R(), 2 + Math.floor(R() * 4)); }
+      plan(31);
+      for (let y = 0.35; y < lip + 1.3; y += 0.55 + 0.75 * P()) clump(s * (gorge(y, s) + 0.12 + 0.3 * P()), y + 0.2 * R(), 0.34 + 0.42 * P() * P() + 0.12, 3 + Math.floor(P() * 5));
+      for (let i = 0; i < 13; i++) { const x = s * (falls + 0.9 + P() * (half - falls)) + 0.4 * (R() - 0.5), top = P() < 0.4, y = 0.4 + P() * (lip - 1); clump(x, top ? rim(x) - 0.1 : y, 0.3 + 0.35 * P(), 2 + Math.floor(P() * 4)); }
     }
     /* ferns: arching fronds from one root, each with leaflets down both sides that shorten toward the tip */
     const fern = (x, y, size) => {
@@ -158,7 +160,7 @@
       const span = Math.min(half * 1.08 - falls, 11);
       for (let i = 0; i < 95 * span * (lip + 1) * dense; i++) {
         const y = 0.1 + R() * (lip + 1.6), a = span * Math.pow(R(), 1.25), x = s * (gorge(y, s) + a); if (y > rim(x) - 0.02) continue;
-        const patch = noise2(x * 0.62 + 40, y * 0.5 + s * 7) + 0.45 * noise2(x * 1.9, y * 1.6 + 70) + 0.35 * smooth(1.6, 0, a) + 0.3 * smooth(1.2, 0, rim(x) - y);
+        const patch = noise2(Math.abs(x + 0.4) * 0.62 + 40, y * 0.5 + 7) + 0.45 * noise2(x * 1.9, y * 1.6 + 70) + 0.35 * smooth(1.6, 0, a) + 0.3 * smooth(1.2, 0, rim(x) - y);
         if (patch < 0.3 + 0.25 * R()) continue;
         const z = rockZ(x, y) + 0.22, turn = R() * TAU, l = 0.3 + 0.7 * R() * smooth(0.2, 0.9, patch), r = 0.035 + 0.03 * R();
         for (let k = 0; k < 4; k++) pt([x + Math.cos(turn + k * 1.57) * r, y + Math.sin(turn + k * 1.57) * r * 0.8, z], KIND.grass, k ? INK.leaf : INK.leaf2, 1.1, l * (k ? 0.38 : 0.66), x + y, 0.012);
@@ -181,11 +183,11 @@
       }
     };
     for (const s of [-1, 1]) {
-      const reach = half - falls; ivy(s);
-      for (let y = 0.7; y < lip + 0.6; y += 0.95 + 0.7 * R()) fern(s * (gorge(y, s) + 0.1 + 0.35 * R()), y, 0.5 + 0.4 * R());
-      for (let i = 0; i < Math.round(mix(17, 7, tall)); i++) { const x = s * (falls + 0.8 + R() * reach); fern(x, R() < 0.3 ? rim(x) - 0.05 : 0.5 + R() * (lip - 1.2), 0.55 + 0.5 * R()); }
-      for (let i = 0; i < Math.round(mix(8, 4, tall)); i++) { const x = s * (falls + 0.55 + (i + R() * 0.8) / mix(8, 4, tall) * reach); bush(x, 0.8 + ((i * 0.37 + 0.2 * R()) % 1) * (lip - 2.4), 0.34 + 0.26 * R(), i % 4 === 1 ? INK.accent : INK.blossom); }
-      for (let i = 0; i < Math.round(mix(7, 4, tall)); i++) { const x = s * (falls + 0.5 + (i + 0.6 * R()) / mix(7, 4, tall) * reach); wisteria(x, i % 2 ? rim(x) + 0.05 : lip * (0.45 + 0.4 * R()), 0.45 + 0.3 * R(), 5 + Math.floor(R() * 4)); }
+      const reach = half - falls; plan(57); ivy(s);
+      for (let y = 0.7; y < lip + 0.6; y += 0.95 + 0.7 * P()) fern(s * (gorge(y, s) + 0.1 + 0.35 * P()), y, 0.5 + 0.4 * P());
+      for (let i = 0; i < Math.round(mix(17, 7, tall)); i++) { const x = s * (falls + 0.8 + P() * reach) + 0.6 * (R() - 0.5), top = P() < 0.3, y = 0.5 + P() * (lip - 1.2); fern(x, top ? rim(x) - 0.05 : y, 0.55 + 0.5 * P()); }
+      for (let i = 0; i < Math.round(mix(8, 4, tall)); i++) { const x = s * (falls + 0.55 + (i + P() * 0.8) / mix(8, 4, tall) * reach); bush(x, 0.8 + ((i * 0.37 + 0.2 * P()) % 1) * (lip - 2.4) + 0.5 * (R() - 0.5), 0.34 + 0.26 * P(), i % 4 === 1 ? INK.accent : INK.blossom); }
+      for (let i = 0; i < Math.round(mix(7, 4, tall)); i++) { const x = s * (falls + 0.5 + (i + 0.6 * P()) / mix(7, 4, tall) * reach); wisteria(x, i % 2 ? rim(x) + 0.05 : lip * (0.45 + 0.4 * P()) + 0.4 * (R() - 0.5), 0.45 + 0.3 * P(), 5 + Math.floor(P() * 4)); }
     }
     // vines hang from the tops, some in curtains, and end in flowers
     const vine = (x, drop, near) => {
@@ -198,9 +200,10 @@
       }
     };
     for (const s of [-1, 1]) {
-      for (let a = 0.35; a < half * 1.15 - falls; a += 0.2 + 0.7 * R() * R()) { const x = s * (falls + a), group = 0.5 + 0.5 * noise2(x * 0.9, 77); if (R() < 0.35 + 0.75 * group) vine(x, 0.7 + (3.6 * group + 1.2 * R()) * (0.5 + 0.5 * R()), R() * 0.7); }
+      plan(83);
+      for (let a = 0.35; a < half * 1.15 - falls; a += 0.2 + 0.7 * P() * P()) { const x = s * (falls + a), group = 0.5 + 0.5 * noise2((falls + a + 0.15 * s) * 0.9, 77), go = P(), l = P(), m = P(), near = P(); if (go < 0.35 + 0.75 * group) vine(x, 0.7 + (3.6 * group + 1.2 * l) * (0.5 + 0.5 * m), near * 0.7); }
       // and a few lean out over the water itself
-      for (let i = 0; i < 4; i++) { const x = s * (falls + 0.16 + 0.12 * i); vine(x, 1.4 + 2.6 * R(), 0.6); }
+      for (let i = 0; i < 4; i++) { const x = s * (falls + 0.16 + 0.12 * i); vine(x, 1.4 + 2.6 * P(), 0.6); }
     }
     // a pine on each crag, leaning over the drop
     const pine = (x, s, size) => {
@@ -216,13 +219,13 @@
         }
       }
     };
-    pine(-(falls + 1.35), 1, mix(1, 0.78, tall)); if (half - falls > 3) pine(falls + 2.0, -1, 0.72);
+    pine(-(falls + 1.35), 1, mix(1, 0.78, tall)); if (half - falls > 3) pine(falls + 1.7, -1, 0.9);
 
     /* banks: grass and flowers at the feet of the cliffs, coming forward to both corners */
-    for (const s of [-1, 1]) for (let i = 0; i < 330 * dense; i++) {
-      const z = 0.8 + 7.6 * Math.pow(R(), 0.8), f = (D - z) / D, edge = mix(falls + 0.7, half * f * 0.98, smooth(0, 8.4, z) * mix(0.62, 0.8, tall)), x = s * (edge + R() * R() * (half * 1.05 - edge * f) * 1.1);
-      const tuft = 0.5 + 0.5 * noise2(x * 1.4, z * 1.2 + s * 9); if (tuft < 0.4) continue;
-      if (s < 0 && (x / f + half) * V.px < 350 && (V.eye[1] - V.eye[1] / f - V.bottom) * V.px < 110) continue;   // nothing grows through the title
+    for (const s of [-1, 1]) for (let i = (plan(19), 0); i < 330 * dense; i++) {
+      const z = 0.8 + 7.6 * Math.pow(P(), 0.8), f = (D - z) / D, edge = mix(falls + 0.7, half * f * 0.98, smooth(0, 8.4, z) * mix(0.62, 0.8, tall)), x = s * (edge + P() * P() * (half * 1.05 - edge * f) * 1.1);
+      const tuft = 0.5 + 0.5 * noise2(Math.abs(x) * 1.4 + 0.2 * s, z * 1.2 + 9); if (tuft < 0.4) continue;
+      if ((half - Math.abs(x) / f) * V.px < 350 && (V.eye[1] - V.eye[1] / f - V.bottom) * V.px < 110) continue;   // nothing grows through the title or the clock
       const h = (0.3 + 0.75 * R()) * tuft * mix(1, 0.85, tall), lean = (R() - 0.5) * 0.9, phase = x * 0.8 + z, n = Math.ceil(h / 0.055), shade = 0.35 + 0.65 * smooth(13, 3, Math.abs(x));
       for (let k = 0; k <= n; k++) { const t = k / n; pt([x + lean * h * t * t, h * (t - 0.18 * Math.abs(lean) * t * t), z], KIND.grass, t > 0.6 ? INK.leaf2 : INK.leaf, 1.25, (0.12 + 0.75 * t) * shade, phase, 0.1 * h * t * t, 2); }
       if (R() < 0.26) flower([x + lean * h, h, z + 0.05], 0.07 + 0.05 * R(), 0.95 * shade + 0.1, phase, 0.1 * h, KIND.grass, R() < 0.25 ? INK.accent : INK.blossom);
@@ -672,11 +675,11 @@
     hands.forEach((h, i) => {
       const k = 1 - Math.exp(-dt * 16), ox = h.x, oy = h.y; if (h.r < 0.05) { h.x = h.tx; h.y = h.ty; } else { h.x += (h.tx - h.x) * k; h.y += (h.ty - h.y) * k; }
       h.vx = clamp((h.x - ox) / Math.max(dt, 0.004), -7, 7); h.vy = clamp((h.y - oy) / Math.max(dt, 0.004), -7, 7);
-      // Near the top the gap stays just under the edge the water comes over, and above the edge there is no water to hold.
-      const inside = h.y < V.lip + 0.1 && h.y > -1 && Math.abs(h.x) < V.falls + 0.6;
-      h.r += ((inside ? h.want * V.hand : 0) - h.r) * (1 - Math.exp(-dt * (inside && h.want ? 7 : 4)));
-      h.gap = Math.min(h.y, V.lip - h.r * 1.2 - 0.12);
-      const open = h.r > 0.1 && h.y > -1;
+      // Toward the edge the water comes over the gap narrows little by little, so that it is gone just as the hand gets there.
+      const inside = h.y < V.lip && h.y > -1 && Math.abs(h.x) < V.falls + 0.6, full = inside ? h.want * V.hand : 0, room = Math.max(0, V.lip - 0.15 - h.y);
+      h.r += (full - h.r) * (1 - Math.exp(-dt * (full ? 7 : 4))); h.r = Math.min(h.r, V.hand * 1.35 * (1 - Math.exp(-room / (V.hand * 1.9))));
+      h.gap = h.y;
+      const open = h.r > 0.03 && h.y > -1;
       h.open = open;
       stones.set([h.x, h.gap, open ? h.r : 0, 0], i * 4); pushes.set([h.vx * 0.5, Math.min(0, h.vy * 0.5)], i * 2);
     });
@@ -723,7 +726,10 @@
       if (p[1] > V.lip - 2.2 && (open || k.last)) { vy = 2.1; k.power = 9; k.last = true; } else if (p[1] > V.lip - 2.4) vy = Math.min(vy, 0);
       k.v = [mix(k.v[0], vx, dt * 4), mix(k.v[1], vy, dt * 4), (0.42 - p[2]) * 2.5]; k.beat = mix(k.beat, 2.3 + (vy > 1.3 ? 0.9 : 0), dt * 3);
       p[0] = clamp(p[0], -V.falls * 0.92, V.falls * 0.92);
-      if (k.power <= 0) { k.state = "fall"; k.v = [k.v[0] + (chance() - 0.5), 0.5, 1.1]; k.spin = (chance() < 0.5 ? -1 : 1); }
+      // a moving hand that touches it knocks it off, and one that was going to make it leaves its luck to the next
+      const hit = hands.find((h) => h.open && Math.hypot(h.vx, h.vy) > 0.5 && Math.hypot(h.x - p[0], h.y - clamp(h.y, p[1] - k.size * 0.8, p[1])) < h.r + 0.14);
+      if (hit) { k.power = 0; k.v[0] += clamp(hit.vx * 0.3, -1.5, 1.5); if (k.brave) tries--; }
+      if (k.power <= 0) { k.state = "fall"; k.brave = false; k.v = [k.v[0] + (chance() - 0.5), 0.5, 1.1]; k.spin = (chance() < 0.5 ? -1 : 1); }
       if (p[1] > V.lip + 0.1) { k.state = "leap"; k.v = [-p[0] * 0.12, 4.3, 0.35]; }
     } else if (k.state === "fall") {
       up = norm([0.6 * Math.sin(now * 2), 0.4, 1]); k.v[1] = Math.max(-4.2, k.v[1] - 4.5 * dt); k.beat = 1.6; want = 0.5;
