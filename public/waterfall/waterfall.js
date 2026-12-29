@@ -50,7 +50,7 @@
     const falls = Math.min(mix(4.9, 3.0, tall), half * 0.66), lip = mix(8.3, 9.6, tall);
     return {
       tall, half, bottom, top: bottom + height, falls, lip, eye: [0, mix(4.8, 5.4, tall), D],
-      hand: mix(0.3, 0.42, tall), koi: mix(1.6, 1.5, tall), dragon: mix(0.43, 0.33, tall), long: mix(16.5, 14, tall),
+      hand: mix(0.22, 0.34, tall), koi: mix(1.05, 1.0, tall), dragon: mix(0.24, 0.19, tall), long: mix(12.5, 10.5, tall),
       drops: Math.round(mix(30000, 17000, tall)),
       px: H / height,                               // css pixels to a unit, on the plane of the falls
     };
@@ -63,7 +63,8 @@
 
   const KIND = { still: 0, hang: 1, grass: 2, star: 3, pool: 4, mist: 5, foam: 7, mote: 8, behind: 9 };
   const INK = { deep: 0, mid: 1, foam: 2, accent: 3, leaf: 4, leaf2: 5, blossom: 6, rock: 7, rock2: 8, cream: 9, star: 10, wood: 11 };
-  let still = null, wall = null;   // the points, and the dark rock behind them as triangles
+  const STARS = 60;                // room for one star per dragon, dark until its dragon has flown
+  let starsAt = 0, still = null, wall = null;   // the points, and the dark rock behind them as triangles
 
   const gorge = (y, side) => V.falls + 0.16 + 0.2 * noise2(y * 0.75, side * 9 + 3) + 0.1 * noise2(y * 2.3, side * 5) + 0.55 * smooth(2.4, -0.3, y);
   // the tops: a tall crag stands either side of the water, like a gate
@@ -242,7 +243,8 @@
 
     /* the sky: stars, and one more for every dragon so far */
     for (let i = 0; i < 260; i++) pt([(R() * 2 - 1) * half * 1.45, mix(lip - 1, V.top * 1.25, Math.sqrt(R())), -7], KIND.star, INK.star, 1 + 1.5 * R() * R(), 0.25 + 0.75 * R(), R() * TAU);
-    for (let i = 0; i < Math.min(risen, 60); i++) pt([(hash2(i, 5) * 2 - 1) * half * 1.2, mix(lip + 1.6, V.top * 1.12, hash2(i, 9)), -6.5], KIND.star, INK.cream, 3, 1.5, i);
+    starsAt = out.length / 10;
+    for (let i = 0; i < STARS; i++) pt([(hash2(i, 5) * 2 - 1) * half * 1.2, mix(lip + 1.6, V.top * 1.12, hash2(i, 9)), -6.5], KIND.star, INK.cream, 3, i < risen ? 1.5 : 0, i);
     for (let i = 0; i < 110 * dense; i++) pt([(R() * 2 - 1) * half, R() * (lip + 1), 1 + 4 * R()], KIND.mote, R() < 0.75 ? INK.blossom : INK.accent, 1.7 + R(), 0.6 + 0.5 * R(), R() * 40, R());
     still = new Float32Array(out);
 
@@ -307,7 +309,7 @@
   let LONG = 38;
   function buildDragon(fine) {
     const m = model(LONG), R = rng(11);
-    const girth = (s) => (0.72 + 0.28 * smooth(0, 0.14, s)) * (1 - 0.9 * Math.pow(smooth(0.38, 1.02, s), 1.15));
+    const girth = (s) => (0.66 + 0.34 * smooth(0.02, 0.24, s)) * (1 - 0.9 * Math.pow(smooth(0.38, 1.02, s), 1.15));
     const tube = (t, a) => { const r = girth(t); return [t, 0, Math.sin(a) * r, Math.cos(a) * r * 0.94]; };
     /* body: overlapping scales, each a little cup of dots, and broad plates along the belly */
     m.skin(tube, {
@@ -326,47 +328,50 @@
     });
     /* a crest of flames down the back */
     for (let i = 0; i < 74; i++) {
-      const s = 0.03 + (i / 74) * 0.93, r = girth(s), h = (0.62 + 0.3 * Math.sin(i * 1.7)) * (0.45 + 0.6 * r);
+      const s = 0.03 + (i / 74) * 0.93, r = girth(s), h = (0.85 + 0.3 * Math.sin(i * 1.7)) * (0.45 + 0.6 * r);
       for (const [q, l] of [[0, 1], [0.3, 0.72], [-0.28, 0.6]]) m.line((t) => [s + (0.75 * h * t * t + q * 0.42 * (1 - t)) / LONG, 0, r * 0.95 + h * l * Math.sin(t * 1.45), 0.05 * q], 7, { tone: FIN, size: 1.2, light: (t) => 1.1 - 0.65 * t, flex: 0.05, phase: i * 0.5 });
     }
-    /* head: skull and upper jaw in one, the lower jaw open beneath it. Each row: forward, middle height, half width, half height */
-    const skull = through([[-0.5, 0.0, 0.76, 0.76], [0.15, 0.1, 0.92, 0.84], [0.75, 0.24, 0.98, 0.78], [1.3, 0.3, 0.8, 0.6], [1.85, 0.2, 0.58, 0.4], [2.45, 0.18, 0.54, 0.34], [2.95, 0.26, 0.6, 0.4], [3.3, 0.2, 0.44, 0.3], [3.42, 0.14, 0.05, 0.05]]);
-    const jaw = through([[0.3, -0.5, 0.52, 0.34], [0.9, -0.92, 0.52, 0.24], [1.5, -1.3, 0.44, 0.19], [2.1, -1.56, 0.4, 0.19], [2.5, -1.62, 0.28, 0.17], [2.64, -1.6, 0.03, 0.03]]);
+    /* head: a broad brow and cheeks, a narrow muzzle that lifts at the nose, and a jaw a little open beneath it.
+       Each row: forward, middle height, half width, half height. The whole head is drawn a size up from the neck. */
+    const BIG = 1.42, big = (fn) => (t, a) => { const p = fn(t, a); return [p[0], p[1] * BIG, p[2] * BIG, p[3] * BIG]; }, stroke = (fn, n, o) => m.line(big(fn), n, o);
+    const skull = through([[-0.6, 0.0, 0.5, 0.5], [0.0, 0.08, 0.74, 0.66], [0.5, 0.18, 0.9, 0.66], [0.95, 0.26, 0.8, 0.54], [1.4, 0.14, 0.52, 0.37], [1.9, 0.05, 0.4, 0.27], [2.4, 0.1, 0.42, 0.29], [2.72, 0.08, 0.34, 0.23], [2.86, 0.02, 0.05, 0.05]]);
+    const jaw = through([[0.1, -0.4, 0.5, 0.28], [0.7, -0.6, 0.48, 0.2], [1.3, -0.74, 0.35, 0.14], [1.85, -0.84, 0.28, 0.12], [2.25, -0.84, 0.2, 0.11], [2.36, -0.8, 0.03, 0.03]]);
     const loft = (way) => (t, a) => { const [f, u, w, h] = way(t); return [0, f, u + Math.sin(a) * h, Math.cos(a) * w]; };
-    m.skin(loft(skull), { nt: 24, na: 14, rows: Math.round(36 * fine), round: 26, size: 1.2, light: 0.95 });
-    m.skin(loft(jaw), { nt: 14, na: 10, rows: Math.round(30 * fine), round: 20, size: 1.15, tone: BELLY, light: 0.9 });
-    const curve = (list, n, o) => { const g = through(list); m.line((t) => [0, ...g(t)], n, o); };
+    m.skin(big(loft(skull)), { nt: 24, na: 14, rows: Math.round(44 * fine), round: 30, size: 1.15, light: 0.85 });
+    m.skin(big(loft(jaw)), { nt: 14, na: 10, rows: Math.round(30 * fine), round: 18, size: 1.1, tone: BELLY, light: 0.6 });
+    const curve = (list, n, o) => { const g = through(list); stroke((t) => [0, ...g(t)], n, o); };
+    // a ridge from the forehead to the nose
+    for (const w of [-0.05, 0.05]) curve([[2.6, 0.36, w], [1.9, 0.35, w], [1.4, 0.54, w * 1.6], [0.9, 0.83, w * 2.4], [0.2, 0.82, w * 3]], 40, { tone: FIN, size: 1.2, light: (t) => 0.9 - 0.4 * t });
     for (const s of [-1, 1]) {
-      // horns like a stag's, swept back, each a sheaf of lines
+      // antlers, swept back and out, each a sheaf of lines
       for (let q = 0; q < 5; q++) {
-        const a = (q / 5) * TAU, r = 0.11, tip = (p, t) => [p[0] + Math.cos(a) * r * (1 - t), p[1] + Math.sin(a) * r * (1 - t), p[2]];
-        const horn = through([[0.35, 0.86, s * 0.42], [-0.35, 1.5, s * 0.66], [-1.25, 1.9, s * 0.86], [-2.2, 2.35, s * 0.8], [-2.9, 3.0, s * 0.7]]), prong = through([[-0.75, 1.68, s * 0.74], [-1.0, 2.3, s * 1.0], [-0.95, 2.9, s * 1.12]]), prong2 = through([[-1.85, 2.15, s * 0.84], [-2.45, 2.2, s * 1.1], [-3.05, 2.1, s * 1.2]]);
-        m.line((t) => [0, ...tip(horn(t), t)], 46, { tone: HORN, size: 1.3, light: (t) => 0.75 + 0.4 * t }); m.line((t) => [0, ...tip(prong(t), 0.3 + 0.7 * t)], 18, { tone: HORN, size: 1.3, light: (t) => 0.75 + 0.4 * t }); m.line((t) => [0, ...tip(prong2(t), 0.4 + 0.6 * t)], 14, { tone: HORN, size: 1.2, light: (t) => 0.75 + 0.4 * t });
+        const a = (q / 5) * TAU, r = 0.085, tip = (p, t) => [p[0] + Math.cos(a) * r * (1 - t), p[1] + Math.sin(a) * r * (1 - t), p[2]];
+        const horn = through([[0.4, 0.74, s * 0.4], [-0.3, 1.2, s * 0.6], [-1.2, 1.5, s * 0.84], [-2.1, 1.75, s * 0.9], [-3.0, 2.3, s * 0.8]]), prong = through([[-0.6, 1.32, s * 0.68], [-1.05, 1.9, s * 0.92], [-1.5, 2.35, s * 0.98]]), prong2 = through([[-1.7, 1.64, s * 0.88], [-2.4, 1.6, s * 1.15], [-3.1, 1.75, s * 1.3]]);
+        stroke((t) => [0, ...tip(horn(t), t)], 58, { tone: HORN, size: 1.2, light: (t) => 0.6 + 0.4 * t }); stroke((t) => [0, ...tip(prong(t), 0.3 + 0.7 * t)], 20, { tone: HORN, size: 1.2, light: (t) => 0.6 + 0.4 * t }); stroke((t) => [0, ...tip(prong2(t), 0.4 + 0.6 * t)], 20, { tone: HORN, size: 1.15, light: (t) => 0.6 + 0.4 * t });
       }
-      // brow, cheek, nostril, lips
-      for (const k of [0, 1, 2]) curve([[1.75, 0.62 + 0.07 * k, s * 0.5], [1.35, 0.92 + 0.1 * k, s * 0.74], [0.85, 0.98 + 0.16 * k, s * 0.88], [0.25, 1.1 + 0.26 * k, s * 1.05]], 22, { tone: FIN, size: 1.3, light: (t) => 1.1 - 0.3 * t });
-      for (let k = 0; k < 9; k++) { const a = (k / 9) * TAU; m.line(() => [0, 3.0 + 0.13 * Math.cos(a), 0.5 + 0.1 * Math.sin(a), s * 0.4], 1, { tone: HORN, size: 1.2, light: () => 0.9 }); }
-      curve([[3.3, -0.04, s * 0.36], [2.7, -0.13, s * 0.56], [1.9, -0.14, s * 0.56], [1.2, -0.18, s * 0.72], [0.6, -0.4, s * 0.8]], 46, { tone: HORN, size: 1.25, light: () => 0.85 });
-      curve([[2.5, -1.44, s * 0.28], [1.8, -1.24, s * 0.44], [1.1, -0.85, s * 0.54], [0.55, -0.42, s * 0.78]], 34, { tone: HORN, size: 1.15, light: () => 0.65 });
-      // teeth, long ones at the front
-      for (let k = 0; k < 9; k++) { const f = 3.1 - k * 0.25, l = k === 1 ? 0.52 : k === 0 ? 0.3 : 0.2; m.line((t) => [0, f - 0.05 * t, -0.12 - l * t, s * mix(0.44, 0.6, k / 8)], k === 1 ? 6 : 3, { tone: EYE, size: 1.2, light: () => 0.75 }); }
-      for (let k = 0; k < 6; k++) { const f = 2.4 - k * 0.22, l = k === 0 ? 0.45 : 0.18; m.line((t) => [0, f, -1.42 + 0.095 * k + l * t, s * (0.28 + 0.03 * k)], 3, { tone: EYE, size: 1.1, light: () => 0.65 }); }
-      // the eye, ringed
-      for (let k = 0; k < 26; k++) { const a = k * 2.4, r = 0.19 * Math.sqrt(k / 26); m.line(() => [0, 1.32 + r * Math.cos(a), 0.55 + 0.8 * r * Math.sin(a), s * (0.79 - 0.3 * r)], 1, { tone: EYE, size: 1.4, light: () => (r < 0.07 ? 0.1 : 1.6) }); }
-      // whiskers, trailing far back
-      for (const [f, u, l, up] of [[3.05, 0.12, 7.2, 1.5], [2.7, -0.1, 4.6, -0.9]]) for (const w of [0, 0.045]) m.line((t) => [0, f + 1.1 * Math.sin(t * 3) * (1 - t) - l * t * t, u + w + up * Math.sin(t * 2.6) + 0.3 * Math.sin(t * 9) * t, s * (0.55 + 1.7 * Math.sin(t * 1.9))], 110, { tone: HAIR, size: 1.25, light: (t) => 1.15 - 0.6 * t, flex: 0.95, phase: s * 1.3 + f, back: true });
-      // ears
-      for (let k = 0; k < 4; k++) curve([[0.15, 0.55, s * 0.9], [-0.3, 0.75 + 0.1 * k, s * 1.35], [-0.95, 0.75 + 0.2 * k, s * (1.55 - 0.1 * k)]], 12, { tone: FIN, size: 1.2, light: (t) => 1 - 0.4 * t });
+      // a heavy brow that sweeps down over the eye and flies out behind it like a flame
+      for (let k = 0; k < 6; k++) curve([[1.62, 0.36 + 0.035 * k, s * 0.4], [1.3, 0.56 + 0.05 * k, s * 0.6], [0.85, 0.72 + 0.07 * k, s * (0.82 + 0.02 * k)], [0.2, 0.86 + 0.13 * k, s * (1.02 + 0.03 * k)], [-0.5, 1.0 + 0.2 * k, s * (1.16 + 0.05 * k)]], 34, { tone: FIN, size: 1.2, light: (t) => 1.15 - 0.8 * t, flex: 0.05, phase: k * 0.4 });
+      // the eye: a narrow slit of light, slanted under the brow
+      for (let k = -2; k <= 2; k++) stroke((t) => [0, mix(1.36, 0.82, t), mix(0.3, 0.52, t) + 0.034 * k * Math.sin(t * Math.PI), s * (mix(0.545, 0.8, t) + 0.03)], 13, { tone: EYE, size: 1.2, light: (t) => (k ? 0.75 : 1.3) * Math.sin(Math.PI * (0.12 + 0.76 * t)) });
+      // nostril, lips, teeth: two long fangs above, two below
+      for (let k = 0; k < 7; k++) { const a = (k / 7) * TAU; stroke(() => [0, 2.52 + 0.1 * Math.cos(a), 0.26 + 0.07 * Math.sin(a), s * 0.33], 1, { tone: HORN, size: 1.1, light: () => 0.7 }); }
+      curve([[2.76, -0.08, s * 0.28], [2.35, -0.15, s * 0.42], [1.8, -0.17, s * 0.42], [1.2, -0.2, s * 0.6], [0.5, -0.34, s * 0.84]], 44, { tone: HORN, size: 1.15, light: () => 0.6 });
+      curve([[2.26, -0.72, s * 0.2], [1.75, -0.71, s * 0.29], [1.15, -0.58, s * 0.42], [0.5, -0.38, s * 0.8]], 32, { tone: HORN, size: 1.05, light: () => 0.4 });
+      for (const [f, u, l, w] of [[2.45, -0.16, -0.46, 0.36], [1.7, -0.18, -0.26, 0.42], [1.4, -0.19, -0.2, 0.5], [2.05, -0.74, 0.34, 0.25], [1.5, -0.68, 0.2, 0.34]]) stroke((t) => [0, f - 0.08 * t, u + l * t, s * w], 7, { tone: EYE, size: 1.1, light: (t) => 0.75 - 0.3 * t });
+      // whiskers that stream back along the neck
+      for (const [f, u, l, up] of [[2.6, 0.06, 7.4, 1.1], [2.2, -0.12, 5.2, -0.9]]) for (const w of [0, 0.035]) stroke((t) => [0, f + 0.55 * Math.sin(t * 3) * (1 - t) - l * t * t, u + w + up * Math.sin(t * 2.6) + 0.3 * Math.sin(t * 9) * t, s * (0.4 + 1.25 * Math.sin(t * 2.1))], 130, { tone: HAIR, size: 1.15, light: (t) => 1 - 0.6 * t, flex: 0.95, phase: s * 1.3 + f, back: true });
+      // pointed frills behind the cheeks
+      for (let k = 0; k < 6; k++) curve([[0.35, 0.3 - 0.16 * k, s * 0.88], [-0.35, 0.42 - 0.24 * k, s * (1.3 - 0.03 * k)], [-1.35 + 0.12 * k, 0.7 - 0.36 * k, s * (1.62 - 0.08 * k)]], 24, { tone: FIN, size: 1.2, light: (t) => 1.1 - 0.6 * t, flex: 0.08, phase: k * 0.5 });
     }
-    /* mane and beard */
-    for (let i = 0; i < 120; i++) {
-      const a = mix(-0.5, Math.PI + 0.5, R()), l = 1.9 + 2.5 * R(), out = 0.35 + 0.55 * R(), f0 = 0.35 - 0.9 * R(), c = Math.cos(a), d = Math.sin(a), w = 0.12 + 0.2 * R(), q = R() * TAU;
-      m.line((t) => [0, f0 - l * t, d * (0.86 + out * Math.sin(t * 2.2)) + w * Math.sin(t * 7 + q) * t, c * (0.88 + out * Math.sin(t * 2.2)) + w * Math.cos(t * 6 + q) * t], 26, { tone: FIN, size: 1.15, light: (t) => (0.5 + 0.6 * R()) * (1.15 - 0.85 * t), flex: 0.32, phase: a + q * 0.25, back: true });
+    /* mane, long and swept back, and a short beard */
+    for (let i = 0; i < 190; i++) {
+      const a = mix(-0.7, Math.PI + 0.7, R()), l = 2.6 + 3.6 * R() * R(), out = 0.25 + 0.6 * R(), f0 = 0.5 - 1.3 * R(), c = Math.cos(a), d = Math.sin(a), w = 0.12 + 0.22 * R(), q = Math.floor(R() * 7) * 0.9, lit = 0.35 + 0.5 * R();
+      m.line((t) => [0, f0 - l * t, d * (0.9 + out * Math.sin(t * 2.4)) + w * Math.sin(t * 6 + q) * t, c * (0.98 + out * Math.sin(t * 2.4)) + w * Math.cos(t * 5 + q) * t], 32, { tone: FIN, size: 1.15, light: (t) => lit * (1.1 - 0.9 * t), flex: 0.38, phase: q * 0.5, back: true });
     }
-    for (let i = 0; i < 26; i++) { const w = (R() - 0.5) * 0.6, l = 0.9 + 1.1 * R(), f0 = 1.2 + 1.2 * R(); m.line((t) => [0, f0 - 1.5 * l * t * t, -1.6 - l * 0.75 * t, w * (1 + 0.6 * t)], 14, { tone: FIN, size: 1.1, light: (t) => 1 - 0.7 * t, flex: 0.22, phase: f0 }); }
+    for (let i = 0; i < 30; i++) { const w = (R() - 0.5) * 0.4, l = 0.6 + 0.8 * R(), f0 = 0.9 + 1.2 * R(); stroke((t) => [0, f0 - 1.6 * l * t, -0.86 - l * 0.6 * Math.sin(t * 1.7), w * (1 + 0.5 * t)], 14, { tone: FIN, size: 1.1, light: (t) => 0.9 - 0.7 * t, flex: 0.18, phase: f0 }); }
     /* legs: thigh, shin, foot, four claws, and a flame at each elbow */
     for (const [s0, z] of [[0.235, 1], [0.6, 0.92]]) for (const s of [-1, 1]) {
-      const swing = s > 0 ? 0 : 0.7, limb = through([[0.5, -0.1, s * 0.55, 0.52], [-0.35, -0.75, s * 1.2, 0.46], [-0.95, -1.35, s * 1.5, 0.3], [-0.35 + swing, -1.95, s * 1.62, 0.21], [0.35 + swing, -2.4, s * 1.66, 0.22]].map((r) => r.map((v) => v * z)));
+      const swing = s > 0 ? 0 : 0.7, limb = through([[0.5, -0.1, s * 0.55, 0.48], [-0.4, -0.85, s * 1.25, 0.4], [-1.15, -1.55, s * 1.6, 0.24], [-0.5 + swing, -2.35, s * 1.75, 0.16], [0.35 + swing, -2.95, s * 1.8, 0.18]].map((r) => r.map((v) => v * z)));
       const ring = (t, a) => { const [f, u, w, r] = limb(t), e = 0.02, p = limb(Math.max(0, t - e)), q = limb(Math.min(1, t + e)), d = norm([q[0] - p[0], q[1] - p[1], q[2] - p[2]]), x = norm(cross(d, [0, 0, 1])), y = cross(d, x); return [s0, f + (x[0] * Math.cos(a) + y[0] * Math.sin(a)) * r, u + (x[1] * Math.cos(a) + y[1] * Math.sin(a)) * r, w + (x[2] * Math.cos(a) + y[2] * Math.sin(a)) * r]; };
       m.skin(ring, { nt: 12, na: 8, rows: Math.round(32 * fine), round: 15, size: 1.15, light: 0.95 });
       const [f, u, w] = limb(1);
@@ -399,7 +404,7 @@
   // edge and drops off the side. At the pool some jump up as spray. All of it is worked out on the graphics card.
   const FALL_VS = `${GLSL_TOP}
     in vec3 aP, aV; in vec4 aM; out vec3 vP, vV; out vec4 vM;   // aM: home strand, how freshly it hit something, spray or not, its own number
-    uniform float uDt, uTime, uLip, uWide, uGust; uniform int uFrame; uniform vec4 uStone[${STONES}]; uniform vec2 uPush[${STONES}];
+    uniform float uDt, uTime, uLip, uWide; uniform int uFrame; uniform vec4 uStone[${STONES}]; uniform vec2 uPush[${STONES}];
     uint state;
     float rnd() { state = state * 747796405u + 2891336453u; uint w = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u; return float((w >> 22u) ^ w) / 4294967296.0; }
     float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -415,7 +420,7 @@
       vP = aP; vV = aV; vM = aM;
       if (aM.z < 0.5) {
         float fast = 2.5 + 1.9 * aM.w;
-        vV.y += (-fast - vV.y) * (1.0 - exp(-uDt * 1.25)); vV.x += ((aM.x - aP.x) * 0.75 + uGust * 0.8) * uDt; vV.xz *= exp(-uDt * 1.3);
+        vV.y += (-fast - vV.y) * (1.0 - exp(-uDt * 1.25)); vV.x += (aM.x - aP.x) * 0.75 * uDt; vV.xz *= exp(-uDt * 1.3);
         vP += vV * uDt; vM.y *= exp(-uDt * 1.7);
         for (int k = 0; k < ${STONES}; k++) {
           vec4 s = uStone[k]; if (s.z <= 0.0) continue;
@@ -457,13 +462,13 @@
   // Everything that stays where it is: rock, plants, pool, sky.
   const STILL_VS = `${GLSL_TOP} ${GLSL_VIEW}
     in vec3 aP; in vec4 aA; in vec3 aB;   // aA: kind, colour, size, light; aB: phase, sway, stretch
-    uniform vec3 uInk[12]; uniform vec4 uRing[${RINGS}], uShade[2]; uniform vec3 uGold; uniform vec2 uGlow; uniform float uStars, uGust, uWide, uLip, uPx, uBright, uReach; uniform vec2 uHand;
+    uniform vec3 uInk[12]; uniform vec4 uRing[${RINGS}], uShade[2]; uniform vec3 uGold; uniform vec2 uGlow; uniform float uStars, uWide, uLip, uPx, uBright, uReach; uniform vec2 uHand;
     out vec3 vC; flat out float vShape;
     float wind(float p) { return sin(uTime * 0.8 + p) * 0.6 + sin(uTime * 1.37 + p * 1.7) * 0.4; }
     void main() {
       int kind = int(aA.x + 0.5); vec3 p = aP, ink = uInk[int(aA.y + 0.5)]; float size = aA.z * uDot, light = aA.w; vShape = aB.z;
       if (kind == 1 || kind == 2) {
-        float g = wind(aB.x) + uGust * 5.0 * (0.7 + 0.3 * sin(uTime * 6.0 + aB.x)); p.x += aB.y * g; p.y += aB.y * abs(g) * 0.12;
+        float g = wind(aB.x); p.x += aB.y * g; p.y += aB.y * abs(g) * 0.12;
         light *= 0.88 + 0.12 * sin(uTime * 0.9 + aB.x * 3.0);
       } else if (kind == 3) { light *= uStars * (0.62 + 0.38 * sin(uTime * (0.5 + 0.7 * fract(aB.x * 7.3)) + aB.x * 9.0)); if (aA.y > 8.5 && aA.y < 9.5) light = aA.w * (0.75 + 0.25 * sin(uTime * 0.7 + aB.x)); }
       else if (kind == 4) {
@@ -486,7 +491,7 @@
         float age = fract(aB.x + uTime * (0.1 + 0.07 * aB.y)), away = age * (0.7 + 3.4 * aB.y * aB.y); p.z += away; p.x += p.x * age * 0.12 + 0.28 * sin(age * 9.0 + aB.x * 40.0) * age; p.y = 0.03 + 0.05 * sin(p.x * 2.0 + uTime + away * 3.0);
         light *= (1.0 - age) * (1.0 - age) * smoothstep(0.0, 0.05, age) * 1.1;
       } else if (kind == 5) { p.x += 0.5 * sin(uTime * 0.15 + aB.x); p.y += 0.18 * sin(uTime * 0.23 + aB.x * 2.0); size = aA.z * uPx / 54.0 * uDot / 1.0; vShape = 5.0; }
-      else if (kind == 8) { float t = uTime * 0.045 + aB.x; p.y = mod(p.y - t * 3.2, uLip + 1.0); p.x += 0.6 * sin(t * 9.0 + aB.x) + uGust * 2.0; light *= smoothstep(0.0, 1.0, p.y) * (0.6 + 0.4 * sin(uTime + aB.x * 5.0)); }
+      else if (kind == 8) { float t = uTime * 0.045 + aB.x; p.y = mod(p.y - t * 3.2, uLip + 1.0); p.x += 0.6 * sin(t * 9.0 + aB.x); light *= smoothstep(0.0, 1.0, p.y) * (0.6 + 0.4 * sin(uTime + aB.x * 5.0)); }
       else if (kind == 9) { vec2 h = p.xy - uHand; float w = max(uBright, 0.01) * uReach; light *= uBright * (exp(-dot(h, h) / (w * w * 1.6)) + 0.8 * smoothstep(w * 1.1, w * 0.4, abs(h.x)) * smoothstep(0.3, -0.3, h.y)); }
       // an open hand lights what it is held near
       if (kind < 3) { vec2 h = p.xy - uHand; light *= 1.0 + 0.7 * exp(-dot(h, h) * 0.5) * uBright; }
@@ -539,7 +544,7 @@
         light *= 0.2 + 1.0 * max(dot(n, normalize(uLamp)), 0.0) + 0.55 * pow(max(1.0 - face, 0.0), 3.0);
       }
       // dots that lie along a line crowd together, so each gives less
-      if (!round) light *= koi ? 0.42 : tone == 2 ? 0.36 : tone == 5 ? 0.42 : tone == 3 ? 0.5 : 0.7; else light *= koi ? 0.62 : 0.74;
+      if (!round) light *= koi ? 0.27 : tone == 2 ? 0.17 : tone == 5 ? 0.26 : tone == 3 ? 0.3 : 0.7; else light *= koi ? 0.46 : 0.74;
       if (koi) {
         if (tone == 0) { float m = noise(vec2(s * 6.5 + a.w * 17.0, aP.w * 13.0 + a.w * 7.0)), k = noise(vec2(s * 9.0 + a.w * 31.0, aP.w * 16.0 + 40.0)); ink = m > 0.5 && s < 0.74 ? data(row + 2, 3).rgb : ink; if (k > 0.74) ink = data(row + 2, 4).rgb; }
         else if (tone == 2) ink = data(row + 2, 5).rgb;
@@ -553,7 +558,7 @@
       if (tone == 4) ink = vec3(1.0, 0.95, 0.8);
       if (!koi) light *= 1.0 + 1.4 * exp((s - b.z) * 26.0);
       light *= b.x * (1.0 - gone) * (1.0 + 2.0 * gone);
-      vC = ink * light; gl_PointSize = max(1.0, aN.w * uDot * 2.0 * mix(1.0, 0.92, float(koi)) * clamp(${D.toFixed(1)} / gl_Position.w, 0.8, 1.6) * (1.0 - 0.4 * gone));
+      vC = ink * light; gl_PointSize = max(1.0, aN.w * uDot * 1.55 * clamp(${D.toFixed(1)} / gl_Position.w, 0.8, 1.6) * (1.0 - 0.4 * gone));
     }`;
   const BEING_FS = `${GLSL_TOP} in vec3 vC; flat in float vGone; uniform float uHull; uniform vec3 uFill; out vec4 o;
     void main() { if (uHull > 0.5) { if (vGone > 0.12) discard; o = vec4(uFill, 1.0); return; } o = vec4(vC * smoothstep(1.0, 0.35, length(gl_PointCoord * 2.0 - 1.0)) * 1.5, 0.0); }`;
@@ -565,7 +570,7 @@
       if (uAt.w < 0.0) {
         // the water thrown up where a dragon comes out of it
         float n = float(gl_VertexID), own = hash(n), t = fract(own * 7.0 + uTime * (0.9 + 0.5 * hash(n + 2.0))), a = hash(n + 7.0) * 6.2832, up = 1.0 + 1.9 * hash(n + 4.0) * hash(n + 11.0);
-        vec3 q = uAt.xyz + vec3(cos(a) * (0.25 + 0.95 * t), up * t - 2.3 * t * t, 0.35 + sin(a) * 0.5); vGone = 0.0;
+        vec3 q = uAt.xyz + vec3(cos(a) * (0.16 + 0.7 * t), up * 0.75 * t - 1.75 * t * t, 0.35 + sin(a) * 0.5); vGone = 0.0;
         vC = uFoam * -uAt.w * (1.0 - t) * smoothstep(0.0, 0.08, t) * (0.35 + 0.6 * own); gl_Position = place(q); gl_PointSize = uDot * 2.8; return;
       }
       float i = float(gl_VertexID), a = i * 2.39996, r = hash(i), t = uAt.w; vec3 dir = vec3(cos(a), sin(a), 0.5 * (hash(i + 9.0) - 0.5));
@@ -691,9 +696,9 @@
   const rgb = (h) => [1, 3, 5].map((i) => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, 1.9));
   // Each kind of koi, and the dragon it becomes. Koi: skin, patches, spots, fins. Dragon: scales, belly, mane, horns, sheen.
   const KINDS = [
-    { koi: ["#e9f4ff", "#4f93ff", "#2fd0c0", "#cfe6ff"], dragon: ["#22c9b4", "#eafff4", "#3f7dff", "#fdf3cf", "#9dffe0"], glow: "#4fe0cc" },
+    { koi: ["#e9f4ff", "#4f93ff", "#2fd0c0", "#cfe6ff"], dragon: ["#22c9b4", "#eafff4", "#ffc766", "#fdf3cf", "#9dffe0"], glow: "#4fe0cc" },
     { koi: ["#fff6ee", "#ff3d3d", "#ff3d3d", "#ffd9d9"], dragon: ["#e8344a", "#ffe6c4", "#ffb43c", "#fff0cf", "#ff8f7a"], glow: "#ff6a6a" },
-    { koi: ["#ffcf5e", "#ffb02e", "#fff0c0", "#ffe6a6"], dragon: ["#ffc43f", "#fff6d8", "#fff0b0", "#fff7dc", "#fff0a0"], glow: "#ffd27a" },
+    { koi: ["#ffcf5e", "#ffb02e", "#fff0c0", "#ffe6a6"], dragon: ["#ffc43f", "#fff6d8", "#ff9a34", "#fff7dc", "#fff0a0"], glow: "#ffd27a" },
     { koi: ["#f6f8ff", "#8a93b8", "#5a6288", "#dfe6ff"], dragon: ["#dfe6ff", "#ffffff", "#8fb4ff", "#ffe2a0", "#ffffff"], glow: "#dfe6ff" },
     { koi: ["#ffe9f4", "#ff6fb1", "#c79bff", "#ffd6ea"], dragon: ["#b06bff", "#ffe6f8", "#ff7ac0", "#ffeecb", "#e6c4ff"], glow: "#d09aff" },
   ].map((k) => ({ koi: k.koi.map(rgb), dragon: k.dragon.map(rgb), glow: rgb(k.glow) }));
@@ -727,7 +732,7 @@
       k.v = [mix(k.v[0], vx, dt * 4), mix(k.v[1], vy, dt * 4), (0.42 - p[2]) * 2.5]; k.beat = mix(k.beat, 2.3 + (vy > 1.3 ? 0.9 : 0), dt * 3);
       p[0] = clamp(p[0], -V.falls * 0.92, V.falls * 0.92);
       // a moving hand that touches it knocks it off, and one that was going to make it leaves its luck to the next
-      const hit = hands.find((h) => h.open && Math.hypot(h.vx, h.vy) > 0.5 && Math.hypot(h.x - p[0], h.y - clamp(h.y, p[1] - k.size * 0.8, p[1])) < h.r + 0.14);
+      const hit = hands.find((h) => h.open && Math.hypot(h.vx, h.vy) > 0.5 && Math.hypot(h.x - p[0], h.y - clamp(h.y, p[1] - k.size * 0.8, p[1])) < h.r + 0.1);
       if (hit) { k.power = 0; k.v[0] += clamp(hit.vx * 0.3, -1.5, 1.5); if (k.brave) tries--; }
       if (k.power <= 0) { k.state = "fall"; k.brave = false; k.v = [k.v[0] + (chance() - 0.5), 0.5, 1.1]; k.spin = (chance() < 0.5 ? -1 : 1); }
       if (p[1] > V.lip + 0.1) { k.state = "leap"; k.v = [-p[0] * 0.12, 4.3, 0.35]; }
@@ -775,7 +780,7 @@
   /* ── the dragons ──────────────────────────────────────────────────── */
 
   const dragons = [null, null];
-  let risen = 0, burst = null, gust = 0, flights = 0, gold = [1, 0.6, 0.2];
+  let risen = 0, burst = null, flights = 0, gold = [1, 0.6, 0.2];
   try { risen = parseInt(localStorage.getItem("waterfall-dragons"), 10) || 0; } catch { /* no memory in this browser */ }
   // straight up out of the water, over to one side, down across the falls and away over the top
   function route(from, s) {
@@ -794,7 +799,7 @@
   }
   function awake(k) {
     const i = dragons.findIndex((d) => !d), kind = KINDS[k.kind];
-    burst = { p: k.p.slice(), t: 0 }; gust = 1; gold = kind.glow;
+    burst = { p: k.p.slice(), t: 0 }; gold = kind.glow;
     k.state = "gone"; k.last = false; k.wait = 9 + 6 * chance();
     if (i < 0) return;
     // The whole dragon is already there, below the brink, where it can't be seen. It comes up out of the water head first.
@@ -806,7 +811,7 @@
     const g = dragons[i], row = KOI + i; if (!g) return hide(row);
     g.age += dt; g.d += (g.way.out / STAY) * mix(1.25, 0.92, smooth(0.3, 2, g.age)) * dt;
     // the head weaves from side to side, and the body goes where the head went
-    const p = along(g.way, g.d), q = along(g.way, g.d + 0.2), t = norm(add(q, p, -1)), w = Math.sin(g.d * 1.05) * 0.42 * smooth(1, 6, g.d) * mix(1, 0.7, V.tall);
+    const p = along(g.way, g.d), q = along(g.way, g.d + 0.2), t = norm(add(q, p, -1)), w = Math.sin(g.d * 0.95) * 0.62 * smooth(1, 6, g.d) * mix(1, 0.66, V.tall);
     const head = add(add(p, norm(cross(t, [0, 0, 1])), w), [0, 0, 1], 0.5 * w * Math.cos(g.d * 0.5));
     const last = g.trail[g.trail.length - 1], moved = dist(head, last[1]), dir = moved > 1e-4 ? norm(add(head, last[1], -1)) : t, aim = norm(add([0, 1 - 0.75 * Math.abs(dir[1]), 0], [0, 0, 0.42 + 0.9 * Math.abs(dir[1])]));
     g.up = lerp3(g.up, aim, 1 - Math.exp(-dt * 3)); g.up = norm(add(g.up, dir, -dot(g.up, dir)));
@@ -821,12 +826,16 @@
     const emerged = (end - g.brink) / V.long;   // how much of it is out of the water
     put(row, nodes, ups, [[0, 0, V.dragon * mix(0.45, 1, smooth(0, 0.7, g.age)), 0], [smooth(0, 0.25, g.age) * smooth(1.95, 1.5, g.loose), g.loose, emerged, 0], ...g.kind.dragon.map((v) => [...v, 1])]);
     g.head = head; g.nodes = nodes;
-    g.wet = emerged < 1 ? 1 : g.wet * Math.exp(-dt * 4); if (emerged < 1) gust = Math.max(gust, 0.5);
+    g.wet = emerged < 1 ? 1 : g.wet * Math.exp(-dt * 4);
     if (head[1] < 6.5 && Math.random() < dt * 2.2) ring(head[0], Math.max(1, head[2] + 0.5), 0.5);
-    gust = Math.max(gust, 0.35 * smooth(6, 2, Math.abs(head[1] - V.lip * 0.6)));
-    if (g.loose > 2) { dragons[i] = null; risen++; try { localStorage.setItem("waterfall-dragons", String(risen)); } catch { /* fine */ } addStar(); }
+    if (g.loose > 2) { dragons[i] = null; risen++; try { localStorage.setItem("waterfall-dragons", String(risen)); } catch { /* fine */ } if (risen <= STARS) newStar = 0; }
+    g.lit = smooth(0, 1.5, g.age) * smooth(1.5, 0, g.loose);   // its light on the water and the leaves comes and goes slowly
   }
-  let starsDirty = false; function addStar() { starsDirty = true; }
+  let newStar = 2;   // seconds since the latest star began to show
+  function kindle(dt) {
+    if (newStar >= 2) return; newStar += dt; const at = (starsAt + risen - 1) * 10 + 6; still[at] = 1.5 * smooth(0, 2, newStar);
+    gl.bindBuffer(gl.ARRAY_BUFFER, G.points.buf); gl.bufferSubData(gl.ARRAY_BUFFER, at * 4, still, at, 1); gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  }
 
   /* ── the day ──────────────────────────────────────────────────────── */
 
@@ -860,7 +869,7 @@
   function use({ p, u }) {
     gl.useProgram(p); if (u.uProj) gl.uniformMatrix4fv(u.uProj, false, proj); if (u.uEye) gl.uniform3fv(u.uEye, V.eye); if (u.uTime) gl.uniform1f(u.uTime, time);
     if (u.uDot) gl.uniform1f(u.uDot, DPR * clamp(V.px / 50, 0.62, 1.7)); if (u.uInk) gl.uniform3fv(u.uInk, inks); if (u.uLip) gl.uniform1f(u.uLip, V.lip); if (u.uWide) gl.uniform1f(u.uWide, V.falls);
-    if (u.uGold) gl.uniform3fv(u.uGold, gold); if (u.uGust) gl.uniform1f(u.uGust, gust * 0.2);
+    if (u.uGold) gl.uniform3fv(u.uGold, gold);
     return u;
   }
   function flow(dt) {
@@ -891,11 +900,11 @@
     beings(1);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
     u = use(G.still); gl.uniform4fv(u.uRing, rings); gl.uniform1f(u.uStars, INKS[14]); gl.uniform1f(u.uPx, V.px);
-    const g = dragons.find((d) => d && d.head), low = g ? smooth(9, 3.2, g.head[1]) * (g.loose ? 0 : 1) : 0;
+    const g = dragons.find((d) => d && d.head), low = g ? smooth(9, 3.2, g.head[1]) * g.lit : 0;
     gl.uniform2f(u.uGlow, g ? g.nodes[12][0] : 0, low); gl.uniform2f(u.uHand, h.x, h.gap); gl.uniform1f(u.uBright, h.open ? h.r / V.hand : 0); gl.uniform1f(u.uReach, V.hand);
-    const near = [0, 0, 0, 0, 0, 0, 0, 0]; if (g) [6, 26].forEach((n, i) => { const q = g.nodes[n]; near.splice(i * 4, 4, q[0], q[1], smooth(0, 3, g.age) * (g.loose ? 0 : 1), 0); }); gl.uniform4fv(u.uShade, near);
+    const near = [0, 0, 0, 0, 0, 0, 0, 0]; if (g) [6, 26].forEach((n, i) => { const q = g.nodes[n]; near.splice(i * 4, 4, q[0], q[1], g.lit, 0); }); gl.uniform4fv(u.uShade, near);
     gl.bindVertexArray(G.points.vao); gl.drawArrays(gl.POINTS, 0, G.points.n);
-    u = use(G.drop); gl.uniform2f(u.uView, canvas.width / 2, canvas.height / 2); gl.uniform1f(u.uDragon, g ? 1 : 0);
+    u = use(G.drop); gl.uniform2f(u.uView, canvas.width / 2, canvas.height / 2); gl.uniform1f(u.uDragon, g ? g.lit : 0);
     gl.bindVertexArray(G.water[flip].draw); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.round(V.drops * share));
     beings(0);
     if (burst) { u = use(G.burst); gl.uniform1f(u.uHull, 0); gl.uniform4f(u.uAt, ...burst.p, burst.t); gl.bindVertexArray(G.empty); gl.drawArrays(gl.POINTS, 0, 520); }
@@ -974,7 +983,7 @@
 
   let last = 0;
   function advance(dt) {
-    time += dt; gust *= Math.exp(-dt * 0.9); if (burst && (burst.t += dt) > 5) burst = null;
+    time += dt; if (burst && (burst.t += dt) > 5) burst = null;
     moveHands(dt); stepAll(dt, time); dragons.forEach((_, i) => stepDragon(i, dt, time));
   }
   function frame(now) {
@@ -983,7 +992,7 @@
     const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016) * (reduced.matches ? 0.35 : 1);
     if (last) watchSpeed(now - last);
     last = now; stepClock(now, dt); hues(); advance(dt);
-    if (starsDirty) { starsDirty = false; buildScene(); drop(G.points); G.points = mesh(still, [3, 4, 3]); }
+    kindle(dt);
     flow(dt); draw();
   }
 
@@ -999,7 +1008,7 @@
   function fit() { canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR); }
   function resize() {
     DPR = Math.min(2, window.devicePixelRatio || 1); W = window.innerWidth; H = window.innerHeight; fit();
-    V = layout(); LONG = V.long / V.dragon; dragonModel = buildDragon(mix(1, 0.85, V.tall)); buildScene();
+    V = layout(); LONG = V.long / V.dragon; dragonModel = buildDragon(mix(0.8, 0.7, V.tall)); buildScene();
     kois = Array.from({ length: KOI }, (_, i) => newKoi(i, false)); dragons.fill(null); burst = null;
     hues(); upload(); makeTargets();
   }
