@@ -53,8 +53,8 @@
       lines: Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), Math.round(mix(9000, 4600, smooth(1100, 420, W)))),
       links: 0,
       // the Milky Way: where its heart is, its slope, and how large it is drawn. It rises from beside the person and passes
-      // behind the trunk, midway between the crown and the floor
-      band: [half * mix(-0.15, -0.3, tall), mix(2.0, 2.05, tall), mix(0.27, 0.62, tall)], sky: mix(1, 0.66, tall),
+      // behind the trunk, a little above midway between the floor and the crown
+      band: [half * mix(-0.15, -0.3, tall), mix(2.45, 2.5, tall), mix(0.27, 0.62, tall)], sky: mix(1, 0.66, tall),
       points: W < 700 ? 76 : 100,                   // points along each line
     };
   }
