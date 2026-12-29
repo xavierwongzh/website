@@ -2876,9 +2876,12 @@ function makeMyHead(S2) {
 // the arms, reaching for the keys; l and r are how far each hand is pressed down
 function makeMyArms(S2, l, r) {
   for (const [s, d] of [[1, l], [-1, r]]) {
-    const z = -d * 0.007, fold = (u, k) => 1 + 0.055 * Math.sin(u * k);
-    const P0 = [[-0.066, 0.074, 0.428], [-0.062, 0.104, 0.404], [-0.066, 0.12, 0.368], [-0.068, 0.127, 0.336], [-0.044, 0.126, 0.319], [0.002, 0.117, 0.323], [0.05, 0.1, 0.339], [0.094, 0.084, 0.354 + z * 0.4]], R = [0.034, 0.0375, 0.0365, 0.0365, 0.0345, 0.0315, 0.0285, 0.027];
-    const A = curvy(P0.map((p, q) => [p[0], p[1] * s, p[2], R[q] * fold(q, 2.6)]), GL.on ? 2 : 1); S2.tube(A.map(p => p.slice(0, 3)), A.map(p => p[3]), (u, v) => shadeC(ME.coat, (1 + 0.05 * v) * (0.97 + 0.05 * Math.sin(u * 19))), 12);
+    const z = -d * 0.007;
+    // a sleeve in two lengths, x, y, z and width, that meet in a round elbow
+    for (const L of [[[-0.004, 0.072, 0.428, 0.034], [-0.006, 0.102, 0.406, 0.037], [-0.018, 0.122, 0.37, 0.0355], [-0.026, 0.13, 0.333, 0.0325]], [[-0.026, 0.13, 0.333, 0.0325], [0.012, 0.122, 0.332, 0.0325], [0.055, 0.104, 0.342, 0.0295], [0.094, 0.085, 0.354 + z * 0.4, 0.027]]]) {
+      const A = curvy(L.map(([x, y, h, w]) => [x, y * s, h, w]), GL.on ? 3 : 1); S2.tube(A.map(p => p.slice(0, 3)), A.map(p => p[3]), (u, v) => shadeC(ME.coat, (1 + 0.05 * v) * (0.98 + 0.03 * Math.sin(u * 14))), 12);
+    }
+    S2.ball(-0.026, s * 0.13, 0.333, 0.0325, 0.0325, 0.0325, shadeC(ME.coat, 0.99), 14, 10);
     S2.tube([[0.09, s * 0.0855, 0.353 + z * 0.4], [0.118, s * 0.0765, 0.357 + z * 0.6]], [0.0245, 0.0215], ME.rib, 11);
     S2.tube([[0.112, s * 0.078, 0.3565 + z * 0.6], [0.141, s * 0.07, 0.357 + z]], [[0.0135, 0.0105], [0.015, 0.0095]], ME.skin, 9); S2.ball(0.155,s * 0.0675, 0.3555 + z, 0.0195, 0.0175, 0.0095, ME.skin, 11, 8);
     if (GL.on) for (let q = 0; q < 4; q++) { const y = 0.0675+ (q - 1.5) * 0.0092, L = [0.026, 0.031, 0.029, 0.022][q]; S2.tube([[0.165, s * y, 0.3565 + z], [0.169 + L * 0.55, s * (y + (q - 1.5) * 0.0012), 0.3585 + z], [0.166 + L,s * (y + (q - 1.5) * 0.0018), 0.3435 + z * (q % 2 ? 1 : 0.4)]], [0.0049, 0.0046, 0.0038], shadeC(ME.skin, 0.98), 6); }
@@ -2906,7 +2909,7 @@ function makeMe(S2) {
   S2.at(-0.168, 0, 0.573, () => makeMyHead(S2), { ry: 0.12 });
 }
 // me at my desk: everything but the arms, which type
-const SEAT = 0.13, LAPTOP = -0.06; // how far the chair is pulled in, and the laptop toward me, so I needn't stretch
+const SEAT = 0.19, LAPTOP = -0.06; // how far the chair is pulled in, and the laptop toward me, so I needn't stretch
 function makeDesk(S2, night) {
   const wood = [184, 130, 82], dk = [126, 84, 54], metal = [70, 70, 80];
   // rug with a border and fringe
