@@ -1,0 +1,323 @@
+/* The Waterfall, like The Mind, keeps Koi Valley's type, but the picture is the page, so the words stay small and low. */
+:root {
+  --display: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
+  --body: "Zen Kaku Gothic New", "Hiragino Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --veil: rgba(0, 0, 0, 0.78);
+  --line: rgba(239, 230, 214, 0.22);
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: #efe6d6;
+  font-family: var(--body);
+  -webkit-tap-highlight-color: transparent;
+}
+
+#falls {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  display: block;
+  touch-action: none;
+}
+/* for a browser that can't draw the falls */
+.still #falls {
+  background: url("/waterfall/still.jpg") 50% 100% / cover;
+}
+
+.wf-head {
+  position: fixed;
+  left: 24px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+  /* the pool runs behind the words */
+  text-shadow: 0 0 3px #000, 0 0 10px #000;
+}
+.wf-head h1 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: clamp(26px, 3vw, 38px);
+  line-height: 1.05;
+}
+.wf-head p {
+  margin: 5px 0 0;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(239, 230, 214, 0.66);
+}
+
+/* The way back and the clock sit low on the right as two pills. Press the clock and a card pops out above, exactly as wide
+   as the two together, while the clock's own pill turns into the way to close it. */
+.wf-panel {
+  position: fixed;
+  right: 24px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wf-back,
+.wf-pill {
+  box-sizing: border-box;
+  height: 34px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--veil);
+  color: inherit;
+  font: 500 12px/1 var(--body);
+  text-decoration: none;
+}
+.wf-back {
+  /* the letters sit low in their line, and the arrow has space of its own on the left */
+  padding: 0 15px 2.5px 14px;
+}
+.wf-pill {
+  gap: 10px;
+  cursor: pointer;
+}
+.wf-panel .time {
+  font: 500 15px/1.2 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.wf-panel .phase {
+  position: relative;
+  top: -1px;
+  font: 700 13px/1 var(--display);
+  color: #f08a5d;
+}
+.wf-pill .phase {
+  /* wide enough for the longest one, so the pills and the card hold still while the day runs past */
+  min-width: 86px;
+  text-align: left;
+}
+.wf-pill .chev {
+  width: 7px;
+  height: 7px;
+  border-left: 1.5px solid rgba(239, 230, 214, 0.7);
+  border-top: 1.5px solid rgba(239, 230, 214, 0.7);
+  transform: translateY(2px) rotate(45deg);
+}
+.wf-panel.open .chev {
+  transform: translateY(-2px) rotate(225deg);
+}
+.wf-pill .close {
+  display: none;
+}
+.wf-more {
+  display: none;
+  gap: 8px;
+}
+.wf-panel.open .wf-more {
+  display: grid;
+}
+@keyframes wf-open {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.wf-more .now {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 2px;
+}
+.wf-more .time {
+  font-size: 20px;
+}
+.wf-more .phase {
+  font-size: 15px;
+}
+.wf-more label {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(239, 230, 214, 0.66);
+}
+/* the track shows the colours the water takes through the day */
+.wf-more input {
+  --day: linear-gradient(90deg, #2f7dff, #7a62ff 9%, #8a6cff 18%, #ff8fa4 27%, #35d6ea 37%, #35d6ea 63%, #ffb458 75%, #ff74b4 81%, #3f9dff 88%, #2f7dff);
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: none;
+  touch-action: none;
+  cursor: ew-resize;
+}
+.wf-more input::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 6px;
+  background: var(--day);
+}
+.wf-more input::-moz-range-track {
+  height: 6px;
+  border-radius: 6px;
+  background: var(--day);
+}
+.wf-more input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: #efe6d6;
+  box-shadow: 0 0 0 3px rgba(8, 9, 16, 0.85), 0 0 12px rgba(239, 230, 214, 0.6);
+}
+.wf-more input::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: #efe6d6;
+  box-shadow: 0 0 0 3px rgba(8, 9, 16, 0.85), 0 0 12px rgba(239, 230, 214, 0.6);
+}
+.wf-back:hover,
+.wf-pill:hover {
+  border-color: #f08a5d;
+}
+.wf-back:hover {
+  color: #f08a5d;
+}
+.wf-back:focus-visible,
+.wf-pill:focus-visible,
+.wf-more input:focus-visible {
+  outline: 2px solid #f2c46b;
+  outline-offset: 2px;
+}
+
+@media (min-width: 601px) {
+  .wf-more {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 10px);
+    box-sizing: border-box;
+    padding: 14px 16px 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--veil);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    animation: wf-open 0.2s ease;
+  }
+  /* the clock has moved up into the card; it keeps its room here, so the pill stays the size it was */
+  .wf-panel.open .wf-pill {
+    position: relative;
+  }
+  .wf-panel.open .wf-pill .time,
+  .wf-panel.open .wf-pill .phase {
+    visibility: hidden;
+  }
+  .wf-panel.open .wf-pill .close {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding-bottom: 2.5px;
+  }
+  .wf-more .wf-back {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .wf-head {
+    left: 16px;
+  }
+  .wf-head h1 {
+    font-size: clamp(20px, 6.2vw, 24px);
+  }
+  .wf-head p {
+    font-size: 10px;
+  }
+  .wf-panel {
+    right: 16px;
+  }
+  /* there is only room for the clock, so its pill opens into the card, which stays clear of the title */
+  .wf-panel > .wf-back,
+  .wf-more .now {
+    display: none;
+  }
+  .wf-pill .phase {
+    min-width: 0;
+  }
+  .wf-panel.open {
+    box-sizing: border-box;
+    width: clamp(168px, 100vw - 206px, 208px);
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px 12px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--veil);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    animation: wf-open 0.2s ease;
+  }
+  .wf-panel.open .wf-pill {
+    height: auto;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+  }
+  .wf-panel.open .time {
+    font-size: 16px;
+  }
+  .wf-panel.open .phase {
+    margin-left: auto;
+  }
+  .wf-more {
+    gap: 4px;
+  }
+  .wf-more .wf-back {
+    height: 30px;
+    margin-top: 4px;
+    padding-right: 14px;
+    background: none;
+  }
+}
+@media (max-width: 340px) {
+  .wf-head h1 {
+    font-size: 22px;
+  }
+}
+/* a phone on its side: the words keep low */
+@media (max-height: 500px) {
+  .wf-head {
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  .wf-head h1 {
+    font-size: 20px;
+  }
+  .wf-head p {
+    margin-top: 3px;
+    font-size: 10px;
+  }
+}
+.still .wf-pill {
+  display: none;
+}
+.still .wf-panel > .wf-back {
+  display: flex;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wf-panel.open,
+  .wf-more {
+    animation: none;
+  }
+}

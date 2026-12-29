@@ -4296,11 +4296,22 @@ function glNightInk(t, night, add) {
 
 // ---------- tags (HTML buttons over the scene) ----------
 const tagsEl = document.getElementById("tags");
-const TAGS = [...MARKS.map(m => ({ key: m.key, label: m.label, m })), { key: "projects", label: "Projects", pond: true }, { key: "pond", label: "The Pond", mini: true }, { key: "mind", label: "The Mind", mind: true }, { key: "forest", label: "The Forest", grove: true }, { key: "swing", label: "The Swing", swing: true }];
+const TAGS = [...MARKS.map(m => ({ key: m.key, label: m.label, m })), { key: "projects", label: "Projects", pond: true }, { key: "pond", label: "The Pond", mini: true }, { key: "mind", label: "The Mind", mind: true }, { key: "forest", label: "The Forest", grove: true }, { key: "swing", label: "The Swing", swing: true }, { key: "fall", label: "The Waterfall", fall: true }];
+// The Waterfall is entered from the water coming down the mountain: FALL is its lip, and any of the steep part opens it
+const FALL = { x: RIVER_PATH[0][0], y: RIVER_PATH[0][1], h: RIVER_TOP };
+const goFall = () => { location.href = "/waterfall" + (live ? "" : "?hour=" + hourNow.toFixed(2)); }; // a scrubbed hour goes along
+function waterfallAt(x, y) {
+  if (camFocus.on || occluded(FALL.x, FALL.y, FALL.h + 0.3)) return false;
+  for (let k = 0; k <= 8; k++) { // down the first half of the stream
+    const [a, b] = k < 4 ? [RIVER_PATH[0], RIVER_PATH[1]] : [RIVER_PATH[1], RIVER_PATH[2]], u = (k % 4) / 4, wx = lerp(a[0], b[0], u), wy = lerp(a[1], b[1], u), [sx, sy, f] = P(wx, wy, hf(wx, wy));
+    if (Math.hypot(sx - x, sy - y) < TW * 0.32 * f * cam.zoom) return true;
+  }
+  return false;
+}
 for (const t of TAGS) {
   const b = document.createElement("button"); b.className = "tag-btn"; b.textContent = t.label; b.type = "button";
   // The Pond is its own page with its own root layout, so a full page load
-  b.addEventListener("click", e => { e.stopPropagation(); if (t.mini) goPond(); else if (t.mind) location.href = mindLink(); else if (t.grove) goForest(); else if (t.swing) goSwing(); else openPlace(t.key); });
+  b.addEventListener("click", e => { e.stopPropagation(); if (t.mini) goPond(); else if (t.mind) location.href = mindLink(); else if (t.grove) goForest(); else if (t.swing) goSwing(); else if (t.fall) goFall(); else openPlace(t.key); });
   t.el = b; tagsEl.appendChild(b);
 }
 // this runs for every label each frame, so it reads the ground from a grid worked out once (-99 off the island)
@@ -4339,6 +4350,10 @@ function placeTags() {
       // just above the branch the swing hangs from, so it points straight at the swing
       [x, y] = P(SWING.x, SWING.y, SWING.t.h + SWING.t.s * 2.78 * 0.62);
       hidden = occluded(SWING.x, SWING.y, SWING.z);
+    } else if (t.fall) {
+      // on the water just under the lip, low enough to clear The Pond's label on a phone
+      [x, y] = P(FALL.x, FALL.y, FALL.h - 0.9);
+      hidden = occluded(FALL.x, FALL.y, FALL.h + 0.3);
     } else if (t.m.topW) {
       [x, y] = P(...t.m.topW);
       hidden = occluded(t.m.i + 0.5, t.m.j + 0.5, t.m.h + 1.1);
@@ -4353,12 +4368,16 @@ function placeTags() {
   // label sizes only change with the window or the fonts, and asking for them makes the browser lay the page out again
   const now = performance.now(); if (now - tagsMeasured > 2000 || tagsW !== W) { tagsMeasured = now; tagsW = W; for (const t of TAGS) { t.w = t.el.offsetWidth; t.h = t.el.offsetHeight; } }
   for (const t of shown) t.dx = 0;
-  for (let pass = 0; pass < 3; pass++)
+  // a label just over the window's edge comes back in; one well past it (zoomed or slid away) is let go smoothly
+  const back = over => over <= 0 ? 0 : over < 32 ? over : Math.max(0, 64 - over);
+  for (let pass = 0; pass < 8; pass++) {
     for (let a = 0; a < shown.length; a++) for (let b = a + 1; b < shown.length; b++) {
       const A = shown[a], B = shown[b], [L, R] = A.x + A.dx <= B.x + B.dx ? [A, B] : [B, A];
       const over = (L.x + L.dx + L.w / 2 + 6) - (R.x + R.dx - R.w / 2);
-      if (over > 0 && Math.abs(A.y - B.y) < (A.h + B.h) / 2 + 2) { L.dx -= over / 2; R.dx += over / 2; }
+      if (over > 0 && Math.abs(A.y - B.y) < (A.h + B.h) / 2) { L.dx -= over / 2; R.dx += over / 2; }
     }
+    for (const t of shown) { const c = t.x + t.dx; t.dx += back(t.w / 2 + 6 - c) - back(c + t.w / 2 + 6 - W); }
+  }
   for (const t of TAGS) {
     if (t.x === undefined) continue;
     const dx = t.far ? 0 : t.dx || 0;
@@ -4438,7 +4457,7 @@ cv.addEventListener("pointermove", e => {
   if (f) { tip.hidden = false; tip.innerHTML = `${esc(f.p.title)}<small>${f.p.when}</small>`; tip.style.left = x + "px"; tip.style.top = y + "px"; }
   else tip.hidden = true;
   const [wi, wj] = unproject(x, y, WATER_H);
-  cv.style.cursor = (f || m || inPond(wi, wj, 0.95) || planeAt(x, y) || caveAt(x, y) || miniAt(x, y)) ? "pointer" : camFocus.on ? "default" : "grab";
+  cv.style.cursor = (f || m || inPond(wi, wj, 0.95) || planeAt(x, y) || caveAt(x, y) || miniAt(x, y) || waterfallAt(x, y)) ? "pointer" : camFocus.on ? "default" : "grab";
 });
 function endDrag(e) {
   touches.delete(e.pointerId);
@@ -4472,6 +4491,7 @@ function tap(x, y) {
     for (let k = 0; k < 4; k++) food.push({ x: wi + (Math.random() - 0.5) * 0.35, y: wj + (Math.random() - 0.5) * 0.35, t: 0 });
     return;
   }
+  if (waterfallAt(x, y)) return goFall();
   if (camFocus.on) { closeDrawer(); return; }
   let best = null, bd = TW * 1.2;
   for (const t of maples) { const [tx, ty] = P(t.i, t.j, t.h + t.crown); const d = Math.hypot(tx - x, ty - y); if (d < bd) { bd = d; best = t; } }
