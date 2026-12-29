@@ -2274,9 +2274,7 @@ void main() {
     const tank = new Tank(canvas);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const caption = document.getElementById("aq-caption");
-    const timeEl = document.getElementById("aq-time");
-    const phaseEl = document.getElementById("aq-phase");
-    const slider = document.getElementById("aq-hour");
+    const timeEls = document.querySelectorAll(".sf-panel .time"), phaseEls = document.querySelectorAll(".sf-panel .phase"), slider = document.getElementById("sf-hour");
     // The day works like Koi Valley's: it follows the clock until someone scrubs, and 50 seconds after the
     // last scrub it time-lapses forward to the real time and follows the clock again. Koi Valley passes its
     // season, and its hour when someone was scrubbing the day there, so The Pond opens looking the same.
@@ -2292,16 +2290,14 @@ void main() {
     function syncSeason() {
       for (const b of seasonChips) b.setAttribute("aria-pressed", b.dataset.season === tank.season ? "true" : "false");
       document.documentElement.dataset.season = tank.season;
-      if (seasonNow) seasonNow.textContent = tank.season[0].toUpperCase() + tank.season.slice(1);
     }
-    // On phones the panel folds into a pill showing the time and season, like Koi Valley's clock.
-    const panel = document.querySelector(".aq-panel"), toggle = document.getElementById("aq-toggle"), seasonNow = document.getElementById("aq-season");
-    if (panel && toggle) toggle.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (innerWidth > 600) return;
-      const open = !panel.classList.contains("open");
-      panel.classList.toggle("open", open); toggle.setAttribute("aria-expanded", String(open));
-    });
+    // The clock is a pill that opens a card with the scrubber and the seasons in it, like The Mind's.
+    const panel = document.querySelector(".sf-panel"), toggle = document.getElementById("sf-toggle");
+    const openPanel = (open) => { panel.classList.toggle("open", open); toggle.setAttribute("aria-expanded", String(open)); };
+    if (panel && toggle) {
+      toggle.addEventListener("click", () => openPanel(!panel.classList.contains("open")));
+      panel.addEventListener("keydown", (e) => { if (e.key === "Escape" && panel.classList.contains("open")) { openPanel(false); toggle.focus(); } });
+    }
     syncSeason();
     for (const b of seasonChips) b.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -2316,8 +2312,8 @@ void main() {
     function setHour(h, fromSlider) {
       hourNow = ((h % 24) + 24) % 24;
       const hh = Math.floor(hourNow), mm = Math.floor((hourNow - hh) * 60);
-      if (timeEl) timeEl.textContent = String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
-      if (phaseEl) phaseEl.textContent = phaseOf(hourNow);
+      for (const el of timeEls) el.textContent = String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
+      for (const el of phaseEls) el.textContent = phaseOf(hourNow);
       if (slider && !fromSlider) slider.value = hourNow.toFixed(2);
       document.documentElement.dataset.night = sky().night > 0.5 ? "1" : "0";
     }

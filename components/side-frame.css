@@ -1,0 +1,328 @@
+/* The words and the clock around The Pond, The Forest and The Swing. The places and sizes are The Mind's
+   (app/(mind)/mind.css), so nothing moves from one page to the next; the colours are Koi Valley's, light by day and dark by night. */
+.sf-head {
+  --shade: 4, 10, 16;
+  position: fixed;
+  left: 24px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(var(--shade), 0.6), 0 0 12px rgba(var(--shade), 0.55);
+}
+/* a soft shade in the corner, so the words read over leaves and grass */
+.sf-head::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: -24px;
+  bottom: calc(-20px - env(safe-area-inset-bottom, 0px));
+  width: calc(100% + 320px);
+  height: calc(100% + 130px);
+  background: radial-gradient(ellipse farthest-side at 0 100%, rgba(var(--shade), 0.78), rgba(var(--shade), 0.62) 35%, rgba(var(--shade), 0.26) 68%, rgba(var(--shade), 0));
+}
+/* on ice and snow by day it is the other way round: dark ink in a pale mist (the forest stays dark all year) */
+:root[data-season="winter"]:not([data-night="1"]) .sf-head.snowy {
+  --shade: 240, 246, 250;
+  color: #1f2a3a;
+}
+:root[data-season="winter"]:not([data-night="1"]) .sf-head.snowy p {
+  opacity: 1;
+}
+.sf-head h1 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: clamp(26px, 3vw, 38px);
+  line-height: 1.05;
+}
+.sf-head .under {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  margin-top: 5px;
+}
+.sf-head p {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0.88;
+}
+.sf-head p.hint {
+  font: italic 500 14px/1 var(--display);
+  letter-spacing: 0.01em;
+  text-transform: none;
+}
+
+.sf-panel {
+  position: fixed;
+  right: 24px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+}
+.sf-back,
+.sf-pill {
+  box-sizing: border-box;
+  height: 34px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--veil);
+  color: inherit;
+  font: 500 12px/1 var(--body);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.sf-back {
+  /* the letters sit low in their line, and the arrow has space of its own on the left */
+  padding: 0 15px 2.5px 14px;
+}
+.sf-pill {
+  gap: 10px;
+  cursor: pointer;
+}
+.sf-panel .time {
+  font: 500 15px/1.2 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.sf-panel .phase {
+  position: relative;
+  top: -1px;
+  font: 700 13px/1 var(--display);
+  color: var(--maple);
+}
+.sf-pill .phase {
+  /* wide enough for the longest one, so the pills and the card hold still while the day runs past */
+  min-width: 86px;
+  text-align: left;
+}
+.sf-pill .chev {
+  width: 7px;
+  height: 7px;
+  border-left: 1.5px solid var(--ink-soft);
+  border-top: 1.5px solid var(--ink-soft);
+  transform: translateY(2px) rotate(45deg);
+}
+.sf-panel.open .chev {
+  transform: translateY(-2px) rotate(225deg);
+}
+.sf-pill .close {
+  display: none;
+}
+.sf-more {
+  display: none;
+  gap: 8px;
+}
+.sf-panel.open .sf-more {
+  display: grid;
+}
+@keyframes sf-open {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.sf-more .now {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 2px;
+}
+.sf-more .time {
+  font-size: 20px;
+}
+.sf-more .phase {
+  font-size: 15px;
+}
+.sf-more .label {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.sf-more input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--maple);
+  touch-action: none;
+  cursor: ew-resize;
+}
+.sf-more .seasons {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+.sf-more .seasons button {
+  height: 28px;
+  padding: 0 0 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: 500 12px/1 var(--body);
+  cursor: pointer;
+}
+.sf-more .seasons button[aria-pressed="true"] {
+  background: var(--maple);
+  border-color: var(--maple);
+  color: var(--paper);
+}
+.sf-back:hover,
+.sf-pill:hover,
+.sf-more .seasons button:hover {
+  border-color: var(--maple);
+}
+.sf-back:hover,
+.sf-more .seasons button:not([aria-pressed="true"]):hover {
+  color: var(--maple);
+}
+.sf-panel :focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+@media (min-width: 601px) {
+  .sf-more {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 10px);
+    box-sizing: border-box;
+    padding: 14px 16px 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--veil);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    animation: sf-open 0.2s ease;
+  }
+  /* the clock has moved up into the card; it keeps its room here, so the pill stays the size it was */
+  .sf-panel.open .sf-pill {
+    position: relative;
+  }
+  .sf-panel.open .sf-pill .time,
+  .sf-panel.open .sf-pill .phase {
+    visibility: hidden;
+  }
+  .sf-panel.open .sf-pill .close {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding-bottom: 2.5px;
+  }
+  .sf-more .sf-back {
+    display: none;
+  }
+}
+/* no room for the hint beside the pills */
+@media (max-width: 940px) {
+  .sf-head p.hint {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .sf-head {
+    left: 16px;
+  }
+  .sf-head::before {
+    left: -16px;
+    width: calc(100% + 120px);
+    height: calc(100% + 100px);
+  }
+  .sf-head p {
+    font-size: 10px;
+  }
+  .sf-panel {
+    right: 16px;
+  }
+  /* there is only room for the clock, so its pill opens into the card, which stays clear of the title */
+  .sf-panel > .sf-back,
+  .sf-more .now {
+    display: none;
+  }
+  .sf-pill .phase {
+    min-width: 0;
+  }
+  .sf-panel.open {
+    box-sizing: border-box;
+    width: clamp(184px, 100vw - 178px, 208px);
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px 12px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--veil);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    animation: sf-open 0.2s ease;
+  }
+  .sf-panel.open .sf-pill {
+    height: auto;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+  }
+  .sf-panel.open .time {
+    font-size: 16px;
+  }
+  .sf-panel.open .phase {
+    margin-left: auto;
+  }
+  .sf-more {
+    gap: 5px;
+  }
+  .sf-more .seasons {
+    grid-template-columns: 1fr 1fr;
+  }
+  .sf-more .sf-back {
+    height: 30px;
+    margin-top: 4px;
+    padding-right: 14px;
+    background: none;
+  }
+}
+/* on the narrowest phones the clock drops the time of day, and the words step aside while the card is open */
+@media (max-width: 359px) {
+  .sf-panel:not(.open) .phase {
+    display: none;
+  }
+  .sf-head:has(+ .sf-panel.open) {
+    visibility: hidden;
+  }
+}
+@media (max-width: 340px) {
+  .sf-head h1 {
+    font-size: 22px;
+  }
+}
+/* a phone on its side */
+@media (max-height: 500px) {
+  .sf-head {
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  .sf-head h1 {
+    font-size: 20px;
+  }
+  .sf-head .under {
+    margin-top: 3px;
+  }
+  .sf-head p {
+    font-size: 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf-panel.open,
+  .sf-more {
+    animation: none;
+  }
+}

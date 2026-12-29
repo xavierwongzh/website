@@ -2177,7 +2177,7 @@
 
   /* ── the panel: same clock, scrubber and seasons as Koi Valley, The Pond and The Forest ─ */
 
-  const timeEl = document.getElementById("sw-time"), phaseEl = document.getElementById("sw-phase"), slider = document.getElementById("sw-hour");
+  const timeEls = document.querySelectorAll(".sf-panel .time"), phaseEls = document.querySelectorAll(".sf-panel .phase"), slider = document.getElementById("sf-hour");
   function phaseOf(h) {
     if (h < 5) return "Deep night"; if (h < 6.3) return "Before dawn"; if (h < 8) return "Sunrise";
     if (h < 11.5) return "Morning"; if (h < 14.5) return "Midday"; if (h < 17.3) return "Afternoon";
@@ -2189,8 +2189,8 @@
   function setHour(h, fromSlider) {
     hour = ((h % 24) + 24) % 24;
     const hh = Math.floor(hour), mm = Math.floor((hour - hh) * 60);
-    if (timeEl) timeEl.textContent = String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
-    if (phaseEl) phaseEl.textContent = phaseOf(hour);
+    for (const el of timeEls) el.textContent = String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
+    for (const el of phaseEls) el.textContent = phaseOf(hour);
     if (slider && !fromSlider) slider.value = hour.toFixed(2);
     document.documentElement.dataset.night = lightAt(hour).night ? "1" : "0";
   }
@@ -2226,19 +2226,18 @@
       else if (e.key === "ArrowLeft" || e.key === "ArrowDown") { e.preventDefault(); scrubTo(hour - step); }
     });
   }
-  const panel = document.querySelector(".sw-panel"), toggle = document.getElementById("sw-toggle"), seasonNow = document.getElementById("sw-season");
+  const panel = document.querySelector(".sf-panel"), toggle = document.getElementById("sf-toggle");
   const seasonChips = [...document.querySelectorAll("[data-season]")];
   function syncSeason() {
     for (const b of seasonChips) b.setAttribute("aria-pressed", b.dataset.season === season ? "true" : "false");
     document.documentElement.dataset.season = season;
-    if (seasonNow) seasonNow.textContent = season[0].toUpperCase() + season.slice(1);
   }
-  // On phones the panel folds into a pill showing the time and season, like Koi Valley's clock.
-  if (panel && toggle) toggle.addEventListener("click", () => {
-    if (innerWidth > 600) return;
-    const open = !panel.classList.contains("open");
-    panel.classList.toggle("open", open); toggle.setAttribute("aria-expanded", String(open));
-  });
+  // The clock is a pill that opens a card with the scrubber and the seasons in it, like The Mind's.
+  const openPanel = (open) => { panel.classList.toggle("open", open); toggle.setAttribute("aria-expanded", String(open)); };
+  if (panel && toggle) {
+    toggle.addEventListener("click", () => openPanel(!panel.classList.contains("open")));
+    panel.addEventListener("keydown", (e) => { if (e.key === "Escape" && panel.classList.contains("open")) { openPanel(false); toggle.focus(); } });
+  }
   for (const b of seasonChips) b.addEventListener("click", () => { season = b.dataset.season; syncSeason(); placeFall(); buildKinds(); warmUp(); });
   syncSeason();
 

@@ -2140,7 +2140,7 @@
   /* ── the panel: same clock, scrubber and seasons as Koi Valley and The Pond ─ */
 
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const timeEl = document.getElementById("fo-time"), phaseEl = document.getElementById("fo-phase"), slider = document.getElementById("fo-hour");
+  const timeEls = document.querySelectorAll(".sf-panel .time"), phaseEls = document.querySelectorAll(".sf-panel .phase"), slider = document.getElementById("sf-hour");
   function phaseOf(h) {
     if (h < 5) return "Deep night"; if (h < 6.3) return "Before dawn"; if (h < 8) return "Sunrise";
     if (h < 11.5) return "Morning"; if (h < 14.5) return "Midday"; if (h < 17.3) return "Afternoon";
@@ -2152,8 +2152,8 @@
   function setHour(h, fromSlider) {
     hour = ((h % 24) + 24) % 24;
     const hh = Math.floor(hour), mm = Math.floor((hour - hh) * 60);
-    if (timeEl) timeEl.textContent = String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
-    if (phaseEl) phaseEl.textContent = phaseOf(hour);
+    for (const el of timeEls) el.textContent = String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
+    for (const el of phaseEls) el.textContent = phaseOf(hour);
     if (slider && !fromSlider) slider.value = hour.toFixed(2);
     document.documentElement.dataset.night = lightAt(hour).spirit > 0.6 ? "1" : "0";
   }
@@ -2193,15 +2193,14 @@
   function syncSeason() {
     for (const b of seasonChips) b.setAttribute("aria-pressed", b.dataset.season === season ? "true" : "false");
     document.documentElement.dataset.season = season;
-    if (seasonNow) seasonNow.textContent = season[0].toUpperCase() + season.slice(1);
   }
-  // On phones the panel folds into a pill showing the time and season, like Koi Valley's clock.
-  const panel = document.querySelector(".fo-panel"), toggle = document.getElementById("fo-toggle"), seasonNow = document.getElementById("fo-season");
-  if (panel && toggle) toggle.addEventListener("click", () => {
-    if (innerWidth > 600) return;
-    const open = !panel.classList.contains("open");
-    panel.classList.toggle("open", open); toggle.setAttribute("aria-expanded", String(open));
-  });
+  // The clock is a pill that opens a card with the scrubber and the seasons in it, like The Mind's.
+  const panel = document.querySelector(".sf-panel"), toggle = document.getElementById("sf-toggle");
+  const openPanel = (open) => { panel.classList.toggle("open", open); toggle.setAttribute("aria-expanded", String(open)); };
+  if (panel && toggle) {
+    toggle.addEventListener("click", () => openPanel(!panel.classList.contains("open")));
+    panel.addEventListener("keydown", (e) => { if (e.key === "Escape" && panel.classList.contains("open")) { openPanel(false); toggle.focus(); } });
+  }
   for (const b of seasonChips) b.addEventListener("click", () => {
     if (season === b.dataset.season) return;
     // The wood is planted afresh for the season, behind a short fade.
