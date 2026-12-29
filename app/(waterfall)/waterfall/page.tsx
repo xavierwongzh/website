@@ -9,7 +9,7 @@ export default function Waterfall() {
       <canvas id="falls" aria-label="A waterfall made of points of light between two flowering cliffs. The water parts around your hand. Koi swim in the pool and try to climb it." role="img" />
       <header className="wf-head">
         <h1>The Waterfall</h1>
-        <p>Tranquility in motion</p>
+        <p>Falling into tranquility</p>
       </header>
       <nav className="wf-panel" aria-label="The Waterfall controls">
         {/* Koi Valley has its own root layout, so these are full page loads on purpose. */}
