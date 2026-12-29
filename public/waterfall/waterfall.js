@@ -1,6 +1,5 @@
 /* The Waterfall: a fall of light between two flowering cliffs. The water is thousands of real drops that run around whatever is
-   in their way, so it parts around a hand. Koi try to swim up it, and, as in the old story of the Dragon Gate, one that gets over
-   the top turns into a dragon, flies off and leaves a star behind. */
+   in their way, so it parts around a hand. Koi try to swim up it, and now and then one slips over the top. */
 (function () {
   "use strict";
 
@@ -50,7 +49,7 @@
     const falls = Math.min(mix(4.9, 3.0, tall), half * 0.66), lip = mix(8.3, 9.6, tall);
     return {
       tall, half, bottom, top: bottom + height, falls, lip, eye: [0, mix(4.8, 5.4, tall), D],
-      hand: mix(0.22, 0.34, tall), koi: mix(1.05, 1.0, tall), dragon: mix(0.24, 0.19, tall), long: mix(12.5, 10.5, tall),
+      hand: mix(0.22, 0.34, tall), koi: mix(1.05, 1.0, tall),
       drops: Math.round(mix(30000, 17000, tall)),
       px: H / height,                               // css pixels to a unit, on the plane of the falls
     };
@@ -63,8 +62,7 @@
 
   const KIND = { still: 0, hang: 1, grass: 2, star: 3, pool: 4, mist: 5, foam: 7, mote: 8, behind: 9 };
   const INK = { deep: 0, mid: 1, foam: 2, accent: 3, leaf: 4, leaf2: 5, blossom: 6, rock: 7, rock2: 8, cream: 9, star: 10, wood: 11 };
-  const STARS = 60;                // room for one star per dragon, dark until its dragon has flown
-  let starsAt = 0, still = null, wall = null;   // the points, and the dark rock behind them as triangles
+  let still = null, wall = null;   // the points, and the dark rock behind them as triangles
 
   const gorge = (y, side) => V.falls + 0.16 + 0.2 * noise2(y * 0.75, side * 9 + 3) + 0.1 * noise2(y * 2.3, side * 5) + 0.55 * smooth(2.4, -0.3, y);
   // the tops: a tall crag stands either side of the water, like a gate
@@ -241,10 +239,8 @@
     for (let i = 0; i < 2600 * dense; i++) pt([(R() * 2 - 1) * falls * 1.06, 0, 0.05], KIND.foam, R() < 0.18 ? INK.accent : INK.foam, 1.3, 0.5 + 0.6 * R(), R(), R(), 1);
     for (let i = 0; i < 46; i++) pt([(R() * 2 - 1) * falls * 1.02, 0.1 + 0.7 * R(), 0.3 + 0.6 * R()], KIND.mist, R() < 0.2 ? INK.accent : INK.mid, 60 + 60 * R(), 0.02 + 0.02 * R(), R() * TAU, 0.4);
 
-    /* the sky: stars, and one more for every dragon so far */
+    /* the sky: stars, and petals on the air */
     for (let i = 0; i < 260; i++) pt([(R() * 2 - 1) * half * 1.45, mix(lip - 1, V.top * 1.25, Math.sqrt(R())), -7], KIND.star, INK.star, 1 + 1.5 * R() * R(), 0.25 + 0.75 * R(), R() * TAU);
-    starsAt = out.length / 10;
-    for (let i = 0; i < STARS; i++) pt([(hash2(i, 5) * 2 - 1) * half * 1.2, mix(lip + 1.6, V.top * 1.12, hash2(i, 9)), -6.5], KIND.star, INK.cream, 3, i < risen ? 1.5 : 0, i);
     for (let i = 0; i < 110 * dense; i++) pt([(R() * 2 - 1) * half, R() * (lip + 1), 1 + 4 * R()], KIND.mote, R() < 0.75 ? INK.blossom : INK.accent, 1.7 + R(), 0.6 + 0.5 * R(), R() * 40, R());
     still = new Float32Array(out);
 
@@ -260,28 +256,27 @@
     wall = new Float32Array(tri);
   }
 
-  /* ── koi and dragons ──────────────────────────────────────────────── */
+  /* ── the koi's shape ──────────────────────────────────────────────── */
 
   // A creature is modelled once around a straight spine. Each point keeps how far along the spine it sits (s, 0 at the head
   // to 1 at the tail) and how far forward (f), up (u) and out to the side (w) from there. The spine itself moves every frame.
-  const SKIN = 0, BELLY = 1, FIN = 2, HORN = 3, EYE = 4, HAIR = 5;
+  const SKIN = 0, FIN = 2, LIP = 3, EYE = 4;
   function model(long) {
     const pts = [], tri = [];
     const put = (list, p, n, size, tone, light, flex, phase) => list.push(p[0], p[1], p[2], p[3], n[0], n[1], n[2], size, tone, light, flex, phase);
     const flat = (p) => [p[1] - p[0] * long, p[2], p[3]];
     // A rounded skin: fn(t, a) gives a place for t along and a around. Hull triangles hide what is behind; dots go on top.
-    const skin = (fn, { nt = 20, na = 12, rows, round, size = 1.2, tone = SKIN, light = 1, flex = 0, phase = 0, dots = null }) => {
+    const skin = (fn, { nt = 20, na = 12, rows, round, size = 1.2, tone = SKIN, light = 1, flex = 0, phase = 0 }) => {
       const normal = (t, a) => { const e = 0.004, t0 = Math.min(t, 1 - e), p = flat(fn(t0, a)), n = norm(cross([0, 1, 2].map((c) => flat(fn(t0 + e, a))[c] - p[c]), [0, 1, 2].map((c) => flat(fn(t0, a + 0.02))[c] - p[c]))); return n; };
       const mid = (t) => { const q = [0, 1, 2, 3].map(() => 0); for (let k = 0; k < 8; k++) fn(t, (k / 8) * TAU).forEach((v, c) => (q[c] += v / 8)); return q; };
       const out = (t, a) => { const n = normal(t, a), p = flat(fn(t, a)), m = flat(mid(t)); return dot(n, add(p, m, -1)) < 0 ? n.map((v) => -v) : n; };
       const hull = (i, j) => { const t = i / nt, a = (j / na) * TAU, p = fn(t, a), m = mid(t), q = p.map((v, c) => m[c] + (v - m[c]) * 0.94); return [q, out(t, a)]; };
       for (let i = 0; i < nt; i++) for (let j = 0; j < na; j++) for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 0], [1, 1], [0, 1]]) { const [p, n] = hull(i + x, j + y); put(tri, p, n, 1, SKIN, 1, flex, phase); }
-      if (dots) return dots((t, a, o = {}) => put(pts, fn(t, a), out(t, a), o.size || size, o.tone ?? tone, (o.light ?? 1) * light, flex, phase));
       for (let i = 0; i <= rows; i++) for (let j = 0; j < round; j++) { const t = i / rows, a = ((j + (i & 1) * 0.5) / round) * TAU; put(pts, fn(t, a), out(t, a), size, tone, light, flex, phase); }
     };
     // A line of dots along a curve; flex says how much each dot waves, more toward the end.
-    const line = (fn, n, { size = 1.2, tone = HAIR, light = () => 1, flex = 0, phase = 0, back = false }) => {
-      for (let k = 0; k <= n; k++) { const t = k / n, p = fn(t); if (back && p[1] < 0) { p[0] -= p[1] / long; p[1] = 0; } put(pts, p, [0, 0, 0], size * (typeof light === "function" ? 1 : light), tone, light(t), flex * t * t, phase - t * 2.5); }
+    const line = (fn, n, { size = 1.2, tone = FIN, light = () => 1, flex = 0, phase = 0 }) => {
+      for (let k = 0; k <= n; k++) { const t = k / n, p = fn(t); put(pts, p, [0, 0, 0], size * (typeof light === "function" ? 1 : light), tone, light(t), flex * t * t, phase - t * 2.5); }
     };
     return { skin, line, done: () => ({ pts: new Float32Array(pts), tri: new Float32Array(tri), n: pts.length / 12, m: tri.length / 12 }) };
   }
@@ -299,96 +294,15 @@
       fan(0.19, 0.07, 1.25, 0.35, 11, 0.21, 0.03); fan(0.46, 0.055, 0.95, 0.3, 7, 0.12, 0.02);
       // the tail: two long lobes of rays with a notch between them
       for (let i = 0; i < 12; i++) { const u = i / 11, l = 0.2 + 0.14 * Math.pow(u, 0.8) - 0.05 * u * u * u; m.line((q) => [0.79 + l * q, 0, 0.012 * Math.sin(q * 4 + u * 3), s * (0.008 + (0.012 + 0.16 * u) * Math.pow(q, 1.15))], 20, { tone: FIN, size: 1.1, light: (q) => (1 - 0.6 * q) * (i % 2 ? 0.62 : 1), flex: 0.05, phase: u * 1.4 }); }
-      m.line((q) => [0.02 - 0.05 * q, 0, -0.01, s * (0.02 + 0.045 * q)], 6, { tone: HORN, light: () => 0.8, flex: 0.01 });
+      m.line((q) => [0.02 - 0.05 * q, 0, -0.01, s * (0.02 + 0.045 * q)], 6, { tone: LIP, light: () => 0.8, flex: 0.01 });
       for (let k = 0; k < 5; k++) m.line(() => [0.075 + 0.006 * Math.cos(k * 1.25), 0, 0.036, s * (0.055 + 0.006 * Math.sin(k * 1.25))], 1, { tone: EYE, size: 1.5, light: () => 1 });
     }
     return m.done();
   }
 
-  // Sizes here are in body widths: 1 is the radius of the dragon at its thickest.
-  let LONG = 38;
-  function buildDragon(fine) {
-    const m = model(LONG), R = rng(11);
-    const girth = (s) => (0.66 + 0.34 * smooth(0.02, 0.24, s)) * (1 - 0.9 * Math.pow(smooth(0.38, 1.02, s), 1.15));
-    const tube = (t, a) => { const r = girth(t); return [t, 0, Math.sin(a) * r, Math.cos(a) * r * 0.94]; };
-    /* body: overlapping scales, each a little cup of dots, and broad plates along the belly */
-    m.skin(tube, {
-      nt: 90, na: 12, dots: (dab) => {
-        const rows = Math.round(210 * fine), round = 22;
-        for (let i = 0; i < rows; i++) for (let j = 0; j < round; j++) {
-          const t = (i + 0.5) / rows, a = ((j + (i & 1) * 0.5) / round) * TAU, under = Math.sin(a) < -0.6;
-          if (under) continue;
-          const da = (TAU / round) * 0.42, dt = 0.62 / rows;
-          dab(t, a, { size: 1.35, light: 1.15 });
-          if (t < 0.93) for (const q of [-1, 1]) { dab(t - dt * 0.55, a + da * q * 0.62, { size: 1.1, light: 0.7 }); dab(t - dt * 1.1, a + da * q, { size: 1.05, light: 0.42 }); }
-        }
-        const plates = Math.round(130 * fine);
-        for (let i = 0; i < plates; i++) for (let k = 0; k <= 12; k++) dab((i + 0.5) / plates, -Math.PI / 2 + mix(-0.86, 0.86, k / 12), { tone: BELLY, size: 1.25, light: 0.95 });
-      },
-    });
-    /* a crest of flames down the back */
-    for (let i = 0; i < 74; i++) {
-      const s = 0.03 + (i / 74) * 0.93, r = girth(s), h = (0.85 + 0.3 * Math.sin(i * 1.7)) * (0.45 + 0.6 * r);
-      for (const [q, l] of [[0, 1], [0.3, 0.72], [-0.28, 0.6]]) m.line((t) => [s + (0.75 * h * t * t + q * 0.42 * (1 - t)) / LONG, 0, r * 0.95 + h * l * Math.sin(t * 1.45), 0.05 * q], 7, { tone: FIN, size: 1.2, light: (t) => 1.1 - 0.65 * t, flex: 0.05, phase: i * 0.5 });
-    }
-    /* head: a broad brow and cheeks, a narrow muzzle that lifts at the nose, and a jaw a little open beneath it.
-       Each row: forward, middle height, half width, half height. The whole head is drawn a size up from the neck. */
-    const BIG = 1.42, big = (fn) => (t, a) => { const p = fn(t, a); return [p[0], p[1] * BIG, p[2] * BIG, p[3] * BIG]; }, stroke = (fn, n, o) => m.line(big(fn), n, o);
-    const skull = through([[-0.6, 0.0, 0.5, 0.5], [0.0, 0.08, 0.74, 0.66], [0.5, 0.18, 0.9, 0.66], [0.95, 0.26, 0.8, 0.54], [1.4, 0.14, 0.52, 0.37], [1.9, 0.05, 0.4, 0.27], [2.4, 0.1, 0.42, 0.29], [2.72, 0.08, 0.34, 0.23], [2.86, 0.02, 0.05, 0.05]]);
-    const jaw = through([[0.1, -0.4, 0.5, 0.28], [0.7, -0.6, 0.48, 0.2], [1.3, -0.74, 0.35, 0.14], [1.85, -0.84, 0.28, 0.12], [2.25, -0.84, 0.2, 0.11], [2.36, -0.8, 0.03, 0.03]]);
-    const loft = (way) => (t, a) => { const [f, u, w, h] = way(t); return [0, f, u + Math.sin(a) * h, Math.cos(a) * w]; };
-    m.skin(big(loft(skull)), { nt: 24, na: 14, rows: Math.round(44 * fine), round: 30, size: 1.15, light: 0.85 });
-    m.skin(big(loft(jaw)), { nt: 14, na: 10, rows: Math.round(30 * fine), round: 18, size: 1.1, tone: BELLY, light: 0.6 });
-    const curve = (list, n, o) => { const g = through(list); stroke((t) => [0, ...g(t)], n, o); };
-    // a ridge from the forehead to the nose
-    for (const w of [-0.05, 0.05]) curve([[2.6, 0.36, w], [1.9, 0.35, w], [1.4, 0.54, w * 1.6], [0.9, 0.83, w * 2.4], [0.2, 0.82, w * 3]], 40, { tone: FIN, size: 1.2, light: (t) => 0.9 - 0.4 * t });
-    for (const s of [-1, 1]) {
-      // antlers, swept back and out, each a sheaf of lines
-      for (let q = 0; q < 5; q++) {
-        const a = (q / 5) * TAU, r = 0.085, tip = (p, t) => [p[0] + Math.cos(a) * r * (1 - t), p[1] + Math.sin(a) * r * (1 - t), p[2]];
-        const horn = through([[0.4, 0.74, s * 0.4], [-0.3, 1.2, s * 0.6], [-1.2, 1.5, s * 0.84], [-2.1, 1.75, s * 0.9], [-3.0, 2.3, s * 0.8]]), prong = through([[-0.6, 1.32, s * 0.68], [-1.05, 1.9, s * 0.92], [-1.5, 2.35, s * 0.98]]), prong2 = through([[-1.7, 1.64, s * 0.88], [-2.4, 1.6, s * 1.15], [-3.1, 1.75, s * 1.3]]);
-        stroke((t) => [0, ...tip(horn(t), t)], 58, { tone: HORN, size: 1.2, light: (t) => 0.6 + 0.4 * t }); stroke((t) => [0, ...tip(prong(t), 0.3 + 0.7 * t)], 20, { tone: HORN, size: 1.2, light: (t) => 0.6 + 0.4 * t }); stroke((t) => [0, ...tip(prong2(t), 0.4 + 0.6 * t)], 20, { tone: HORN, size: 1.15, light: (t) => 0.6 + 0.4 * t });
-      }
-      // a heavy brow that sweeps down over the eye and flies out behind it like a flame
-      for (let k = 0; k < 6; k++) curve([[1.62, 0.36 + 0.035 * k, s * 0.4], [1.3, 0.56 + 0.05 * k, s * 0.6], [0.85, 0.72 + 0.07 * k, s * (0.82 + 0.02 * k)], [0.2, 0.86 + 0.13 * k, s * (1.02 + 0.03 * k)], [-0.5, 1.0 + 0.2 * k, s * (1.16 + 0.05 * k)]], 34, { tone: FIN, size: 1.2, light: (t) => 1.15 - 0.8 * t, flex: 0.05, phase: k * 0.4 });
-      // the eye: a narrow slit of light, slanted under the brow
-      for (let k = -2; k <= 2; k++) stroke((t) => [0, mix(1.36, 0.82, t), mix(0.3, 0.52, t) + 0.034 * k * Math.sin(t * Math.PI), s * (mix(0.545, 0.8, t) + 0.03)], 13, { tone: EYE, size: 1.2, light: (t) => (k ? 0.75 : 1.3) * Math.sin(Math.PI * (0.12 + 0.76 * t)) });
-      // nostril, lips, teeth: two long fangs above, two below
-      for (let k = 0; k < 7; k++) { const a = (k / 7) * TAU; stroke(() => [0, 2.52 + 0.1 * Math.cos(a), 0.26 + 0.07 * Math.sin(a), s * 0.33], 1, { tone: HORN, size: 1.1, light: () => 0.7 }); }
-      curve([[2.76, -0.08, s * 0.28], [2.35, -0.15, s * 0.42], [1.8, -0.17, s * 0.42], [1.2, -0.2, s * 0.6], [0.5, -0.34, s * 0.84]], 44, { tone: HORN, size: 1.15, light: () => 0.6 });
-      curve([[2.26, -0.72, s * 0.2], [1.75, -0.71, s * 0.29], [1.15, -0.58, s * 0.42], [0.5, -0.38, s * 0.8]], 32, { tone: HORN, size: 1.05, light: () => 0.4 });
-      for (const [f, u, l, w] of [[2.45, -0.16, -0.46, 0.36], [1.7, -0.18, -0.26, 0.42], [1.4, -0.19, -0.2, 0.5], [2.05, -0.74, 0.34, 0.25], [1.5, -0.68, 0.2, 0.34]]) stroke((t) => [0, f - 0.08 * t, u + l * t, s * w], 7, { tone: EYE, size: 1.1, light: (t) => 0.75 - 0.3 * t });
-      // whiskers that stream back along the neck
-      for (const [f, u, l, up] of [[2.6, 0.06, 7.4, 1.1], [2.2, -0.12, 5.2, -0.9]]) for (const w of [0, 0.035]) stroke((t) => [0, f + 0.55 * Math.sin(t * 3) * (1 - t) - l * t * t, u + w + up * Math.sin(t * 2.6) + 0.3 * Math.sin(t * 9) * t, s * (0.4 + 1.25 * Math.sin(t * 2.1))], 130, { tone: HAIR, size: 1.15, light: (t) => 1 - 0.6 * t, flex: 0.95, phase: s * 1.3 + f, back: true });
-      // pointed frills behind the cheeks
-      for (let k = 0; k < 6; k++) curve([[0.35, 0.3 - 0.16 * k, s * 0.88], [-0.35, 0.42 - 0.24 * k, s * (1.3 - 0.03 * k)], [-1.35 + 0.12 * k, 0.7 - 0.36 * k, s * (1.62 - 0.08 * k)]], 24, { tone: FIN, size: 1.2, light: (t) => 1.1 - 0.6 * t, flex: 0.08, phase: k * 0.5 });
-    }
-    /* mane, long and swept back, and a short beard */
-    for (let i = 0; i < 190; i++) {
-      const a = mix(-0.7, Math.PI + 0.7, R()), l = 2.6 + 3.6 * R() * R(), out = 0.25 + 0.6 * R(), f0 = 0.5 - 1.3 * R(), c = Math.cos(a), d = Math.sin(a), w = 0.12 + 0.22 * R(), q = Math.floor(R() * 7) * 0.9, lit = 0.35 + 0.5 * R();
-      m.line((t) => [0, f0 - l * t, d * (0.9 + out * Math.sin(t * 2.4)) + w * Math.sin(t * 6 + q) * t, c * (0.98 + out * Math.sin(t * 2.4)) + w * Math.cos(t * 5 + q) * t], 32, { tone: FIN, size: 1.15, light: (t) => lit * (1.1 - 0.9 * t), flex: 0.38, phase: q * 0.5, back: true });
-    }
-    for (let i = 0; i < 30; i++) { const w = (R() - 0.5) * 0.4, l = 0.6 + 0.8 * R(), f0 = 0.9 + 1.2 * R(); stroke((t) => [0, f0 - 1.6 * l * t, -0.86 - l * 0.6 * Math.sin(t * 1.7), w * (1 + 0.5 * t)], 14, { tone: FIN, size: 1.1, light: (t) => 0.9 - 0.7 * t, flex: 0.18, phase: f0 }); }
-    /* legs: thigh, shin, foot, four claws, and a flame at each elbow */
-    for (const [s0, z] of [[0.235, 1], [0.6, 0.92]]) for (const s of [-1, 1]) {
-      const swing = s > 0 ? 0 : 0.7, limb = through([[0.5, -0.1, s * 0.55, 0.48], [-0.4, -0.85, s * 1.25, 0.4], [-1.15, -1.55, s * 1.6, 0.24], [-0.5 + swing, -2.35, s * 1.75, 0.16], [0.35 + swing, -2.95, s * 1.8, 0.18]].map((r) => r.map((v) => v * z)));
-      const ring = (t, a) => { const [f, u, w, r] = limb(t), e = 0.02, p = limb(Math.max(0, t - e)), q = limb(Math.min(1, t + e)), d = norm([q[0] - p[0], q[1] - p[1], q[2] - p[2]]), x = norm(cross(d, [0, 0, 1])), y = cross(d, x); return [s0, f + (x[0] * Math.cos(a) + y[0] * Math.sin(a)) * r, u + (x[1] * Math.cos(a) + y[1] * Math.sin(a)) * r, w + (x[2] * Math.cos(a) + y[2] * Math.sin(a)) * r]; };
-      m.skin(ring, { nt: 12, na: 8, rows: Math.round(32 * fine), round: 15, size: 1.15, light: 0.95 });
-      const [f, u, w] = limb(1);
-      for (const [df, dw] of [[0.95, -0.5], [1.15, 0], [0.95, 0.5], [-0.75, 0.1]]) {
-        const toe = through([[f, u, w], [f + df * 0.5, u + 0.1, w + dw * 0.6], [f + df * 0.85, u - 0.12, w + dw], [f + df * 1.02, u - 0.62, w + dw * 1.05]].map((r) => r));
-        for (const o of [-0.05, 0.05]) m.line((t) => { const p = toe(t); return [s0, p[0], p[1] + o * (1 - t), p[2]]; }, 16, { tone: HORN, size: 1.35, light: (t) => 0.6 + 0.6 * t });
-      }
-      for (let k = 0; k < 9; k++) { const l = 0.8 + 0.7 * R(), o = (k - 4) * 0.1; m.line((t) => [s0, (-0.95 - l * t) * z, (-1.3 + o + 0.7 * t * t) * z, s * 1.5 * z], 11, { tone: FIN, size: 1.15, light: (t) => 1 - 0.7 * t, flex: 0.18, phase: k * 0.4 }); }
-    }
-    /* the tail ends in a plume */
-    for (let i = 0; i < 46; i++) { const a = R() * TAU, l = 1.6 + 2.6 * R(), o = 0.35 + 0.75 * R(), q = R() * 6; m.line((t) => [0.965, -l * t, Math.sin(a) * o * Math.sin(t * 2.5) + 0.2 * Math.sin(t * 5 + q) * t, Math.cos(a) * o * Math.sin(t * 2.5)], 24, { tone: FIN, size: 1.15, light: (t) => 1.1 - 0.85 * t, flex: 0.4, phase: q * 0.3 }); }
-    return m.done();
-  }
-
   /* ── shaders ──────────────────────────────────────────────────────── */
 
-  const NODES = 64, KOI = 7, DRAGONS = 2, BEINGS = KOI + DRAGONS;
+  const NODES = 64, KOI = 7;
   const STONES = 8, RINGS = 8;
 
   const GLSL_TOP = `#version 300 es
@@ -413,7 +327,7 @@
       // every strand gets its share, so the sheet is even from side to side
       float many = floor(uWide * 24.0), x = (floor(rnd() * many) + 0.5) / many * 2.0 - 1.0;
       x *= uWide; vM = vec4(x * 1.03, 0.75, 0.0, rnd());
-      vP = vec3(x + (rnd() - 0.5) * 0.018, uLip + 0.05 * sin(x * 3.0) - 0.22 * rnd(), (rnd() - 0.5) * 0.6); vV = vec3(0.0, -0.25 - 0.5 * rnd(), 0.0);
+      vP = vec3(x + (rnd() - 0.5) * 0.018, uLip + 0.05 * sin(x * 3.0) - 0.05 * rnd(), (rnd() - 0.5) * 0.6); vV = vec3(0.0, -0.25 - 0.5 * rnd(), 0.0);
     }
     void main() {
       state = uint(gl_VertexID) * 1973u + uint(uFrame) * 9277u + 26699u; rnd();
@@ -426,7 +340,10 @@
           vec4 s = uStone[k]; if (s.z <= 0.0) continue;
           float r = s.z * (1.0 + 0.16 * aM.w * aM.w * aM.w); vec2 d = vP.xy - s.xy; float l = length(d);
           if (l < r) {
-            vec2 n = l > 0.001 ? d / l : vec2(0.0, 1.0); vP.xy = s.xy + n * r;
+            vec2 n = l > 0.001 ? d / l : vec2(0.0, 1.0);
+            // where the hand reaches over the brink the water is parted from the very edge, to the left and to the right, and never lifted
+            if (s.y + r > uLip) { float y = min(vP.y, uLip) - s.y; n = vec2((abs(d.x) > 0.001 ? sign(d.x) : sign(aM.w - 0.5)) * sqrt(max(r * r - y * y, 0.0)), y) / r; }
+            vP.xy = s.xy + n * r;
             float into = dot(vV.xy - uPush[k], n); if (into < 0.0) { vV.xy -= n * into * 1.12; vM.y = min(1.0, vM.y + 0.5 + 0.25 * min(1.0, -into)); vV.y = min(vV.y, 0.15); }
             // whatever lands on the very top has to choose a side
             vV.x += (abs(n.x) < 0.35 ? (n.x + (aM.w - 0.5) * 0.5 > 0.0 ? 1.0 : -1.0) * 5.0 : sign(n.x) * 0.8) * uDt;
@@ -440,7 +357,7 @@
     }`;
   const NONE_FS = `${GLSL_TOP} out vec4 o; void main() { o = vec4(0.0); }`;
   const DROP_VS = `${GLSL_TOP} ${GLSL_VIEW}
-    in vec3 aP, aV; in vec4 aM; uniform vec2 uView; uniform vec3 uInk[12]; uniform float uLip, uDragon; uniform vec3 uGold; out vec3 vC; out vec2 vAt;
+    in vec3 aP, aV; in vec4 aM; uniform vec2 uView; uniform vec3 uInk[12]; uniform float uLip; out vec3 vC; out vec2 vAt;
     void main() {
       vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
       float r = fract(aM.w * 57.31), spray = aM.z, speed = length(aV);
@@ -455,14 +372,14 @@
       if (r > 0.86) ink = mix(ink, uInk[3], 0.8 * max(max(high, low), hit * 0.5));
       float light = (0.17 + 0.42 * strand * strand * (0.4 + r) + 0.8 * hit * mix(1.0, 0.3, high) + 0.12 * low) * (0.82 + 0.24 * band) * mix(0.7, 1.1, smoothstep(-0.3, 0.3, aP.z));
       if (spray > 0.5) light = 0.55 * hit + 0.05;
-      light *= 0.78; vC = ink * light + uGold * uDragon * 0.12 * light;
+      vC = ink * light * 0.78;
     }`;
   const DROP_FS = `${GLSL_TOP} in vec3 vC; in vec2 vAt; out vec4 o; void main() { o = vec4(vC * smoothstep(1.0, 0.35, abs(vAt.x)) * smoothstep(1.0, 0.7, abs(vAt.y)) * 1.5, 0.0); }`;
 
   // Everything that stays where it is: rock, plants, pool, sky.
   const STILL_VS = `${GLSL_TOP} ${GLSL_VIEW}
     in vec3 aP; in vec4 aA; in vec3 aB;   // aA: kind, colour, size, light; aB: phase, sway, stretch
-    uniform vec3 uInk[12]; uniform vec4 uRing[${RINGS}], uShade[2]; uniform vec3 uGold; uniform vec2 uGlow; uniform float uStars, uWide, uLip, uPx, uBright, uReach; uniform vec2 uHand;
+    uniform vec3 uInk[12]; uniform vec4 uRing[${RINGS}]; uniform float uStars, uWide, uLip, uPx, uBright, uReach; uniform vec2 uHand;
     out vec3 vC; flat out float vShape;
     float wind(float p) { return sin(uTime * 0.8 + p) * 0.6 + sin(uTime * 1.37 + p * 1.7) * 0.4; }
     void main() {
@@ -470,7 +387,7 @@
       if (kind == 1 || kind == 2) {
         float g = wind(aB.x); p.x += aB.y * g; p.y += aB.y * abs(g) * 0.12;
         light *= 0.88 + 0.12 * sin(uTime * 0.9 + aB.x * 3.0);
-      } else if (kind == 3) { light *= uStars * (0.62 + 0.38 * sin(uTime * (0.5 + 0.7 * fract(aB.x * 7.3)) + aB.x * 9.0)); if (aA.y > 8.5 && aA.y < 9.5) light = aA.w * (0.75 + 0.25 * sin(uTime * 0.7 + aB.x)); }
+      } else if (kind == 3) { light *= uStars * (0.62 + 0.38 * sin(uTime * (0.5 + 0.7 * fract(aB.x * 7.3)) + aB.x * 9.0)); }
       else if (kind == 4) {
         float far = p.z, wide = smoothstep(uWide * 1.5, uWide * 0.55, abs(p.x) - far * 0.28);
         float w = 0.11 * sin(p.x * 0.62 + far * 0.9 - uTime * 0.55) + 0.075 * sin(p.x * -0.95 + far * 1.35 - uTime * 0.8 + 1.0) + 0.035 * sin(p.x * 2.1 + far * 2.6 - uTime * 1.5);
@@ -480,11 +397,10 @@
           float d = length(p.xz - r.xy), front = r.z * 1.25, e = (d - front) / 0.42, a = r.w * exp(-e * e) * exp(-r.z * 0.8); w += 0.16 * a * cos(e * 3.6); crest += 2.2 * a * (0.6 + 0.4 * cos(e * 3.6));
         }
         p.y += w;
-        // the light of the falls lies on it in long broken streaks, and the light of a dragon passing over
+        // the light of the falls lies on it in long broken streaks
         float streak = noise(vec2(p.x * 1.9 + sin(far * 3.0 + uTime) * 0.12, uTime * 0.35)), near = exp(-far * 0.3);
         light *= (0.13 + 0.2 * max(crest, 0.0) + wide * near * (0.35 + 0.95 * streak));
-        ink = mix(mix(uInk[0], ink, clamp(0.35 + crest * 0.5 + near * wide, 0.0, 1.0)), uGold, clamp(uGlow.y * exp(-pow(abs(p.x - uGlow.x) / 2.6, 2.0)), 0.0, 1.0));
-        light += uGlow.y * 0.4 * exp(-pow(abs(p.x - uGlow.x) / 2.2, 2.0)) * aA.w * (0.4 + 0.6 * streak);
+        ink = mix(uInk[0], ink, clamp(0.35 + crest * 0.5 + near * wide, 0.0, 1.0));
         light *= smoothstep(9.2, 6.0, far);
       } else if (kind == 7) {
         // foam: lit where the water lands, carried out over the pool
@@ -495,7 +411,6 @@
       else if (kind == 9) { vec2 h = p.xy - uHand; float w = max(uBright, 0.01) * uReach; light *= uBright * (exp(-dot(h, h) / (w * w * 1.6)) + 0.8 * smoothstep(w * 1.1, w * 0.4, abs(h.x)) * smoothstep(0.3, -0.3, h.y)); }
       // an open hand lights what it is held near
       if (kind < 3) { vec2 h = p.xy - uHand; light *= 1.0 + 0.7 * exp(-dot(h, h) * 0.5) * uBright; }
-      for (int i = 0; i < 2; i++) if (kind != 4 && kind != 5) { vec2 d = p.xy - uShade[i].xy; ink = mix(ink, ink + uGold * 0.4, uShade[i].z * exp(-dot(d, d) * 0.35)); light *= 1.0 + 0.5 * uShade[i].z * exp(-dot(d, d) * 0.35); }
       vC = ink * light; gl_Position = place(p); gl_PointSize = light < 0.004 ? 0.0 : max(1.0, size * 2.0 * (kind == 5 ? 1.0 : clamp(${D.toFixed(1)} / gl_Position.w, 0.8, 1.5)));
       if (light < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     }`;
@@ -508,34 +423,27 @@
   const WALL_VS = `${GLSL_TOP} ${GLSL_VIEW} in vec3 aP; void main() { gl_Position = place(aP); }`;
   const WALL_FS = `${GLSL_TOP} uniform vec3 uFill; out vec4 o; void main() { o = vec4(uFill, 1.0); }`;
 
-  // Koi and dragons, bent along their spines. A row of the texture holds where each part of the spine is, the next which
-  // way its back faces, and the third how it is feeling: stroke, wave, size, pattern; light, looseness, length; its colours.
+  // Koi, bent along their spines. A row of the texture holds where each part of the spine is, the next which
+  // way its back faces, and the third how it is feeling: stroke, wave, size, pattern; light; its colours.
   const BEING_VS = `${GLSL_TOP} ${GLSL_VIEW}
     in vec4 aP; in vec4 aN; in vec4 aB;   // aP: along, forward, up, side; aN: facing, size; aB: tone, light, flex, phase
-    uniform sampler2D uSpine; uniform int uRow; uniform float uHull; uniform vec3 uLamp;
-    out vec3 vC; flat out float vGone;
+    uniform sampler2D uSpine; uniform float uHull; uniform vec3 uLamp;
+    out vec3 vC;
     vec4 data(int row, int x) { return texelFetch(uSpine, ivec2(clamp(x, 0, ${NODES - 1}), row), 0); }
     void main() {
-      int row = (uRow + gl_InstanceID) * 3; vec4 a = data(row + 2, 0), b = data(row + 2, 1);
-      vC = vec3(0.0); vGone = 0.0; if (b.x <= 0.001) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
-      bool koi = uRow + gl_InstanceID < ${KOI};
+      int row = gl_InstanceID * 3; vec4 a = data(row + 2, 0), b = data(row + 2, 1);
+      vC = vec3(0.0); if (b.x <= 0.001) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
       float x = clamp(aP.x, 0.0, 1.0) * ${(NODES - 1).toFixed(1)}; int i = min(int(x), ${NODES - 2}); float f = x - float(i);
       vec3 p0 = data(row, i - 1).xyz, p1 = data(row, i).xyz, p2 = data(row, i + 1).xyz, p3 = data(row, i + 2).xyz;
       vec3 c = 0.5 * (2.0 * p1 + (p2 - p0) * f + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * f * f + (3.0 * p1 - p0 - 3.0 * p2 + p3) * f * f * f);
       vec3 t = normalize(mix(p0 - p2, p1 - p3, f) + vec3(1e-5, 0.0, 0.0)), up = mix(data(row + 1, i).xyz, data(row + 1, i + 1).xyz, f);
       up = normalize(up - t * dot(up, t) + vec3(0.0, 1e-5, 0.0)); vec3 side = cross(t, up);
-      float s = aP.x, wave = koi ? a.y * (0.03 + 0.5 * s * s) : 0.0;
+      float s = aP.x, wave = a.y * (0.03 + 0.5 * s * s);
       vec3 q = vec3(aP.y, aP.z, aP.w); float phase = uTime * 2.1 + aB.w;
-      q += aB.z * (koi ? vec3(0.0, sin(phase * 2.0), 0.6 * sin(phase * 1.6 + 1.0)) : vec3(0.35 * sin(phase * 0.8), sin(phase), 0.8 * sin(phase * 0.77 + 1.3)));
+      q += aB.z * vec3(0.0, sin(phase * 2.0), 0.6 * sin(phase * 1.6 + 1.0));
       q.z += wave * sin(a.x - s * 5.0) * 0.55;
       vec3 p = c + (t * q.x + up * q.y + side * q.z) * a.z, n = t * aN.x + up * aN.y + side * aN.z;
-      float own = hash(dot(aP, vec4(91.7, 13.3, 27.1, 51.9)));
-      // when a dragon goes, every light in it lets go, from the head to the tail
-      float gone = clamp((b.y - s * 0.75 - own * 0.35) / 0.7, 0.0, 1.0); vGone = b.y - s * 0.75;
-      // the part of a dragon still under the brink of the falls is not seen yet
-      if (!koi && s > b.z - 0.03 * own * own * step(b.z, 0.99) * (1.0 - uHull)) { if (uHull > 0.5) vGone = 1.0; else { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; } }
-      p += gone * (vec3(sin(own * 61.0), 0.6 + own, cos(own * 47.0)) * 1.8 + vec3(0.25 * sin(uTime * 2.0 + own * 30.0), 0.0, 0.0));
-      gl_Position = place(p); 
+      gl_Position = place(p);
       if (uHull > 0.5) { gl_PointSize = 1.0; return; }
       int tone = int(aB.x + 0.5); vec3 ink = data(row + 2, 2 + min(tone, 3)).rgb; vec3 view = normalize(uEye - p); float light = aB.y;
       bool round = dot(aN.xyz, aN.xyz) > 0.5; float face = dot(n, view);
@@ -544,40 +452,15 @@
         light *= 0.2 + 1.0 * max(dot(n, normalize(uLamp)), 0.0) + 0.55 * pow(max(1.0 - face, 0.0), 3.0);
       }
       // dots that lie along a line crowd together, so each gives less
-      if (!round) light *= koi ? 0.27 : tone == 2 ? 0.17 : tone == 5 ? 0.26 : tone == 3 ? 0.3 : 0.7; else light *= koi ? 0.46 : 0.74;
-      if (koi) {
-        if (tone == 0) { float m = noise(vec2(s * 6.5 + a.w * 17.0, aP.w * 13.0 + a.w * 7.0)), k = noise(vec2(s * 9.0 + a.w * 31.0, aP.w * 16.0 + 40.0)); ink = m > 0.5 && s < 0.74 ? data(row + 2, 3).rgb : ink; if (k > 0.74) ink = data(row + 2, 4).rgb; }
-        else if (tone == 2) ink = data(row + 2, 5).rgb;
-        else if (tone == 3) ink = data(row + 2, 2).rgb;
-      } else {
-        // light runs down the scales from the head
-        light *= 0.82 + 0.5 * pow(max(0.5 + 0.5 * sin(s * 40.0 + uTime * 2.2), 0.0), 6.0);
-        if (tone == 0) ink = mix(ink, data(row + 2, 6).rgb, 0.65 * noise(vec2(s * 30.0, aP.z * 1.3)));
-        else if (tone == 5) ink = data(row + 2, 5).rgb; else if (tone == 2) ink = mix(data(row + 2, 4).rgb, data(row + 2, 6).rgb, 0.45 * own);
-      }
+      light *= round ? 0.46 : 0.27;
+      if (tone == 0) { float m = noise(vec2(s * 6.5 + a.w * 17.0, aP.w * 13.0 + a.w * 7.0)), k = noise(vec2(s * 9.0 + a.w * 31.0, aP.w * 16.0 + 40.0)); ink = m > 0.5 && s < 0.74 ? data(row + 2, 3).rgb : ink; if (k > 0.74) ink = data(row + 2, 4).rgb; }
+      else if (tone == 2) ink = data(row + 2, 5).rgb;
+      else if (tone == 3) ink = data(row + 2, 2).rgb;
       if (tone == 4) ink = vec3(1.0, 0.95, 0.8);
-      if (!koi) light *= 1.0 + 1.4 * exp((s - b.z) * 26.0);
-      light *= b.x * (1.0 - gone) * (1.0 + 2.0 * gone);
-      vC = ink * light; gl_PointSize = max(1.0, aN.w * uDot * 1.55 * clamp(${D.toFixed(1)} / gl_Position.w, 0.8, 1.6) * (1.0 - 0.4 * gone));
+      vC = ink * light * b.x; gl_PointSize = max(1.0, aN.w * uDot * 1.55 * clamp(${D.toFixed(1)} / gl_Position.w, 0.8, 1.6));
     }`;
-  const BEING_FS = `${GLSL_TOP} in vec3 vC; flat in float vGone; uniform float uHull; uniform vec3 uFill; out vec4 o;
-    void main() { if (uHull > 0.5) { if (vGone > 0.12) discard; o = vec4(uFill, 1.0); return; } o = vec4(vC * smoothstep(1.0, 0.35, length(gl_PointCoord * 2.0 - 1.0)) * 1.5, 0.0); }`;
-
-  // the burst of light when a koi turns
-  const BURST_VS = `${GLSL_TOP} ${GLSL_VIEW}
-    uniform vec4 uAt; uniform vec3 uGold, uFoam; out vec3 vC; flat out float vGone;
-    void main() {
-      if (uAt.w < 0.0) {
-        // the water thrown up where a dragon comes out of it
-        float n = float(gl_VertexID), own = hash(n), t = fract(own * 7.0 + uTime * (0.9 + 0.5 * hash(n + 2.0))), a = hash(n + 7.0) * 6.2832, up = 1.0 + 1.9 * hash(n + 4.0) * hash(n + 11.0);
-        vec3 q = uAt.xyz + vec3(cos(a) * (0.16 + 0.7 * t), up * 0.75 * t - 1.75 * t * t, 0.35 + sin(a) * 0.5); vGone = 0.0;
-        vC = uFoam * -uAt.w * (1.0 - t) * smoothstep(0.0, 0.08, t) * (0.35 + 0.6 * own); gl_Position = place(q); gl_PointSize = uDot * 2.8; return;
-      }
-      float i = float(gl_VertexID), a = i * 2.39996, r = hash(i), t = uAt.w; vec3 dir = vec3(cos(a), sin(a), 0.5 * (hash(i + 9.0) - 0.5));
-      float ring = step(0.55, r), far = ring > 0.5 ? 3.4 * (1.0 - exp(-t * 1.5)) * (0.97 + 0.06 * hash(i + 3.0)) : 2.6 * (0.15 + r) * (1.0 - exp(-t * 2.2));
-      vec3 p = uAt.xyz + dir * far - vec3(0.0, ring > 0.5 ? 0.0 : 0.35 * t * t, 0.0); vGone = 0.0;
-      vC = mix(uGold, vec3(1.0, 0.95, 0.85), 0.4 * hash(i + 5.0)) * exp(-t * (ring > 0.5 ? 2.0 : 1.1)) * 1.3; gl_Position = place(p); gl_PointSize = uDot * 3.2;
-    }`;
+  const BEING_FS = `${GLSL_TOP} in vec3 vC; uniform float uHull; uniform vec3 uFill; out vec4 o;
+    void main() { if (uHull > 0.5) { o = vec4(uFill, 1.0); return; } o = vec4(vC * smoothstep(1.0, 0.35, length(gl_PointCoord * 2.0 - 1.0)) * 1.5, 0.0); }`;
 
   const FULL_VS = `#version 300 es
     out vec2 vUv; void main() { vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1); vUv = q * 2.0; gl_Position = vec4(q * 4.0 - 1.0, 0.0, 1.0); }`;
@@ -626,22 +509,21 @@
     return { vao, buf, n: (data.byteLength / stride) | 0 };
   }
   const drop = (m) => { if (m) { gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.buf); } };
-  const koiModel = buildKoi(); let dragonModel = null;
+  const koiModel = buildKoi();
   function setupGL() {
     const hdr = gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float");
     G = {
       hdr, targets: null, empty: gl.createVertexArray(), spine: gl.createTexture(),
       fall: program(FALL_VS, NONE_FS, ["aP", "aV", "aM"], ["vP", "vV", "vM"]), drop: program(DROP_VS, DROP_FS, ["aP", "aV", "aM"]),
       still: program(STILL_VS, STILL_FS, ["aP", "aA", "aB"]), wall: program(WALL_VS, WALL_FS, ["aP"]),
-      being: program(BEING_VS, BEING_FS, ["aP", "aN", "aB"]), burst: program(BURST_VS, BEING_FS), blur: program(FULL_VS, BLUR_FS), final: program(FULL_VS, FINAL_FS),
+      being: program(BEING_VS, BEING_FS, ["aP", "aN", "aB"]), blur: program(FULL_VS, BLUR_FS), final: program(FULL_VS, FINAL_FS),
       tf: gl.createTransformFeedback(), koi: mesh(koiModel.pts, [4, 4, 4]), koiHull: mesh(koiModel.tri, [4, 4, 4]),
     };
   }
   function upload() {
-    for (const k of ["points", "rock", "dragon", "dragonHull"]) drop(G[k]);
+    for (const k of ["points", "rock"]) drop(G[k]);
     (G.water || []).forEach(({ step, draw }) => { drop(step); gl.deleteVertexArray(draw); });
     G.points = mesh(still, [3, 4, 3]); G.rock = mesh(wall, [3]);
-    G.dragon = mesh(dragonModel.pts, [4, 4, 4]); G.dragonHull = mesh(dragonModel.tri, [4, 4, 4]);
     // the water starts out already falling
     const R = rng(3), n = V.drops, first = new Float32Array(n * 10), many = Math.floor(V.falls * 24);
     for (let i = 0; i < n; i++) { const x = (((Math.floor(R() * many) + 0.5) / many) * 2 - 1) * V.falls, r = R(); first.set([x + (R() - 0.5) * 0.02, R() * V.lip, (R() - 0.5) * 0.6, 0, -2.5 - 1.9 * r, 0, x * 1.03, 0.1, 0, r], i * 10); }
@@ -680,9 +562,9 @@
     hands.forEach((h, i) => {
       const k = 1 - Math.exp(-dt * 16), ox = h.x, oy = h.y; if (h.r < 0.05) { h.x = h.tx; h.y = h.ty; } else { h.x += (h.tx - h.x) * k; h.y += (h.ty - h.y) * k; }
       h.vx = clamp((h.x - ox) / Math.max(dt, 0.004), -7, 7); h.vy = clamp((h.y - oy) / Math.max(dt, 0.004), -7, 7);
-      // Toward the edge the water comes over the gap narrows little by little, so that it is gone just as the hand gets there.
-      const inside = h.y < V.lip && h.y > -1 && Math.abs(h.x) < V.falls + 0.6, full = inside ? h.want * V.hand : 0, room = Math.max(0, V.lip - 0.15 - h.y);
-      h.r += (full - h.r) * (1 - Math.exp(-dt * (full ? 7 : 4))); h.r = Math.min(h.r, V.hand * 1.35 * (1 - Math.exp(-room / (V.hand * 1.9))));
+      // The hand keeps its size all the way up and out over the edge, so the gap simply slides off the top of the falls.
+      const inside = h.y < V.lip + V.hand * 1.4 && h.y > -1 && Math.abs(h.x) < V.falls + 0.6, full = inside ? h.want * V.hand : 0;
+      h.r += (full - h.r) * (1 - Math.exp(-dt * (full ? 7 : 4)));
       h.gap = h.y;
       const open = h.r > 0.03 && h.y > -1;
       h.open = open;
@@ -692,19 +574,18 @@
 
   /* ── the koi ──────────────────────────────────────────────────────── */
 
-  const spine = new Float32Array(NODES * BEINGS * 3 * 4);
+  const spine = new Float32Array(NODES * KOI * 3 * 4);
   const rgb = (h) => [1, 3, 5].map((i) => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, 1.9));
-  // Each kind of koi, and the dragon it becomes. Koi: skin, patches, spots, fins. Dragon: scales, belly, mane, horns, sheen.
+  // each kind of koi: skin, patches, spots, fins
   const KINDS = [
-    { koi: ["#e9f4ff", "#4f93ff", "#2fd0c0", "#cfe6ff"], dragon: ["#22c9b4", "#eafff4", "#ffc766", "#fdf3cf", "#9dffe0"], glow: "#4fe0cc" },
-    { koi: ["#fff6ee", "#ff3d3d", "#ff3d3d", "#ffd9d9"], dragon: ["#e8344a", "#ffe6c4", "#ffb43c", "#fff0cf", "#ff8f7a"], glow: "#ff6a6a" },
-    { koi: ["#ffcf5e", "#ffb02e", "#fff0c0", "#ffe6a6"], dragon: ["#ffc43f", "#fff6d8", "#ff9a34", "#fff7dc", "#fff0a0"], glow: "#ffd27a" },
-    { koi: ["#f6f8ff", "#8a93b8", "#5a6288", "#dfe6ff"], dragon: ["#dfe6ff", "#ffffff", "#8fb4ff", "#ffe2a0", "#ffffff"], glow: "#dfe6ff" },
-    { koi: ["#ffe9f4", "#ff6fb1", "#c79bff", "#ffd6ea"], dragon: ["#b06bff", "#ffe6f8", "#ff7ac0", "#ffeecb", "#e6c4ff"], glow: "#d09aff" },
-  ].map((k) => ({ koi: k.koi.map(rgb), dragon: k.dragon.map(rgb), glow: rgb(k.glow) }));
+    ["#e9f4ff", "#4f93ff", "#2fd0c0", "#cfe6ff"],
+    ["#fff6ee", "#ff3d3d", "#ff3d3d", "#ffd9d9"],
+    ["#ffcf5e", "#ffb02e", "#fff0c0", "#ffe6a6"],
+    ["#f6f8ff", "#8a93b8", "#5a6288", "#dfe6ff"],
+    ["#ffe9f4", "#ff6fb1", "#c79bff", "#ffd6ea"],
+  ].map((k) => k.map(rgb));
 
   let kois = [], turnOf = 0, tries = 0, next = 3;
-  const back = new Float32Array(NODES * 3);
   function newKoi(i, away) {
     const side = chance() < 0.5 ? -1 : 1, x = away ? side * Math.min(V.falls * 1.5, V.half * 1.3) : (chance() * 2 - 1) * V.falls * 0.9, z = away ? 5 + 2 * chance() : 1.6 + 4.6 * chance();
     const k = { i, kind: turnOf++ % KINDS.length, seed: chance(), size: V.koi * (0.8 + 0.3 * chance()), p: [x, -0.16, z], a: chance() * TAU, state: "swim", to: null, wait: 0, phase: chance() * 9, beat: 1, power: 1, light: away ? 0 : 0.6, nodes: [], ups: [], v: [0, 0, 0] };
@@ -725,23 +606,24 @@
       if (k.state === "go" && d < 0.5) { k.state = "climb"; k.power = k.brave ? 9 : 0.62 + 0.3 * chance(); ring(p[0], p[2], 0.8); }
     } else if (k.state === "climb") {
       up = [0, 0, 1]; want = 0.5;
-      const open = dragons.every((d) => !d) && !kois.some((q) => q !== k && q.last), vx = Math.sin(now * 1.7 + k.phase) * 0.22;
+      const open = !kois.some((q) => q !== k && q.last), vx = Math.sin(now * 1.7 + k.phase) * 0.22;
       k.power -= dt * 0.17; let vy = k.power > 0 ? mix(0.55, 1.15, clamp(k.power, 0, 1)) + 0.35 * Math.sin(now * 2.3 + k.phase) : -1;
-      // the last stretch is one burst of strength
+      // the last stretch takes all its strength
       if (p[1] > V.lip - 2.2 && (open || k.last)) { vy = 2.1; k.power = 9; k.last = true; } else if (p[1] > V.lip - 2.4) vy = Math.min(vy, 0);
       k.v = [mix(k.v[0], vx, dt * 4), mix(k.v[1], vy, dt * 4), (0.42 - p[2]) * 2.5]; k.beat = mix(k.beat, 2.3 + (vy > 1.3 ? 0.9 : 0), dt * 3);
       p[0] = clamp(p[0], -V.falls * 0.92, V.falls * 0.92);
       // a moving hand that touches it knocks it off, and one that was going to make it leaves its luck to the next
       const hit = hands.find((h) => h.open && Math.hypot(h.vx, h.vy) > 0.5 && Math.hypot(h.x - p[0], h.y - clamp(h.y, p[1] - k.size * 0.8, p[1])) < h.r + 0.1);
       if (hit) { k.power = 0; k.v[0] += clamp(hit.vx * 0.3, -1.5, 1.5); if (k.brave) tries--; }
-      if (k.power <= 0) { k.state = "fall"; k.brave = false; k.v = [k.v[0] + (chance() - 0.5), 0.5, 1.1]; k.spin = (chance() < 0.5 ? -1 : 1); }
-      if (p[1] > V.lip + 0.1) { k.state = "leap"; k.v = [-p[0] * 0.12, 4.3, 0.35]; }
+      if (k.power <= 0) { k.state = "fall"; k.brave = false; k.v = [k.v[0] + (chance() - 0.5), 0.5, 1.1]; }
+      if (p[1] > V.lip + 0.1) { k.state = "over"; k.v = [k.v[0], 2.6, -1.6]; }
     } else if (k.state === "fall") {
       up = norm([0.6 * Math.sin(now * 2), 0.4, 1]); k.v[1] = Math.max(-4.2, k.v[1] - 4.5 * dt); k.beat = 1.6; want = 0.5;
       if (p[1] < 0) { k.state = "swim"; k.last = false; k.to = null; k.wait = 0; k.a = 1.57 + (chance() - 0.5); ring(p[0], p[2], 1.5); p[1] = -0.1; }
-    } else if (k.state === "leap") {
-      up = [0, 0.3, 1]; k.v[1] -= 3.4 * dt; k.beat = 2.6; want = 1.0;
-      if (k.v[1] < 2.2) { awake(k); return; }
+    } else if (k.state === "over") {
+      // one small hop over the brink, and it is away upstream, behind the rock
+      up = [0, 0.3, 1]; k.v[1] -= 5 * dt; k.beat = 2.6; want = 0.6;
+      if (p[1] < V.lip - 1.8) { k.state = "gone"; k.last = false; k.wait = 5 + 6 * chance(); return; }
     }
     p[0] += k.v[0] * dt; p[1] += k.v[1] * dt; p[2] += k.v[2] * dt;
     k.phase += k.beat * 4.2 * dt; k.light = mix(k.light, want, 1 - Math.exp(-dt * 2));
@@ -757,9 +639,8 @@
   }
   const hide = (row) => spine.fill(0, (row * 3 + 2) * NODES * 4, (row * 3 + 2) * NODES * 4 + 8);
   function call(x, brave) {
-    // the free koi nearest the falls goes for it, and the blue one saves its strength for the try that works, so that the first dragon is jade
-    const first = (k) => (!flights && (k.kind === 0) !== brave ? 99 : 0);
-    const free = kois.filter((k) => k.state === "swim").sort((a, b) => first(a) - first(b) || Math.hypot(a.p[0] - x, a.p[2]) - Math.hypot(b.p[0] - x, b.p[2]))[0];
+    // the free koi nearest the falls goes for it
+    const free = kois.filter((k) => k.state === "swim").sort((a, b) => Math.hypot(a.p[0] - x, a.p[2]) - Math.hypot(b.p[0] - x, b.p[2]))[0];
     if (!free) return;
     free.state = "go"; free.brave = brave; free.to = [clamp(x, -V.falls * 0.85, V.falls * 0.85), 0, 0.5];
   }
@@ -767,74 +648,14 @@
     for (let i = 0; i < KOI; i++) stepKoi(kois[i], dt, now);
     // they try one after another: two are washed back down, and the third one makes it
     if ((next -= dt) < 0) {
-      if (kois.filter((k) => k.state === "climb" || k.state === "go").length < 2 && !dragons.some((d) => d)) { tries++; call((chance() * 2 - 1) * V.falls * 0.7, tries % 3 === 0); next = 4; }
+      if (kois.filter((k) => k.state === "climb" || k.state === "go").length < 2) { tries++; call((chance() * 2 - 1) * V.falls * 0.7, tries % 3 === 0); next = 4; }
       else next = 0.6;
     }
     // the falls part around a climbing koi as well
     let s = 2; for (const k of kois) if (k.state === "climb" && s < STONES) { stones.set([k.p[0], k.p[1] - 0.1, 0.27 * k.size / 1.6, 0], s * 4); pushes.set([0, 0], s * 2); s++; }
     for (; s < STONES; s++) stones[s * 4 + 2] = 0;
-    for (const k of kois) if (k.state === "gone") hide(k.i); else { const c = KINDS[k.kind].koi; put(k.i, k.nodes, k.ups, [[k.phase, 0.34, k.size, k.seed], [k.light, 0, 0, 0], ...c.map((v) => [...v, 1])]); }
+    for (const k of kois) if (k.state === "gone") hide(k.i); else { const c = KINDS[k.kind]; put(k.i, k.nodes, k.ups, [[k.phase, 0.34, k.size, k.seed], [k.light, 0, 0, 0], ...c.map((v) => [...v, 1])]); }
     for (let i = 0; i < RINGS; i++) if (rings[i * 4 + 2] >= 0 && (rings[i * 4 + 2] += dt) > 5) rings[i * 4 + 2] = -1;
-  }
-
-  /* ── the dragons ──────────────────────────────────────────────────── */
-
-  const dragons = [null, null];
-  let risen = 0, burst = null, flights = 0, gold = [1, 0.6, 0.2];
-  try { risen = parseInt(localStorage.getItem("waterfall-dragons"), 10) || 0; } catch { /* no memory in this browser */ }
-  // straight up out of the water, over to one side, down across the falls and away over the top
-  function route(from, s) {
-    const h = V.half, t = V.tall, L = V.lip, T = V.top, x = (a, b) => s * h * mix(a, b, t);
-    const way = [
-      from, [from[0] + x(0.07, 0.12), Math.min(T - 2.1, from[1] + 0.75), 0.8], [mix(from[0], x(0.5, 0.62), 0.55), T - mix(1.9, 2.2, t), 1.4], [x(0.46, 0.62), L * mix(1.02, 1.02, t), 2.2], [x(0.3, 0.3), L * mix(0.7, 0.74, t), 3],
-      [x(-0.08, -0.2), L * mix(0.62, 0.64, t), 3.2], [x(-0.42, -0.6), L * mix(0.84, 0.82, t), 2.6], [x(-0.46, -0.5), L * mix(1.2, 1.16, t), 1.6], [x(-0.3, -0.12), T + 0.6, 0.6], [x(-0.2, 0.1), T + 6, 0], [x(-0.2, 0.1), T + 14, 0],
-    ];
-    const at = through(way), pts = []; let far = 0, last = null, out = 0;
-    for (let i = 0; i <= 900; i++) { const p = at(i / 900); if (last) far += dist(p, last); pts.push([far, p]); last = p; if (!out && i > 500 && p[1] > T - 0.4) out = far; }
-    return { pts, out };   // out: how far along it leaves the picture
-  }
-  function along(way, d) {
-    let a = 0, b = way.pts.length - 1; while (b - a > 1) { const m = (a + b) >> 1; if (way.pts[m][0] < d) a = m; else b = m; }
-    const [da, pa] = way.pts[a], [db, pb] = way.pts[b]; return lerp3(pa, pb, clamp((d - da) / (db - da || 1), 0, 1));
-  }
-  function awake(k) {
-    const i = dragons.findIndex((d) => !d), kind = KINDS[k.kind];
-    burst = { p: k.p.slice(), t: 0 }; gold = kind.glow;
-    k.state = "gone"; k.last = false; k.wait = 9 + 6 * chance();
-    if (i < 0) return;
-    // The whole dragon is already there, below the brink, where it can't be seen. It comes up out of the water head first.
-    const p = k.p.slice(), s = p[0] > 0 ? -1 : 1, foot = [p[0], V.lip - 0.15, 0.45], up = [0, 0, 1], deep = V.long + 1, trail = [[0, add(foot, [0, -deep, 0]), up], [deep, foot, up], [deep + dist(foot, p), p, up]];
-    flights++; dragons[i] = { way: route(p, s), d: 0, brink: deep, trail, up: up.slice(), kind, foot, wet: 1, age: 0, loose: 0 };
-  }
-  const STAY = 4.7;   // seconds from the leap until the head leaves the picture; letting go takes about two more
-  function stepDragon(i, dt, now) {
-    const g = dragons[i], row = KOI + i; if (!g) return hide(row);
-    g.age += dt; g.d += (g.way.out / STAY) * mix(1.25, 0.92, smooth(0.3, 2, g.age)) * dt;
-    // the head weaves from side to side, and the body goes where the head went
-    const p = along(g.way, g.d), q = along(g.way, g.d + 0.2), t = norm(add(q, p, -1)), w = Math.sin(g.d * 0.95) * 0.62 * smooth(1, 6, g.d) * mix(1, 0.66, V.tall);
-    const head = add(add(p, norm(cross(t, [0, 0, 1])), w), [0, 0, 1], 0.5 * w * Math.cos(g.d * 0.5));
-    const last = g.trail[g.trail.length - 1], moved = dist(head, last[1]), dir = moved > 1e-4 ? norm(add(head, last[1], -1)) : t, aim = norm(add([0, 1 - 0.75 * Math.abs(dir[1]), 0], [0, 0, 0.42 + 0.9 * Math.abs(dir[1])]));
-    g.up = lerp3(g.up, aim, 1 - Math.exp(-dt * 3)); g.up = norm(add(g.up, dir, -dot(g.up, dir)));
-    if (moved > 1e-4) g.trail.push([last[0] + moved, head, g.up.slice()]);
-    const end = last[0] + moved, nodes = [], ups = []; let at = g.trail.length - 1;
-    for (let n = 0; n < NODES; n++) {
-      const d = Math.max(g.trail[0][0], end - (n / (NODES - 1)) * V.long); while (at > 0 && g.trail[at - 1][0] > d) at--;
-      const a = g.trail[Math.max(0, at - 1)], b = g.trail[at], f = clamp((d - a[0]) / (b[0] - a[0] || 1), 0, 1); nodes.push(lerp3(a[1], b[1], f)); ups.push(lerp3(a[2], b[2], f));
-    }
-    while (g.trail.length > 4 && g.trail[2][0] < end - V.long - 1) g.trail.shift();
-    if (g.d > g.way.out || g.loose > 0) g.loose += dt;
-    const emerged = (end - g.brink) / V.long;   // how much of it is out of the water
-    put(row, nodes, ups, [[0, 0, V.dragon * mix(0.45, 1, smooth(0, 0.7, g.age)), 0], [smooth(0, 0.25, g.age) * smooth(1.95, 1.5, g.loose), g.loose, emerged, 0], ...g.kind.dragon.map((v) => [...v, 1])]);
-    g.head = head; g.nodes = nodes;
-    g.wet = emerged < 1 ? 1 : g.wet * Math.exp(-dt * 4);
-    if (head[1] < 6.5 && Math.random() < dt * 2.2) ring(head[0], Math.max(1, head[2] + 0.5), 0.5);
-    if (g.loose > 2) { dragons[i] = null; risen++; try { localStorage.setItem("waterfall-dragons", String(risen)); } catch { /* fine */ } if (risen <= STARS) newStar = 0; }
-    g.lit = smooth(0, 1.5, g.age) * smooth(1.5, 0, g.loose);   // its light on the water and the leaves comes and goes slowly
-  }
-  let newStar = 2;   // seconds since the latest star began to show
-  function kindle(dt) {
-    if (newStar >= 2) return; newStar += dt; const at = (starsAt + risen - 1) * 10 + 6; still[at] = 1.5 * smooth(0, 2, newStar);
-    gl.bindBuffer(gl.ARRAY_BUFFER, G.points.buf); gl.bufferSubData(gl.ARRAY_BUFFER, at * 4, still, at, 1); gl.bindBuffer(gl.ARRAY_BUFFER, null);
   }
 
   /* ── the day ──────────────────────────────────────────────────────── */
@@ -869,7 +690,7 @@
   function use({ p, u }) {
     gl.useProgram(p); if (u.uProj) gl.uniformMatrix4fv(u.uProj, false, proj); if (u.uEye) gl.uniform3fv(u.uEye, V.eye); if (u.uTime) gl.uniform1f(u.uTime, time);
     if (u.uDot) gl.uniform1f(u.uDot, DPR * clamp(V.px / 50, 0.62, 1.7)); if (u.uInk) gl.uniform3fv(u.uInk, inks); if (u.uLip) gl.uniform1f(u.uLip, V.lip); if (u.uWide) gl.uniform1f(u.uWide, V.falls);
-    if (u.uGold) gl.uniform3fv(u.uGold, gold);
+    
     return u;
   }
   function flow(dt) {
@@ -883,32 +704,27 @@
   function draw() {
     const T = G.targets; aim();
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, G.spine);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, NODES, BEINGS * 3, 0, gl.RGBA, gl.FLOAT, spine);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, NODES, KOI * 3, 0, gl.RGBA, gl.FLOAT, spine);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, T[0].fb); gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(0, 0, 0, 0); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.BLEND);
-    // dark bodies first: rock, then whatever swims or flies
-    const flying = dragons.some((d) => d), dim = INKS[13].map((v) => v * 0.02);
+    // dark bodies first: rock, then whatever swims
+    const dim = INKS[13].map((v) => v * 0.02);
     let u = use(G.wall); gl.uniform3fv(u.uFill, dim); gl.bindVertexArray(G.rock.vao); gl.drawArrays(gl.TRIANGLES, 0, G.rock.n);
     const h = hands[0].r > hands[1].r ? hands[0] : hands[1];
     const beings = (hull) => {
       u = use(G.being); gl.uniform1i(u.uSpine, 0); gl.uniform1f(u.uHull, hull); gl.uniform3fv(u.uFill, dim); gl.uniform3f(u.uLamp, -0.35, 0.75, 0.8);
-      const kind = hull ? gl.TRIANGLES : gl.POINTS, k = hull ? G.koiHull : G.koi, d = hull ? G.dragonHull : G.dragon;
-      gl.uniform1i(u.uRow, 0); gl.bindVertexArray(k.vao); gl.drawArraysInstanced(kind, 0, k.n, KOI);
-      gl.bindVertexArray(d.vao); if (flying) { gl.uniform1i(u.uRow, KOI); gl.drawArraysInstanced(kind, 0, d.n, DRAGONS); }
+      const kind = hull ? gl.TRIANGLES : gl.POINTS, k = hull ? G.koiHull : G.koi;
+      gl.bindVertexArray(k.vao); gl.drawArraysInstanced(kind, 0, k.n, KOI);
     };
     beings(1);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
     u = use(G.still); gl.uniform4fv(u.uRing, rings); gl.uniform1f(u.uStars, INKS[14]); gl.uniform1f(u.uPx, V.px);
-    const g = dragons.find((d) => d && d.head), low = g ? smooth(9, 3.2, g.head[1]) * g.lit : 0;
-    gl.uniform2f(u.uGlow, g ? g.nodes[12][0] : 0, low); gl.uniform2f(u.uHand, h.x, h.gap); gl.uniform1f(u.uBright, h.open ? h.r / V.hand : 0); gl.uniform1f(u.uReach, V.hand);
-    const near = [0, 0, 0, 0, 0, 0, 0, 0]; if (g) [6, 26].forEach((n, i) => { const q = g.nodes[n]; near.splice(i * 4, 4, q[0], q[1], g.lit, 0); }); gl.uniform4fv(u.uShade, near);
+    gl.uniform2f(u.uHand, h.x, h.gap); gl.uniform1f(u.uBright, h.open ? h.r / V.hand : 0); gl.uniform1f(u.uReach, V.hand);
     gl.bindVertexArray(G.points.vao); gl.drawArrays(gl.POINTS, 0, G.points.n);
-    u = use(G.drop); gl.uniform2f(u.uView, canvas.width / 2, canvas.height / 2); gl.uniform1f(u.uDragon, g ? g.lit : 0);
+    u = use(G.drop); gl.uniform2f(u.uView, canvas.width / 2, canvas.height / 2);
     gl.bindVertexArray(G.water[flip].draw); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.round(V.drops * share));
     beings(0);
-    if (burst) { u = use(G.burst); gl.uniform1f(u.uHull, 0); gl.uniform4f(u.uAt, ...burst.p, burst.t); gl.bindVertexArray(G.empty); gl.drawArrays(gl.POINTS, 0, 520); }
-    for (const d of dragons) if (d && d.wet > 0.01) { u = use(G.burst); gl.uniform1f(u.uHull, 0); gl.uniform3fv(u.uFoam, INKS[2]); gl.uniform4f(u.uAt, d.foot[0], V.lip - 0.12, d.foot[2], -d.wet); gl.bindVertexArray(G.empty); gl.drawArrays(gl.POINTS, 0, 700); }
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(G.empty);
     // a small soft glow and a wider faint one
     u = G.blur.u; gl.useProgram(G.blur.p); gl.uniform1i(u.uTex, 0);
@@ -983,8 +799,8 @@
 
   let last = 0;
   function advance(dt) {
-    time += dt; if (burst && (burst.t += dt) > 5) burst = null;
-    moveHands(dt); stepAll(dt, time); dragons.forEach((_, i) => stepDragon(i, dt, time));
+    time += dt;
+    moveHands(dt); stepAll(dt, time);
   }
   function frame(now) {
     requestAnimationFrame(frame);
@@ -992,7 +808,6 @@
     const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016) * (reduced.matches ? 0.35 : 1);
     if (last) watchSpeed(now - last);
     last = now; stepClock(now, dt); hues(); advance(dt);
-    kindle(dt);
     flow(dt); draw();
   }
 
@@ -1008,8 +823,8 @@
   function fit() { canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR); }
   function resize() {
     DPR = Math.min(2, window.devicePixelRatio || 1); W = window.innerWidth; H = window.innerHeight; fit();
-    V = layout(); LONG = V.long / V.dragon; dragonModel = buildDragon(mix(0.8, 0.7, V.tall)); buildScene();
-    kois = Array.from({ length: KOI }, (_, i) => newKoi(i, false)); dragons.fill(null); burst = null;
+    V = layout(); buildScene();
+    kois = Array.from({ length: KOI }, (_, i) => newKoi(i, false));
     hues(); upload(); makeTargets();
   }
   setupGL(); resize();

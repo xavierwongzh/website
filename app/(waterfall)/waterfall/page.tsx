@@ -6,10 +6,10 @@ import FpsMeter from "@/components/FpsMeter";
 export default function Waterfall() {
   return (
     <>
-      <canvas id="falls" aria-label="A waterfall made of points of light between two flowering cliffs. The water parts around your hand. Koi try to swim up it, and one that reaches the top becomes a dragon." role="img" />
+      <canvas id="falls" aria-label="A waterfall made of points of light between two flowering cliffs. The water parts around your hand. Koi swim in the pool and try to climb it." role="img" />
       <header className="wf-head">
         <h1>The Waterfall</h1>
-        <p>Where dragons begin</p>
+        <p>Tranquility in motion</p>
       </header>
       <nav className="wf-panel" aria-label="The Waterfall controls">
         {/* Koi Valley has its own root layout, so these are full page loads on purpose. */}

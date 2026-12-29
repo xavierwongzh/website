@@ -5,9 +5,9 @@ import "./waterfall.css";
 
 const title = "The Waterfall | Xavier Wong";
 const description =
-  "A waterfall made of points of light between two flowering cliffs. Run your hand through the water, and stay a while: a koi that makes it over the top becomes a dragon.";
-// a night shot with a jade dragon over the falls, shown when the /waterfall link is shared
-const image = { url: "/waterfall-og.jpg", width: 1200, height: 630, alt: "The Waterfall: a glowing blue waterfall between two flowering cliffs, koi in the pool and a jade dragon in flight" };
+  "A waterfall made of points of light between two flowering cliffs. Run your hand through the water and stay a while.";
+// a night shot, shown when the /waterfall link is shared
+const image = { url: "/waterfall-og.jpg", width: 1200, height: 630, alt: "The Waterfall: a glowing blue waterfall between two flowering cliffs, with koi in the pool" };
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
