@@ -555,7 +555,7 @@
     vec3 tap(vec2 d) { vec3 c = min(max(texture(uTex, vUv + d * uStep).rgb, 0.0), 64.0); return uCut > 0.0 ? c * smoothstep(uCut * 0.4, uCut * 1.6, max(c.r, max(c.g, c.b))) : c; }
     void main() { o = vec4(tap(vec2(0.0)) * 0.227 + (tap(vec2(1.385)) + tap(vec2(-1.385))) * 0.316 + (tap(vec2(3.231)) + tap(vec2(-3.231))) * 0.0703, 1.0); }`;
   const FINAL_FS = `#version 300 es
-    precision highp float; in vec2 vUv; uniform sampler2D uTex, uNear, uFar, uSkyTex; uniform vec3 uSkyLight[4]; uniform vec4 uFloor, uRoom, uRing[${FALLS}]; uniform float uTime; out vec4 o;
+    precision highp float; in vec2 vUv; uniform sampler2D uTex, uNear, uFar, uSkyTex; uniform vec3 uSkyLight[4]; uniform vec4 uFloor, uRoom, uRing[${FALLS}]; uniform float uTime, uSoft; out vec4 o;
     ${GLSL_WHEEL}
     // The dark mirror the person stands on. The crown is far too high to show in it, so its picture is squeezed into the
     // strip below their feet, smeared downward as on wet ground, and gone before it gets to the roots.
@@ -595,8 +595,10 @@
       vec4 near = texture(uTex, vUv);
       vec3 c = min(max(near.rgb, 0.0), 64.0) + sky(clamp(near.a, 0.0, 1.0)) + texture(uNear, vUv).rgb * 0.75 + texture(uFar, vUv).rgb * 0.45 + floorLight() * 0.9;
       // where many lines meet the light turns hot, toward a pale tint of its colour
-      float m = max(c.r, max(c.g, c.b)); c = mix(c, vec3(m), smoothstep(1.0, 6.0, m) * 0.5);
-      c = 1.0 - exp(-c * 1.5); c = pow(c, vec3(1.0 / 1.65));
+      float m = max(c.r, max(c.g, c.b)); c = mix(c, vec3(m), smoothstep(1.0, 6.0, m) * (0.5 - 0.35 * uSoft));
+      // Pastels wash out to white if red, green and blue each brighten on their own, so in the soft hours the light
+      // brightens mostly as a whole and keeps its colour.
+      c = mix(1.0 - exp(-c * 1.5), c * (1.0 - exp(-m * 1.5)) / max(m, 1e-4), uSoft * 0.7); c = pow(c, vec3(1.0 / 1.65));
       c = max(vec3(0.0), mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 1.15));
       float d = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
       o = vec4(c + (d - 0.5) / 255.0, 1.0);
@@ -777,23 +779,30 @@
     if ((wait -= dt) < 0) { sendAny(); wait = 3 + Math.random() * 5; }
   }
 
-  // The colours follow the clock: every colour there is by day and through the evening, warm around sunset, blue and
-  // violet in the small hours, soft at dawn. Each row is an hour and the six colours of the wheel then.
+  // The colours follow the clock: vivid at eight in the morning, paler by the hour until they are pastel at two, vivid
+  // again by five, warm around sunset, every colour in the evening, blue and violet in the small hours, soft at dawn.
+  // Each row is an hour and the six colours of the wheel then.
   const FULL = [[1, 0.07, 0.2], [1, 0.42, 0.05], [0.1, 0.95, 0.34], [0.04, 0.76, 1], [0.16, 0.24, 1], [0.86, 0.12, 1]];
   const DUSK = [[1, 0.06, 0.22], [1, 0.3, 0.04], [1, 0.6, 0.1], [1, 0.2, 0.3], [0.4, 0.14, 1], [0.95, 0.08, 0.62]];
   const DREAM = [[0.92, 0.08, 0.6], [0.5, 0.1, 1], [0.1, 0.16, 1], [0.03, 0.5, 1], [0.03, 0.82, 0.72], [0.3, 0.2, 1]];
   const DAWN = [[1, 0.16, 0.36], [1, 0.42, 0.2], [1, 0.68, 0.28], [0.2, 0.8, 0.66], [0.2, 0.5, 1], [0.74, 0.3, 1]];
-  const HOURS = [[0, FULL], [1.5, DREAM], [4.5, DREAM], [6.5, DAWN], [8.5, FULL], [16.5, FULL], [18.8, DUSK], [20.5, FULL], [24, FULL]];
-  let WHEEL = FULL;
+  const PASTEL = [[1, 0.46, 0.58], [1, 0.7, 0.44], [0.5, 1, 0.66], [0.46, 0.85, 1], [0.56, 0.62, 1], [0.86, 0.54, 1]];
+  const HOURS = [[0, FULL], [1.5, DREAM], [4.5, DREAM], [6.5, DAWN], [8, FULL], [14, PASTEL], [17, FULL], [18.8, DUSK], [20.5, FULL], [24, FULL]];
+  let WHEEL = FULL, soft = 0;  // soft: how far into pastel, 0 to 1
   const wheels = new Float32Array(18), skyLight = new Float32Array(12), asked = parseFloat(params.get("hour"));
   const nowHour = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; };
   let live = !(asked >= 0 && asked < 24), hour = live ? nowHour() : asked;
   function hues() {
     const h = hour;
     let i = 0; while (h >= HOURS[i + 1][0]) i++;
-    const f = smooth(HOURS[i][0], HOURS[i + 1][0], h);
-    WHEEL = HOURS[i][1].map((c, k) => c.map((v, q) => mix(v, HOURS[i + 1][1][k][q], f)));
-    wheels.set(WHEEL.flat());
+    const [from, a] = HOURS[i], [to, b] = HOURS[i + 1], day = a === PASTEL || b === PASTEL;
+    // by day the change is even, so that every hour looks a little different from the last
+    const f = day ? (h - from) / (to - from) : smooth(from, to, h);
+    WHEEL = a.map((c, k) => c.map((v, q) => mix(v, b[k][q], f)));
+    soft = day ? (b === PASTEL ? f : 1 - f) : 0;
+    // thin lines on black need more light to look pale, less so on a phone, where they lie closer together
+    const gain = mix(1, mix(2, 1.35, V.tall), soft);
+    wheels.set(WHEEL.flat().map((v) => v * gain));
     // the sky keeps colours of its own, pale beside the tree's, and leans a little toward those of the hour
     [[[0.2, 0.3, 1], WHEEL[5], 0.22, 0.17], [[1, 0.6, 0.5], WHEEL[1], 0.2, 0.24], [[1, 0.16, 0.5], WHEEL[0], 0.4, 0.11], [[1, 1, 1], WHEEL[3], 0, 1]].forEach(([own, now, lean, light], k) => {
       for (let c = 0; c < 3; c++) skyLight[k * 3 + c] = mix(own[c], now[c], lean) * light;
@@ -860,7 +869,7 @@
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
     gl.useProgram(G.final.p);
     [[full, "uTex"], [b, "uNear"], [b8, "uFar"], [G.sky, "uSkyTex"]].forEach(([t, name], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.uniform1i(G.final.u[name], i); });
-    u = G.final.u; gl.uniform4fv(u.uRing, ring); gl.uniform3fv(u.uWheel, wheels); gl.uniform3fv(u.uSkyLight, skyLight);
+    u = G.final.u; gl.uniform4fv(u.uRing, ring); gl.uniform3fv(u.uWheel, wheels); gl.uniform3fv(u.uSkyLight, skyLight); gl.uniform1f(u.uSoft, soft);
     gl.uniform4f(u.uRoom, -V.half, V.bottom, 2 * V.half, V.top - V.bottom); gl.uniform1f(u.uTime, time);
     // height of its far edge, how much empty dark the picture skips, and where along x it starts and finishes fading out
     const edge = V.person + (V.trunk - V.person) * 0.5;
