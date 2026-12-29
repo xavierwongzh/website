@@ -2711,84 +2711,281 @@ function makePlane(S2) {
 }
 
 // ---------- animals ----------
-// one leg: a tapering limb that bends at the knee, dark at the foot if sock is given
-function leg(S2, x, y, z, fx, lift, r, col, sock, bend = 0.02, foot = 1.35) {
-  const kx = (x + fx) / 2 + bend, kz = (z + lift) * 0.5; S2.tube([[x, y, z], [kx, y, kz], [fx, y, lift + r * 0.8]], [r * 1.75, r * 1.05, r * 0.85], u => sock ? mixC(col, sock, smooth(0.45, 0.75, u)) : col, 7); S2.ball(fx + r * 0.6, y, lift + r * 0.62, r * foot * 1.25, r * foot, r * 0.7, sock || shadeC(col, 0.8), 7, 5);
+// Each animal is one unbroken skin grown around its bones, so a leg runs into the shoulder and the neck into the head
+// without a seam. Its parts are lines of points, each with a radius, listed from the head end to the tail end or from the
+// hip to the toes. growSkin() melts them together and nets the surface once; poseSkin() then bends that skin to follow
+// the bones, so every step of a walk is cheap. Parts with a frame (the head) are given in the head's own directions.
+//   p points, r radius or [side, up] at each point, f frame, s which way is sideways, paint(u, q, n) the colour of a spot
+//   (u how far along the part, q where, n which way it faces), fur { n how many tufts, l how long, lift how far they stand out }
+const frameM = ({ x = 0, y = 0, z = 0, ry = 0, rz = 0 }) => { const c = Math.cos(rz), d = Math.sin(rz), e = Math.cos(ry), f = Math.sin(ry); return { o: [x, y, z], t: [c * e, d * e, -f], s: [-d, c, 0], v: [c * f, d * f, e] }; };
+const inFrame = (F, q) => [0, 1, 2].map(e => F.o[e] + F.t[e] * q[0] + F.s[e] * q[1] + F.v[e] * q[2]);
+const toFrame = (F, p) => { const d = v3.sub(p, F.o); return [v3.dot(d, F.t), v3.dot(d, F.s), v3.dot(d, F.v)]; };
+// the bones of a set of parts: short straight pieces along each smoothed line
+function bonesOf(parts) {
+  const out = [];
+  parts.forEach((a, part) => {
+    const F = a.f && frameM(a.f), side = F ? a.s ? v3.sub(inFrame(F, a.s), F.o) : F.s : a.s || [0, 1, 0], rows = curvy(a.p.map((p, k) => { const r = a.r[Math.min(k, a.r.length - 1)], [w, u] = Array.isArray(r) ? r : [r, r]; return [...(F ? inFrame(F, p) : p), u, w / u]; }), 2), n = rows.length - 1;
+    for (let k = 0; k < n; k++) {
+      const A = rows[k], B = rows[k + 1], d = v3.sub(B, A), len = Math.hypot(...d) || 1e-6, t = d.map(v => v / len), g = v3.dot(side, t), s = v3.unit(side.map((v, e) => v - t[e] * g));
+      out.push(F ? { ...F, a: A, b: B, len, dir: t, part, at: out.length, u: k / n, du: 1 / n, first: !k, last: k === n - 1, rigid: true, side } : { o: A, a: A, b: B, len, t, dir: t, s, v: v3.cross(t, s), part, at: out.length, u: k / n, du: 1 / n, first: !k, last: k === n - 1, side: s });
+    }
+  });
+  return out;
+}
+function* growSkin({ head, parts }, { h, k = 0.01, bumps = [], seed = 1, fluff = GL.on ? GL_PHONE() ? 0.6 : 1 : 0 }) {
+  const F0 = frameM(head), bones = bonesOf(parts), np = parts.length, by = parts.map((_, i) => bones.filter(b => b.part === i)), ball = by.map(L => { const c = [0, 1, 2].map(e => L.reduce((m, b) => m + b.a[e] + b.b[e], 0) / (2 * L.length)); return [...c, Math.max(...L.map(b => Math.max(Math.hypot(...v3.sub(b.a, c)) + b.a[3] * Math.max(1, b.a[4]), Math.hypot(...v3.sub(b.b, c)) + b.b[3] * Math.max(1, b.b[4]))))]; });
+  const flat = by.map(L => Float64Array.from(L.flatMap(b => [...b.a.slice(0, 3), ...v3.sub(b.b, b.a), b.a[3], b.b[3] - b.a[3], 1 / (b.a[4] * b.a[4]) - 1, 1 / (b.b[4] * b.b[4]) - 1 / (b.a[4] * b.a[4]), ...b.side, 1 / (b.len * b.len)]))), dist = new Float64Array(np), seg = new Int32Array(np), along = new Float64Array(np), near = 6.5 * k;
+  const bump = bumps.map(b => [...inFrame(F0, b.p), 1 / (b.q * b.q), b.h]);
+  // how far a spot is from the skin, below zero inside
+  const D = (x, y, z) => {
+    let sum = 0, low = 1e9;
+    for (let i = 0; i < np; i++) {
+      const c = ball[i], away = Math.hypot(x - c[0], y - c[1], z - c[2]) - c[3]; dist[i] = 1e9; if (away > near) { if (away < low) low = away; continue; }
+      const f = flat[i]; let best = 1e9;
+      for (let q = 0; q < f.length; q += 14) { const px = x - f[q], py = y - f[q + 1], pz = z - f[q + 2], t = clamp((px * f[q + 3] + py * f[q + 4] + pz * f[q + 5]) * f[q + 13], 0, 1), ox = px - f[q + 3] * t, oy = py - f[q + 4] * t, oz = pz - f[q + 5] * t, o = ox * f[q + 10] + oy * f[q + 11] + oz * f[q + 12], d = Math.sqrt(Math.max(0, ox * ox + oy * oy + oz * oz + o * o * (f[q + 8] + f[q + 9] * t))) - f[q + 6] - f[q + 7] * t; if (d < best) { best = d; seg[i] = q / 14; along[i] = t; } }
+      dist[i] = best; sum += Math.exp(-best / k);
+    }
+    let d = sum > 0 ? -k * Math.log(sum) : low; for (const b of bump) d -= b[4] * Math.exp(-((x - b[0]) ** 2 + (y - b[1]) ** 2 + (z - b[2]) ** 2) * b[3]); return d;
+  };
+  // a grid around the animal; blocks of four cells far from the skin are skipped
+  const pad = h * 2.5, wide = b => Math.max(b.a[3], b.b[3]) * Math.max(1, b.a[4], b.b[4]), lo = [0, 1, 2].map(e => Math.min(...bones.map(b => Math.min(b.a[e], b.b[e]) - wide(b))) - pad), hi = [0, 1, 2].map(e => Math.max(...bones.map(b => Math.max(b.a[e], b.b[e]) + wide(b))) + pad);
+  const [nx, ny, nz] = lo.map((v, e) => Math.ceil((hi[e] - v) / h / 4) * 4 + 1), G = new Float32Array(nx * ny * nz).fill(1), id = (i, j, q) => (q * ny + j) * nx + i, reach = h * 4 * 0.87 * 1.7;
+  for (let q = 0; q < nz - 1; q += 4) for (let j = 0; j < ny - 1; j += 4, yield) for (let i = 0; i < nx - 1; i += 4) {
+    const m = D(lo[0] + (i + 2) * h, lo[1] + (j + 2) * h, lo[2] + (q + 2) * h), far = Math.abs(m) > reach; if (far && m > 0) continue;
+    for (let c = 0; c <= 4; c++) for (let b = 0; b <= 4; b++) for (let a = 0, was = 0; a <= 4; a++) { const g = id(i + a, j + b, q + c); if (G[g] === 1) G[g] = far ? -0.5 : Math.abs(was) > h * 3.2 ? was : D(lo[0] + (i + a) * h, lo[1] + (j + b) * h, lo[2] + (q + c) * h); was = was === G[g] ? 0 : G[g]; }
+  }
+  // one point in every cell the skin passes through, pulled onto the skin, then a square across every crossed edge
+  const at = new Int32Array(nx * ny * nz).fill(-1), P3 = [], N3 = [], C3 = [], W3 = [], T3 = [], E = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]], val = new Float64Array(8), who = [];
+  for (let q = 0; q < nz - 1; q++, yield) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    let m = 0; for (let e = 0; e < 8; e++) { val[e] = G[id(i + (e & 1), j + ((e >> 1) & 1), q + (e >> 2))]; if (val[e] < 0) m |= 1 << e; } if (!m || m === 255) continue;
+    const c = [0, 0, 0]; let n = 0; for (const [a, b] of E) if ((val[a] < 0) !== (val[b] < 0)) { const t = val[a] / (val[a] - val[b]); for (let e = 0; e < 3; e++) c[e] += lerp((a >> e) & 1, (b >> e) & 1, t); n++; }
+    let p = c.map((v, e) => lo[e] + ([i, j, q][e] + v / n) * h);
+    { const g = [1, 2, 4].map(b => { let m = 0; for (let e = 0; e < 8; e++) m += e & b ? val[e] : -val[e]; return m / (4 * h); }), l = v3.dot(g, g) || 1, d = clamp(D(p[0], p[1], p[2]) / l, -h * 0.5, h * 0.5); p = p.map((v, o) => v - g[o] * d); }
+    const e0 = h * 0.35, d0 = D(p[0], p[1], p[2]), nn = v3.unit([D(p[0] + e0, p[1], p[2]) - d0, D(p[0], p[1] + e0, p[2]) - d0, D(p[0], p[1], p[2] + e0) - d0]), hush = smooth(-0.15, 0.85, D(p[0] + nn[0] * h * 3, p[1] + nn[1] * h * 3, p[2] + nn[2] * h * 3) / (h * 3)); D(p[0], p[1], p[2]);
+    // which bones hold this spot, and its colour: a blend of the parts that meet here
+    const w = [], col = [0, 0, 0], g = Array.from(dist, d => d < 1e8 ? Math.exp(-d / k) : 0), most = Math.max(...g), top = g.indexOf(most); let all = 0;
+    for (let o = 0; o < np; o++) {
+      if (g[o] < most * 0.03) continue; const b = by[o][seg[o]], t = along[o], a = parts[o], cc = a.paint(b.u + b.du * t, a.f ? toFrame(F0, p) : p, nn); all += g[o]; for (let e = 0; e < 3; e++) col[e] += cc[e] * g[o];
+      const other = b.rigid ? -1 : t < 0.5 ? (b.first ? -1 : b.at - 1) : (b.last ? -1 : b.at + 1), x = other < 0 ? 0 : Math.abs(t - 0.5); w.push([b.at, g[o] * (1 - x)]); if (x) w.push([other, g[o] * x]);
+    }
+    at[id(i, j, q)] = P3.length; P3.push(p); N3.push(nn); W3.push(w.map(([b, m]) => [b, m / all])); C3.push(col.map(v => v / all * (0.66 + 0.34 * hush) * (0.965 + 0.07 * hash(P3.length, seed)))); who.push([top, by[top][seg[top]]]);
+  }
+  const quad = (a, b, c, d) => { if (a < 0 || b < 0 || c < 0 || d < 0) return; for (const t of v3.dot(v3.sub(P3[a], P3[c]), v3.sub(P3[a], P3[c])) < v3.dot(v3.sub(P3[b], P3[d]), v3.sub(P3[b], P3[d])) ? [[a, b, c], [a, c, d]] : [[a, b, d], [b, c, d]]) { const f = v3.cross(v3.sub(P3[t[1]], P3[t[0]]), v3.sub(P3[t[2]], P3[t[0]])); T3.push(v3.dot(f, N3[t[0]]) + v3.dot(f, N3[t[1]]) + v3.dot(f, N3[t[2]]) >= 0 ? t : [t[0], t[2], t[1]]); } };
+  for (let q = 1; q < nz - 1; q++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+    const g = G[id(i, j, q)] < 0;
+    if (g !== G[id(i + 1, j, q)] < 0) quad(at[id(i, j - 1, q - 1)], at[id(i, j, q - 1)], at[id(i, j, q)], at[id(i, j - 1, q)]);
+    if (g !== G[id(i, j + 1, q)] < 0) quad(at[id(i - 1, j, q - 1)], at[id(i, j, q - 1)], at[id(i, j, q)], at[id(i - 1, j, q)]);
+    if (g !== G[id(i, j, q + 1)] < 0) quad(at[id(i - 1, j - 1, q)], at[id(i, j - 1, q)], at[id(i, j, q)], at[id(i - 1, j, q)]);
+  }
+  // tufts of fur lying back along the body, longer where the coat is long
+  for (let q = 0, nT = fluff ? T3.length : 0, owe = 0.5; q < nT; q++) {
+    const [a, b, c] = T3[q], [top, bone] = who[a], fur = parts[top].fur; if (!fur) continue; const u = bone.u, amt = typeof fur.n === "function" ? fur.n(u, parts[top].f ? toFrame(F0, P3[a]) : P3[a], N3[a]) : fur.n; if (!amt) continue;
+    owe += Math.hypot(...v3.cross(v3.sub(P3[b], P3[a]), v3.sub(P3[c], P3[a]))) / 2 * amt * fluff;
+    for (; owe >= 1; owe--) {
+      const r1 = hash(P3.length, seed + 3), r2 = hash(P3.length, seed + 9), e1 = Math.sqrt(r1), wa = [1 - e1, e1 * (1 - r2), e1 * r2], p = [0, 1, 2].map(e => P3[a][e] * wa[0] + P3[b][e] * wa[1] + P3[c][e] * wa[2]), n = N3[a], L = (typeof fur.l === "function" ? fur.l(u) : fur.l) * (0.7 + 0.6 * hash(P3.length, seed + 5)), sg = fur.way || 1;
+      const way = bone.dir, g = v3.dot(way, n) * sg, lie = v3.unit(way.map((v, e) => v * sg - n[e] * g + 0.35 * (hash(P3.length + e, seed + 7) - 0.5))), ax = v3.unit(v3.cross(n, lie)), wd = L * (fur.w || 0.3), lift = fur.lift ?? 0.25, tone = 1 + (fur.tone || 0.07) * (hash(P3.length, seed + 11) * 2 - 1), i0 = P3.length;
+      const mid = p.map((v, e) => v + lie[e] * L * 0.55 + n[e] * L * lift * 0.75), tip = p.map((v, e) => v + lie[e] * L + n[e] * L * lift);
+      for (const [pt, m] of [[p.map((v, e) => v - n[e] * h * 0.12 + ax[e] * wd * 0.6), 0.95], [p.map((v, e) => v - n[e] * h * 0.12 - ax[e] * wd * 0.6), 0.95], [mid.map((v, e) => v - ax[e] * wd), 1], [mid.map((v, e) => v + ax[e] * wd), 1], [tip, 1.06]]) { P3.push(pt); N3.push(n); W3.push(W3[a]); C3.push(C3[a].map(v => v * tone * m)); who.push(who[a]); }
+      const up = v3.dot(v3.cross(v3.sub(P3[i0 + 1], P3[i0]), v3.sub(P3[i0 + 2], P3[i0])), n) >= 0; for (const f of [[0, 1, 2], [0, 2, 3], [3, 2, 4]]) { const t = f.map(e => e + i0), back = [t[0], t[2], t[1]]; T3.push(up ? t : back); if (fur.both) T3.push(up ? back : t); }
+    }
+  }
+  // where a line from a spot inside the head comes out through the skin, in the head's own directions
+  const hit = (q, way) => { const a = inFrame(F0, q), d = v3.sub(inFrame(F0, v3.unit(way)), F0.o); let l = 0; for (let e = 0; e < 40; e++) { const m = D(a[0] + d[0] * l, a[1] + d[1] * l, a[2] + d[2] * l); if (m > -2e-4) break; l += Math.max(2e-4, -m * 0.6); } return toFrame(F0, a.map((v, e) => v + d[e] * l)); };
+  yield; const from = [0]; for (const w of W3) from.push(from[from.length - 1] + w.length);
+  return { bones, P: Float32Array.from(P3.flat()), N: Float32Array.from(N3.flat()), C: C3, W: Float32Array.from(W3.flat(2)), from, T: T3.flat(), hit };
+}
+// skins grown so far; until is when to stop for now (a skin takes a few hundredths of a second, so it can be grown in slices)
+const SKINS = new Map();
+function skinFor(key, make, until = Infinity) {
+  let k = SKINS.get(key); if (!k) SKINS.set(key, k = { grow: make() });
+  while (!k.skin) { const q = k.grow.next(); if (q.done) k.skin = q.value; else if (performance.now() > until) return null; }
+  return k.skin;
+}
+// bend a skin so its bones lie where the same parts are now
+function poseSkin(S2, K, parts) {
+  const to = bonesOf(parts), { P: p, N: n, C, W, from, T } = K, M = K.bones.map((a, i) => { const b = to[i], q = a.rigid ? 1 : b.len / a.len, m = []; for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) m.push(b.t[r] * a.t[c] * q + b.s[r] * a.s[c] + b.v[r] * a.v[c]); for (let r = 0; r < 3; r++) m.push(b.o[r] - m[r * 3] * a.o[0] - m[r * 3 + 1] * a.o[1] - m[r * 3 + 2] * a.o[2]); return m; });
+  const P2 = new Float32Array(p.length), N2 = new Float32Array(p.length), m = new Float64Array(12);
+  for (let i = 0, e = 0; e < p.length; i++, e += 3) {
+    m.fill(0); for (let q = from[i]; q < from[i + 1]; q++) { const B = M[W[q * 2]], w = W[q * 2 + 1]; for (let k = 0; k < 12; k++) m[k] += w * B[k]; }
+    for (let r = 0; r < 3; r++) { const a = m[r * 3], b = m[r * 3 + 1], c = m[r * 3 + 2]; P2[e + r] = a * p[e] + b * p[e + 1] + c * p[e + 2] + m[9 + r]; N2[e + r] = a * n[e] + b * n[e + 1] + c * n[e + 2]; }
+    const l = Math.hypot(N2[e], N2[e + 1], N2[e + 2]) || 1; N2[e] /= l; N2[e + 1] /= l; N2[e + 2] /= l;
+  }
+  for (const i of T) { const e = i * 3, c = C[i]; S2.P.push(P2[e], P2[e + 1], P2[e + 2]); S2.N.push(N2[e], N2[e + 1], N2[e + 2]); S2.C.push(c[0], c[1], c[2], S2.glow); }
+  S2.n += T.length;
+}
+const finer = h => h / (GL.on ? GL_PHONE() ? 0.78 : 1 : 0.5);
+// the joint between two bones of length l1 and l2 that reach from a to c, bent toward way (1 forward, -1 back)
+function joint(a, c, l1, l2, way) {
+  const dx = c[0] - a[0], dz = c[2] - a[2], d = clamp(Math.hypot(dx, dz), Math.abs(l1 - l2) + 1e-4, (l1 + l2) * 0.999), m = (l1 * l1 - l2 * l2 + d * d) / (2 * d), o = Math.sqrt(Math.max(0, l1 * l1 - m * m)) * way, l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l;
+  return [a[0] + ux * m - uz * o, lerp(a[1], c[1], 0.5), a[2] + uz * m + ux * o];
 }
 // where the feet are at this moment of a walk: [forward, lifted]
 const stride = (ph, off, len, up) => [Math.sin(ph + off) * len, Math.max(0, Math.cos(ph + off)) * up];
-const eyes = (S2, x, y, z, r, closed) => { for (const s of [-1, 1]) if (closed) S2.tube([[x - r, s * y * 1.03, z], [x, s * y * 1.08, z - r * 0.6], [x + r, s * y * 1.0, z]], r * 0.32, [40, 30, 28], 4); else { S2.ball(x, s * y, z, r, r * 0.8, r * 1.12, [30, 24, 26], 8, 6); S2.ball(x + r * 0.55, s * y * 1.06, z + r * 0.5, r * 0.32, r * 0.3, r * 0.32, [255, 255, 255], 5, 4); } };
-function makeFox(S2, pose, ph, snow) {
-  const fur = snow ? [240, 243, 248] : [226, 112, 42], dk = snow ? [206, 213, 224] : [178, 78, 30], white = snow ? [255, 255, 255] : [252, 244, 232], sock = snow ? [198, 206, 218] : [64, 42, 38], skin = (u, v) => v < -0.45 ? white : v > 0.75 ? shadeC(fur, 0.94) : fur;
-  const head = (x, z, tilt, shut) => S2.at(x, 0, z, () => {
-    S2.ball(0, 0, 0, 0.062, 0.06, 0.056, (a, b, c) => c < -0.25 && a > -0.3 ? white : fur, 14, 10); S2.tube([[0.035, 0, -0.012], [0.075, 0, -0.022], [0.112, 0, -0.027]], [[0.034, 0.03], [0.02, 0.018], [0.01, 0.009]], (u, v) => v < 0.1 ? white : fur, 10); S2.ball(0.12, 0, -0.024, 0.011, 0.011, 0.009, [38, 28, 30], 8, 6);
-    for (const s of [-1, 1]) { S2.ball(0.012, s * 0.043, -0.022, 0.034, 0.024, 0.027, white, 8, 6); S2.tube([[-0.012, s * 0.034, 0.036], [-0.016, s * 0.043, 0.08], [-0.02, s * 0.047, 0.115]], [[0.028, 0.013], [0.018, 0.009], [0.002, 0.002]], u => mixC(fur, sock, smooth(0.5, 0.9, u)), 8); S2.tube([[-0.002, s * 0.035, 0.045], [-0.008, s * 0.043, 0.09]], [[0.016, 0.006], [0.003, 0.002]], [252, 222, 206], 6); }
-    eyes(S2, 0.045, 0.034, 0.012, 0.0095, shut);
-  }, { ry: tilt });
-  const brush = (p, r) => S2.tube(p, r, u => u > 0.76 ? white : mixC(fur, dk, 0.3 * u), 11);
-  if (pose === "sleep") {
-    const arc = Array.from({ length: 8 }, (_, q) => { const a = 0.7 + q / 7 * 3.9; return [Math.cos(a) * 0.098, Math.sin(a) * 0.098, 0.062 + 0.006 * Math.sin(q)]; }); S2.tube(arc, [0.045, 0.062, 0.07, 0.072, 0.07, 0.066, 0.058, 0.044], skin, 12);
-    S2.at(0.09, -0.062, 0, () => head(0, 0.058, 0.25, true), { rz: 1.9 }); brush(Array.from({ length: 7 }, (_, q) => { const a = 1.0 - q / 6 * 2.2; return [Math.cos(a) * 0.135 + 0.01, Math.sin(a) * 0.135, 0.038]; }), [0.018, 0.034, 0.043, 0.046, 0.044, 0.034, 0.01]); return;
-  }
-  if (pose === "sit") {
-    S2.tube([[-0.07, 0, 0.066], [-0.045, 0, 0.12], [0.005, 0, 0.185], [0.035, 0, 0.235]], [[0.07, 0.062], [0.072, 0.068], [0.056, 0.056], [0.04, 0.042]], fur, 12); S2.ball(0.035, 0, 0.17, 0.034, 0.037, 0.066, white, 10, 8);
-    for (const s of [-1, 1]) { S2.ball(-0.035, s * 0.05, 0.06, 0.056, 0.031, 0.054, shadeC(fur, 0.97), 10, 7); S2.ball(0.025, s * 0.055, 0.014, 0.034, 0.017, 0.014, sock, 8, 5); S2.tube([[0.045, s * 0.027, 0.16], [0.058, s * 0.028, 0.08], [0.062, s * 0.028, 0.016]], [0.022, 0.0145, 0.0125], u => mixC(fur, sock, smooth(0.35, 0.65, u)), 7); S2.ball(0.072, s * 0.028, 0.011, 0.02, 0.0145, 0.011, sock, 7, 5); }
-    brush([[-0.1, 0, 0.045], [-0.15, 0.045, 0.036], [-0.13, 0.115, 0.038], [-0.05, 0.135, 0.036], [0.02, 0.118, 0.03]], [0.02, 0.036, 0.045, 0.042, 0.012]); head(0.052, 0.295, 0.05); return;
-  }
-  const bob = Math.sin(ph * 2) * 0.007, B = 0.175 + bob;
-  S2.tube([[-0.165, 0, B - 0.004], [-0.09, 0, B + 0.006], [0.02, 0, B], [0.11, 0, B + 0.008], [0.165, 0, B + 0.036]], [[0.036, 0.042], [0.052, 0.058], [0.05, 0.053], [0.054, 0.062], [0.04, 0.046]], skin, 12);
-  S2.tube([[0.12, 0, B + 0.02], [0.185, 0, B + 0.075]], [0.046, 0.036], (u, v) => v < -0.2 ? white : fur, 10); head(0.212, B + 0.115, 0.06);
-  for (const [x, s, o] of [[0.11, 1, 0], [0.11, -1, Math.PI], [-0.12, 1, Math.PI], [-0.12, -1, 0]]) { const [f, l] = stride(ph, o + (x < 0 ? 0.5 : 0), 0.075, 0.045); leg(S2, x, s * 0.034, B - 0.02, x + f + 0.005, l, 0.0125, fur, sock, x < 0 ? -0.02 : 0.012); }
-  const w = Math.sin(ph) * 0.03; brush([[-0.17, 0, B + 0.01], [-0.235, w * 0.4, B - 0.006], [-0.32, w, B + 0.004], [-0.395, w * 1.4, B + 0.04], [-0.44, w * 1.6, B + 0.075]], [0.018, 0.038, 0.047, 0.035, 0.008]);
+// A leg from hip to toes. rest is the standing leg as [x, z] for hip, knee, ankle, foot, toe; the foot goes forward by fx
+// and up by lift, the ankle folds as it swings and the knee finds its own place.
+function limb(rest, y, dy, fx, lift, fold, way) {
+  const [a, b, c, d, e] = rest, L = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]), turn = ([p, q]) => [p * Math.cos(fold) + q * Math.sin(fold), -p * Math.sin(fold) + q * Math.cos(fold)], F = [d[0] + fx, d[1] + lift], k = turn([c[0] - d[0], c[1] - d[1]]), t = turn([e[0] - d[0], e[1] - d[1]]), hip = [a[0], y, a[1]], an = [F[0] + k[0], y + dy, F[1] + k[1]];
+  const kn = joint(hip, an, L(a, b), L(b, c), way); kn[1] = y + dy * 1.4; return [hip, kn, an, [F[0], y + dy, F[1]], [F[0] + t[0], y + dy, Math.max(e[1], F[1] + t[1])]];
 }
-// a deer: reindeer with antlers, doe, or spotted fawn; g lowers the head to graze
-function makeDeer(S2, pose, ph, g, o) {
-  const fur = o.fur || [140, 100, 70], dk = o.furD || [104, 74, 52], pale = [236, 226, 210], hoof = [52, 42, 40], skin = (u, v) => v < -0.5 ? pale : v > 0.7 ? shadeC(fur, 0.9) : fur, mane = o.antlers === false ? fur : [214, 200, 180];
-  const head = (x, y, z, tilt, rz, shut) => S2.at(x, y, z, () => {
-    S2.tube([[-0.03, 0, 0.012], [0.03, 0, 0.004], [0.095, 0, -0.018], [0.122, 0, -0.026]], [[0.04, 0.046], [0.04, 0.043], [0.025, 0.026], [0.021, 0.02]], (u, v) => u > 0.62 ? mixC(fur, pale, 0.7) : v < -0.4 ? pale : fur, 12); S2.ball(0.142, 0, -0.018, 0.012, 0.016, 0.012, o.nose || [44, 34, 34], 8, 6);
-    for (const s of [-1, 1]) { S2.tube([[-0.03, s * 0.032, 0.036], [-0.045, s * 0.078, 0.052], [-0.056, s * 0.115, 0.05]], [[0.012, 0.018], [0.01, 0.024], [0.002, 0.003]], (u, v) => v < 0 ? [232, 206, 190] : fur, 8);
-      if (o.antlers !== false) { const an = [216, 194, 160], b = [-0.012, s * 0.022, 0.05], A = [[-0.05, s * 0.055, 0.12], [-0.085, s * 0.105, 0.2], [-0.05, s * 0.14, 0.285], [0.0, s * 0.145, 0.33]]; S2.tube([b, ...A], [0.0125, 0.011, 0.0095, 0.007, 0.003], an, 7); for (const [q, e] of [[0, [0.05, s * 0.05, 0.155]], [1, [-0.14, s * 0.12, 0.255]], [2, [-0.09, s * 0.17, 0.345]], [2, [0.02, s * 0.1, 0.32]]]) S2.tube([A[q], e], [0.0085, 0.0025], an, 6); } }
-    eyes(S2, 0.036, 0.036, 0.016, 0.0095, shut);
-  }, { ry: tilt, rz });
-  if (pose === "sleep") {
-    S2.tube([[-0.19, 0, 0.09], [-0.1, 0, 0.105], [0.05, 0, 0.105], [0.16, 0, 0.1]], [[0.055, 0.06], [0.085, 0.092], [0.08, 0.088], [0.058, 0.066]], skin, 14); for (const s of [-1, 1]) { S2.tube([[0.13, s * 0.055, 0.05], [0.21, s * 0.066, 0.026], [0.13, s * 0.085, 0.016]], [0.022, 0.015, 0.011], fur, 7); S2.ball(-0.12, s * 0.065, 0.06, 0.075, 0.034, 0.05, fur, 10, 7); S2.tube([[-0.07, s * 0.085, 0.03], [0.02, s * 0.095, 0.016]], [0.016, 0.01], fur, 6); }
-    S2.tube([[0.14, 0, 0.12], [0.215, 0.03, 0.165], [0.225, 0.11, 0.135], [0.19, 0.165, 0.09]], [0.052, 0.042, 0.036, 0.034], mane, 10); head(0.16, 0.18, 0.076, 0.1, 2.75, true); S2.ball(-0.225, 0, 0.115, 0.022, 0.018, 0.018, pale, 7, 5); return;
+// an ear: a cupped leaf from base to tip, open toward face, dark outside and pale within
+function earLeaf(S2, base, tip, w, face, out, inn, { shape = u => Math.sqrt(Math.max(0, 1 - u)) * (0.75 + 0.9 * u), cup = 0.7, bend = 0, rim = 0.2 } = {}) {
+  const ax = v3.unit(v3.sub(tip, base)), fx = v3.unit(v3.sub(face, ax.map(v => v * v3.dot(face, ax)))), sd = v3.cross(ax, fx), n = 7, m = 8, len = Math.hypot(...v3.sub(tip, base));
+  const pt = (i, j, o) => { const u = i / n, v = j / m * 2 - 1, q = w * shape(u); return [0, 1, 2].map(e => base[e] + ax[e] * len * u + sd[e] * v * q * (1 - 0.18 * v * v * cup) + fx[e] * (cup * q * (v * v - 0.4) + bend * len * u * u + o)); };
+  S2.net(n, m, (i, j) => pt(i, j, -0.0022), i => out(i / n), (i, j) => pt(i, j, 1), false, false); S2.net(n, m, (i, j) => pt(i, j, 0.0004), (i, j) => { const v = Math.abs(j / m * 2 - 1), u = i / n; return mixC(out(u), inn(u), smooth(1, 1 - rim * 2, v) * smooth(1, 0.8, u)); }, (i, j) => pt(i, j, -1), false, false);
+}
+// eyes set into the skin where a line out of the head meets it: a dark lid line, the iris, the pupil and a glint; or shut
+function eyesIn(S2, K, q, way, r, { iris = [92, 58, 34], shut = false, lid = [36, 26, 26] } = {}) {
+  for (const s of [-1, 1]) {
+    const w = v3.unit([way[0], way[1] * s, way[2]]), p = K.hit([q[0], q[1] * s, q[2]], w), back = v3.unit([-w[1] * s, w[0] * s, 0]).map(v => v * -1), o = (a, b, c) => [0, 1, 2].map(e => p[e] + w[e] * a + back[e] * b + (e === 2 ? c : 0));
+    if (shut) { S2.tube([o(0.0006, r * 1.25, r * 0.1), o(0.001, r * 0.45, -r * 0.42), o(0.001, -r * 0.45, -r * 0.42), o(0.0006, -r * 1.25, r * 0.2)], [r * 0.12, r * 0.24, r * 0.24, r * 0.1], lid, 5); continue; }
+    const at = (a, b, c, m, k, col, g = 8, h = 6) => S2.at(...o(a, b, c), () => S2.ball(0, 0, 0, m * 0.55, m * k, m, col, g, h), { rz: Math.atan2(w[1], w[0]), ry: -Math.asin(w[2]) });
+    at(-r * 0.22, 0, 0, r * 1.22, 1.12, lid); at(-r * 0.02, 0, r * 0.02, r * 0.92, 1, iris); at(r * 0.13, 0, 0, r * 0.7, 0.92, [18, 13, 15]); at(r * 0.44, r * 0.24, r * 0.36, r * 0.3, 1, [255, 255, 255], 6, 5);
   }
-  const B = 0.3 + Math.sin(ph * 2) * 0.006;
-  S2.tube([[-0.19, 0, B + 0.004], [-0.13, 0, B + 0.012], [0.0, 0, B], [0.12, 0, B + 0.006], [0.185, 0, B + 0.026]], [[0.04, 0.052], [0.066, 0.078], [0.064, 0.075], [0.066, 0.082], [0.04, 0.054]], skin, 14); S2.tube([[-0.215, 0, B + 0.045], [-0.245, 0, B + 0.012]], [0.018, 0.011], pale, 7);
-  const n = [[0.15, 0, B + 0.03], [lerp(0.225, 0.26, g), 0, lerp(B + 0.11, B - 0.02, g)], [lerp(0.265, 0.325, g), 0, lerp(B + 0.2, B - 0.13, g)]]; S2.tube(n, [[0.05, 0.062], [0.036, 0.044], [0.031, 0.034]], (u, v) => v < -0.1 ? mane : fur, 11); head(n[2][0] + lerp(0.022, 0.012, g), 0, n[2][2] + lerp(0.024, -0.03, g), lerp(0.18, 0.95, g), 0);
-  for (const [x, s, q] of [[0.13, 1, 0], [0.13, -1, Math.PI], [-0.145, 1, Math.PI], [-0.145, -1, 0]]) { if (pose === "fly") { const front = x > 0, a = (front ? 0.45 : -0.5) + 0.72 * Math.sin(ph + (front ? 0 : 2.5) + s * 0.28), c = Math.cos(ph + (front ? 0 : 2.5) + s * 0.28), L = 0.235 - 0.05 * Math.max(0, front ? c : -c); S2.ball(x, s * 0.034, B - 0.035, 0.042, 0.027, 0.065, fur, 9, 7); leg(S2, x, s * 0.038, B - 0.05, x + Math.sin(a) * L, B - 0.05 - Math.cos(a) * L, 0.0135, mixC(fur, dk, 0.5), hoof, front ? 0.012 + 0.03 * Math.max(0, c) : -0.022 - 0.02 * Math.max(0, -c), 1.1); continue; }
-    const [f, l] = pose === "walk" ? stride(ph, q + (x < 0 ? 0.4 : 0), 0.085, 0.04) : [0, 0]; S2.ball(x, s * 0.034, B - 0.035, 0.042, 0.027, 0.065, fur, 9, 7); leg(S2, x, s * 0.038, B - 0.05, x + f, l, 0.0135, mixC(fur, dk, 0.5), hoof, x < 0 ? -0.022 : 0.01, 1.1); }
-  if (o.spots) for (let q = 0; q < 14; q++) { const x = -0.15 + (q % 7) * 0.047, s = q < 7 ? 1 : -1, a = 0.75 + 0.35 * hash(q, 9); S2.ball(x, s * 0.06 * Math.sin(a), B + 0.006 + 0.075 * Math.cos(a), 0.011, 0.008, 0.008, pale, 6, 4); }
+}
+// simple bead eyes, for people and the teddy bear
+const eyes =(S2, x, y, z, r, closed) => { for (const s of [-1, 1]) if (closed) S2.tube([[x - r, s * y * 1.03, z], [x, s * y * 1.08, z - r * 0.6], [x + r, s * y * 1.0, z]], r * 0.32, [40, 30, 28], 4); else { S2.ball(x, s * y, z, r, r * 0.8, r * 1.12, [30, 24, 26], 8, 6); S2.ball(x + r * 0.55, s * y * 1.06, z + r * 0.5, r * 0.32, r * 0.3, r * 0.32, [255, 255, 255], 5, 4); } };
+function foxParts(pose, ph, snow, still) {
+  const fur = snow ? [240, 243, 249] : [224, 108, 40], top = snow ? [214, 221, 232] : [186, 76, 28], white = snow ? [255, 255, 255] : [253, 246, 235], sock = snow ? [188, 197, 211] : [58, 38, 36], run = pose === "run", sit = pose === "sit", UP = [0, 0, 1];
+  const B = 0.182 + (run && !still ? Math.sin(ph * 2) * 0.007 : 0), w = still ? 0 : Math.sin(ph) * 0.03, st = o => still ? [0, 0] : stride(ph, o, 0.09, 0.05);
+  const head = run ? { x: 0.226, z: B + 0.112, ry: 0.05 } : sit ? { x: 0.066, z: 0.304, ry: 0.04 } : { x: 0.112, y: -0.066, z: 0.098, ry: 0.3, rz: 1.62 };
+  // face: rust above, white below a line that climbs from the nose over the cheeks, with a dark streak down the muzzle
+  const face = (u, q, n) => { const line = lerp(-0.004, -0.021, smooth(0.0, 0.07, q[0])) - 0.02 * smooth(-0.02, -0.06, q[0]), c = mixC(mixC(fur, top, 0.45 * smooth(0.2, 1, n[2]) * smooth(0.05, 0, q[0])), white, smooth(line + 0.006, line - 0.004, q[2])); return q[0] > 0.05 && q[2] < 0.0 ? mixC(c, sock, 0.35 * smooth(0.008, 0, Math.abs(q[2] - line - 0.006))) : c; };
+  const coat = (u, q, n) => mixC(mixC(fur, top, 0.75 * smooth(0.45, 1, n[2])), white, smooth(-0.62, -0.88, n[2]) * 0.9), leg = a => u => mixC(fur, sock, smooth(a - 0.09, a + 0.09, u)), brush = (u, q, n) => u > 0.735 ? white : mixC(mixC(fur, top, 0.55 * smooth(0, 0.9, n[2])), sock, 0.45 * smooth(0.6, 0.72, u));
+  const skull = [{ f: head, p: [[-0.036, 0, 0.0], [0.004, 0, 0.004], [0.04, 0, -0.006]], r: [[0.042, 0.04], [0.049, 0.045], [0.034, 0.031]], paint: face, fur: { n: (u, q) => q[0] < 0.03 ? 2400 : 0, l: 0.018, lift: 0.12, way: -1 } }, { f: head, p: [[0.036, 0, -0.012], [0.074, 0, -0.0205], [0.108, 0, -0.0245]], r: [[0.025, 0.0245], [0.0155, 0.016], [0.0092, 0.0098]], paint: face },
+    ...[1, -1].map(s => ({ f: head, p: [[0.022, s * 0.03, -0.016], [-0.008, s * 0.046, -0.022], [-0.034, s * 0.058, -0.03]], r: [0.02, 0.0225, 0.011], paint: face, fur: { n: 6000, l: 0.03, lift: 0.3, tone: 0.12, both: true } }))];
+  const tail = (p, s) => ({ p, s, r: [0.016, 0.031, 0.044, 0.045, 0.031, 0.008], paint: brush, fur: { n: u => u > 0.1 ? 2300 : 0, l: u => 0.034 + 0.016 * u, lift: 0.2, both: true, w: 0.26, tone: 0.12 } }), bib = { n: (u, q, n) => n[0] > 0.1 || n[2] < -0.3 ? 3800 : 1700, l: 0.03, lift: 0.18, way: -1 };
+  if (pose === "sleep") {
+    const curl = [0, 0.006, 0.006, 0, 0.002, 0.004, -0.008].map((z, k) => { const a = lerp(5.55, 1.15, k / 6); return [Math.cos(a) * 0.092, Math.sin(a) * 0.092, 0.062 + z]; });
+    return { head, parts: [{ p: curl, s: UP, r: [[0.046, 0.042], [0.06, 0.056], [0.062, 0.062], [0.058, 0.062], [0.064, 0.066], [0.066, 0.062], [0.044, 0.04]], paint: (u, q, n) => mixC(fur, top, 0.75 * smooth(0.45, 1, n[2])), fur: { n: 1700, l: 0.026, lift: 0.1 } },
+      { p: [[0.075, -0.075, 0.07], [0.11, -0.09, 0.088]], r: [0.044, 0.038], paint: coat }, { p: [[0.02, 0.092, 0.07], [0.075, 0.062, 0.05], [0.06, 0.02, 0.03]], s: UP, r: [0.05, 0.036, 0.018], paint: leg(1.05), fur: { n: 2400, l: 0.024, lift: 0.1 } },
+      tail([[0.045, 0.115, 0.045], [0.118, 0.098, 0.042], [0.162, 0.03, 0.043], [0.158, -0.05, 0.04], [0.112, -0.118, 0.036], [0.04, -0.138, 0.034]], UP), ...skull] };
+  }
+  if (sit) return { head, parts: [
+    { p: [[0.05, 0, 0.236], [0.04, 0, 0.19], [0.004, 0, 0.128], [-0.045, 0, 0.076], [-0.082, 0, 0.048]], r: [[0.036, 0.036], [0.046, 0.045], [0.052, 0.05], [0.06, 0.056], [0.044, 0.042]], paint: (u, q, n) => mixC(mixC(fur, top, 0.7 * smooth(-0.2, -0.9, n[0])), white, smooth(0.42, 0.72, n[0]) * smooth(0.62, 0.4, u)), fur: { n: (u, q, n) => n[0] > 0.4 && u < 0.45 ? 4200 : 1700, l: 0.03, lift: 0.16 } },
+    { p: [[0.05, 0, 0.225], [0.056, 0, 0.268]], r: [[0.042, 0.04], [0.038, 0.036]], paint: (u, q, n) => mixC(fur, white, smooth(0.15, 0.5, n[0])), fur: { n: (u, q, n) => n[0] > 0.2 ? 6000 : 2000, l: 0.036, lift: 0.22, way: -1 } },
+    ...[1, -1].flatMap(s => [{ p: [[0.034, s * 0.03, 0.17], [0.026, s * 0.037, 0.115], [0.054, s * 0.031, 0.052], [0.055, s * 0.03, 0.015], [0.077, s * 0.031, 0.011]], r: [0.027, 0.0195, 0.0125, 0.012, 0.0115], paint: leg(0.45) }, { p: [[-0.052, s * 0.036, 0.078], [0.008, s * 0.057, 0.074], [-0.03, s * 0.06, 0.024], [0.03, s * 0.062, 0.013]], r: [0.05, 0.034, 0.018, 0.0125], paint: leg(0.86), fur: { n: u => u < 0.6 ? 1700 : 0, l: 0.026, lift: 0.1 } }]),
+    tail([[-0.09, 0.0, 0.05], [-0.146, 0.034, 0.042], [-0.146, 0.105, 0.046], [-0.076, 0.143, 0.046], [0.0, 0.136, 0.038], [0.07, 0.104, 0.024]], UP), ...skull] };
+  const legs = [[1, 0], [-1, Math.PI]].flatMap(([s, o]) => { const [a, l] = st(o), [b, m] = st(o + Math.PI + 0.5); return [
+    { p: limb([[0.112, B], [0.092, 0.12], [0.108, 0.052], [0.106, 0.014], [0.128, 0.011]], s * 0.028, s * 0.006, a, l, l * 17, -1), r: [0.033, 0.0215, 0.0125, 0.0115, 0.0115], paint: leg(0.45) },
+    { p: limb([[-0.12, B + 0.002], [-0.088, 0.118], [-0.15, 0.064], [-0.136, 0.014], [-0.114, 0.011]], s * 0.03, s * 0.005, b, m, m * 9, 1), r: [0.044, 0.028, 0.0125, 0.0115, 0.0115], paint: leg(0.56) }]; });
+  return { head, parts: [{ p: [[0.14, 0, B + 0.012], [0.095, 0, B + 0.002], [0.01, 0, B + 0.006], [-0.075, 0, B + 0.014], [-0.142, 0, B + 0.006]], r: [[0.042, 0.052], [0.05, 0.062], [0.045, 0.05], [0.044, 0.047], [0.04, 0.044]], paint: coat, fur: { n: 2300, l: 0.03, lift: 0.14 } },
+    { p: [[0.125, 0, B + 0.016], [0.17, 0, B + 0.056], [0.205, 0, B + 0.096]], r: [[0.044, 0.05], [0.042, 0.044], [0.037, 0.036]], paint: (u, q, n) => mixC(mixC(fur, top, 0.6 * smooth(0.4, 1, n[2])), white, smooth(-0.05, -0.45, n[2] - 0.5 * n[0])), fur: bib },
+    ...legs, tail([[-0.15, 0, B + 0.014], [-0.205, w * 0.3, B - 0.004], [-0.27, w * 0.7, B - 0.008], [-0.34, w * 1.1, B + 0.012], [-0.405, w * 1.4, B + 0.046], [-0.462, w * 1.6, B + 0.086]]), ...skull] };
+}
+const foxSkin = (pose, snow, until) => skinFor("fox" + pose + snow, () => growSkin(foxParts(pose, 0, snow, true), { h: finer(0.0105), k: 0.0085, bumps: [1, -1].map(s => ({ p: [0.05, s * 0.034, 0.01], q: 0.012, h: -0.004 })), seed: 3 }), until);
+function makeFox(S2, pose, ph, snow, blink) {
+  const fur = snow ? [240, 243, 249] : [224, 108, 40], sock = snow ? [188, 197, 211] : [58, 38, 36], now = foxParts(pose, ph, snow), K = foxSkin(pose, snow), f = now.head; poseSkin(S2, K, now.parts);
+  S2.at(f.x, f.y || 0, f.z, () => {
+    const n = K.hit([0.1, 0, -0.022], [1, 0, 0.12]); S2.ball(n[0] - 0.002, 0, n[2] + 0.001, 0.0095, 0.0098, 0.0078, [34, 25, 27], 10, 7); S2.ball(n[0] + 0.004, 0.002, n[2] + 0.0055, 0.0028, 0.003, 0.002, [150, 140, 146], 6, 4);
+    for (const s of [-1, 1]) {
+      const m = K.hit([0.085, 0, -0.026], [0.1, s, -0.35]), e = K.hit([0.05, 0, -0.026], [0, s, -0.35]); S2.tube([[n[0] - 0.004, s * 0.003, n[2] - 0.0085], m, e], [0.0013, 0.0016, 0.0009], [92, 58, 50], 4);
+      const lay = pose === "sleep" ? 0.35 : 0; earLeaf(S2, [-0.014, s * 0.03, 0.024], [-0.02 - lay * 0.08, s * (0.052 + lay * 0.03), 0.122 - lay * 0.05], 0.029, [0.86, s * 0.5, 0.1], u => mixC(fur, sock, smooth(0.4, 0.62, u)), u => mixC([255, 236, 220], [214, 150, 128], smooth(0.3, 0, u)), { shape: u => Math.pow(1 - u, 0.72) * (0.86 + 0.5 * u), cup: 0.75 });
+    }
+    eyesIn(S2, K, [0.04, 0, 0.006], [0.5, 1, 0.16], 0.0086, { iris: snow ? [120, 146, 172] : [206, 132, 44], shut: blink || pose === "sleep" });
+  }, { ry: f.ry, rz: f.rz || 0 });
+}
+const REIN_FUR = [146, 106, 76], REIN_DARK = [98, 70, 52];
+// a deer: reindeer with antlers and a shaggy throat, doe, or spotted fawn; g lowers the head to graze
+function deerParts(pose, ph, g, o, still) {
+  const stag = o.antlers !== false, baby = !!o.spots, fur = o.fur || REIN_FUR, dk = o.furD || REIN_DARK, pale = stag ? [232, 222, 206] : [250, 240, 224], hoof = [46, 37, 36], mane = stag ? [226, 214, 196] : fur, UP = [0, 0, 1], sleep = pose === "sleep", fly = pose === "fly", hb = baby ? 1.2 : 1;
+  // the fawn's spots: broken rows along each side
+  const speck = (q, B) => { let m = 0; for (let k = 0; k < 27; k++) { const row = k % 3, x = -0.17 + ((k / 3) | 0) * 0.036 + row * 0.012 + 0.008 * hash(k, 4), z = B + [0.05, 0.028, 0.004][row] + 0.008 * hash(k, 6); m = Math.max(m, smooth(0.0125, 0.006, Math.hypot(q[0] - x, q[2] - z))); } return 0.9 * m; };
+  const B = (fly ? 0.3 : 0.312) + (still ? 0 : Math.sin(ph * 2) * 0.006), L = (a, b) => lerp(a, b, g), nk = [[0.135, 0, B + 0.016], [L(0.198, 0.206), 0, L(B + 0.072, B + 0.012)], [L(0.232, 0.268), 0, L(B + 0.142, B - 0.062)], [L(0.252, 0.312), 0, L(B + 0.206, B - 0.142)]];
+  const head = sleep ? { x: 0.178, y: 0.128, z: 0.104, ry: 0.16, rz: 2.75 } : { x: L(0.272, 0.326), z: L(B + 0.232, B - 0.176), ry: L(0.2, 1.05) };
+  const face = (u, q, n) => { const c = mixC(mixC(fur, dk, (stag ? 0.55 : 0.3) * smooth(0.02, 0.07, q[0]) * smooth(-0.4, 0.5, n[2])), pale, smooth(-0.35, -0.75, n[2]) * smooth(0.1, 0.02, q[0]) * 0.9); return mixC(c, pale, (stag ? 0.75 : 0.6) * smooth(0.094, 0.104, q[0]) * smooth(0.124, 0.114, q[0]) + 0.5 * smooth(0.013, 0.004, Math.hypot(q[0] - 0.03, Math.abs(q[1]) - 0.035, q[2] - 0.004))); };
+  const coat = (u, q, n) => mixC(mixC(mixC(fur, dk, 0.55 * smooth(0.55, 1, n[2])), pale, smooth(-0.35, -0.8, n[2]) * 0.92), pale, 0.9 * smooth(0.965, 1, u) * smooth(-0.35, -0.8, n[0]) + (baby ? speck(q, sleep ? 0.1 : B) : 0)), hair = { n: o.sleek ? 0 : stag ? 1500 : 900, l: stag ? 0.036 : 0.026, lift: 0.1, tone: 0.05 };
+  const leg = a => (u, q, n) => u > 0.86 ? hoof : mixC(mixC(fur, dk, 0.65 * smooth(0.32, 0.7, u)), pale, 0.55 * smooth(0.25, 0.8, -n[0] * a) * smooth(0.45, 0.2, u));
+  const skull = [{ f: head, p: [[-0.034, 0, 0.008], [0.006, 0, 0.007], [0.05, 0, -0.007]], r: [[0.034 * hb, 0.036 * hb], [0.039 * hb, 0.04 * hb], [0.0265, 0.0285]], paint: face }, { f: head, p: [[0.05, 0, -0.008], [0.088, 0, -0.0175], [baby ? 0.108 : 0.122, 0, -0.0235]], r: [[0.026, 0.0275], [0.0185, 0.0205], [0.0165, 0.0165]], paint: face }];
+  if (sleep) return { head, parts: [
+    { p: [[0.165, 0, 0.112], [0.09, 0, 0.1], [-0.02, 0, 0.098], [-0.12, 0, 0.1], [-0.195, 0, 0.082]], r: [[0.05, 0.05], [0.078, 0.076], [0.086, 0.08], [0.082, 0.078], [0.052, 0.052]], paint: coat, fur: hair },
+    { p: [[0.15, 0, 0.13], [0.21, 0.018, 0.168], [0.222, 0.078, 0.158], [0.196, 0.12, 0.116]], s: UP, r: [0.05, 0.041, 0.034, 0.031], paint: (u, q, n) => mixC(mane, fur, smooth(-0.3, 0.4, n[2])), fur: { n: 1600, l: 0.03, lift: 0.14, way: -1 } },
+    ...[1, -1].flatMap(s => [{ p: [[0.135, s * 0.05, 0.085], [0.12, s * 0.074, 0.042], [0.212, s * 0.066, 0.026], [0.15, s * 0.05, 0.014], [0.128, s * 0.048, 0.012]], r: [0.036, 0.022, 0.0135, 0.0105, 0.0105], paint: leg(0) }, { p: [[-0.13, s * 0.046, 0.09], [-0.05, s * 0.09, 0.066], [-0.158, s * 0.098, 0.024], [-0.05, s * 0.108, 0.015], [-0.03, s * 0.108, 0.012]], r: [0.062, 0.04, 0.0145, 0.011, 0.0105], paint: leg(0) }]), ...skull] };
+  const legs = [1, -1].flatMap(s => {
+    const F = [[0.13, B], [0.108, 0.212], [0.124, 0.124], [0.12, 0.034], [0.136, 0.0125]], H = [[-0.138, B + 0.006], [-0.092, 0.218], [-0.178, 0.136], [-0.162, 0.034], [-0.146, 0.0125]];
+    if (fly) { const q = ph + s * 0.28, a = 0.45 + 0.72 * Math.sin(q), b = -0.5 + 0.72 * Math.sin(q + 2.5), c = Math.max(0, Math.cos(q)), d = Math.max(0, -Math.cos(q + 2.5)); return [{ p: limb(F, s * 0.036, 0, Math.sin(a) * 0.25, 0.262 - Math.cos(a) * 0.24 + 0.03 * c, -0.5 + 1.6 * c, -1), r: [0.045, 0.0265, 0.0155, 0.0115, 0.0125], paint: leg(1) }, { p: limb(H, s * 0.038, 0, Math.sin(b) * 0.25, 0.262 - Math.cos(b) * 0.24 + 0.02 * d, 0.55 + 0.5 * d, 1), r: [0.06, 0.036, 0.0155, 0.0115, 0.0125], paint: leg(1) }]; }
+    const go = pose === "walk" && !still, [a, l] = go ? stride(ph, s > 0 ? 0 : Math.PI, 0.085, 0.045) : [0, 0], [b, m] = go ? stride(ph, (s > 0 ? Math.PI : 0) + 0.4, 0.085, 0.04) : [0, 0];
+    return [{ p: limb(F, s * 0.036, 0, a, l, l * 17, -1), r: [0.045, 0.0265, 0.0145, 0.0108, 0.0125], paint: leg(1) }, { p: limb(H, s * 0.038, s * 0.002, b, m, m * 8, 1), r: [0.06, 0.036, 0.0145, 0.0108, 0.0125], paint: leg(1) }];
+  });
+  return { head, parts: [{ p: [[0.168, 0, B + 0.012], [0.11, 0, B - 0.002], [0.01, 0, B + 0.002], [-0.09, 0, B + 0.013], [-0.182, 0, B + 0.012]], r: [[0.05, 0.056], [0.066, 0.079], [0.066, 0.07], [0.062, 0.066], [0.046, 0.052]], paint: coat, fur: hair },
+    { p: nk, r: [[0.054, 0.062], [0.042, 0.049], [0.034 * (stag ? 1.12 : 1), 0.039], [0.0305, 0.033]], paint: (u, q, n) => { const f = n[0] * L(1, 0.2) - n[2] * L(0.45, 1); return stag ? mixC(mane, fur, 0.85 * smooth(0.15, -0.5, f)) : mixC(fur, pale, 0.85 * smooth(0.35, 0.75, f) * smooth(0.45, 0.75, u)); }, fur: { n: (u, q, n) => stag ? (n[0] > 0 ? 3600 : 2200) : 900, l: stag ? u => 0.05 - 0.015 * u : 0.024, lift: stag ? 0.17 : 0.1, way: -1 } },
+    { p: [[-0.2, 0, B + 0.052], [-0.228, 0, B + 0.036], [-0.236, 0, B - (stag ? 0.0 : 0.012)]], r: [0.018, 0.0165, 0.008], paint: (u, q, n) => n[0] < -0.1 ? pale : mixC(fur, dk, 0.4), fur: { n: 5000, l: 0.028, lift: 0.2, both: true } }, ...legs, ...skull] };
+}
+const deerSkin = (pose, low, o, until) => skinFor("deer" + o.key + (pose === "sleep" ? pose : low), () => growSkin(deerParts(pose === "sleep" ? pose : "stand", 0, low, o, true), { h: finer(o.spots ? 0.0095 : 0.0125), k: 0.0085, bumps: [1, -1].map(s => ({ p: [0.034, s * (o.spots ? 0.043 : 0.036), 0.008], q: 0.012, h: -0.0035 })), seed: 5 }), until);
+function makeDeer(S2, pose, ph, g, o, blink) {
+  const stag = o.antlers !== false, baby = !!o.spots, sleep = pose === "sleep", fur = o.fur || REIN_FUR, dk = o.furD || REIN_DARK, now = deerParts(pose, ph, g, o), K = deerSkin(pose, Math.round(g), o), f = now.head; poseSkin(S2, K, now.parts);
+  S2.at(f.x, f.y || 0, f.z, () => {
+    const n = K.hit([0.105, 0, -0.018], [1, 0, 0.12]), nose = [40, 31, 32]; S2.ball(n[0] - 0.003, 0, n[2], 0.0095, 0.0145, 0.0105, nose, 10, 7); S2.ball(n[0] + 0.0045, 0.003, n[2] + 0.005, 0.003, 0.0045, 0.0025, mixC(nose, [255, 255, 255], 0.55), 6, 4);
+    for (const s of [-1, 1]) {
+      const m = K.hit([0.1, 0, -0.026], [0.05, s, -0.3]), e = K.hit([0.08, 0, -0.026], [0, s, -0.2]); S2.tube([[n[0] - 0.004, s * 0.003, n[2] - 0.0125], m, e], [0.0013, 0.0016, 0.0008], [84, 60, 52], 4);
+      const lay = sleep ? 0.02 : 0, el = baby ? 0.098 : 0.09; earLeaf(S2, [-0.026, s * 0.026, 0.026], [-0.052 - lay, s * (0.03 + el), 0.066 - lay], baby ? 0.034 : 0.029, [0.8, s * 0.1, 0.32], u => mixC(fur, dk, smooth(0.55, 1, u)), u => mixC([252, 238, 226], [226, 176, 160], smooth(0.5, 0.05, u)), { shape: u => Math.pow(Math.sin(Math.PI * Math.min(1, 0.16 + 0.84 * u)), 0.8), cup: 0.8 });
+      if (!stag) continue;
+      // antlers: one long beam that sweeps back, out and forward again, with a brow tine, a middle tine and a forked top
+      const bone = u => mixC([150, 116, 82], [238, 222, 192], smooth(0, 0.75, u)), beam = curvy([[-0.012, s * 0.018, 0.036, 0.0118], [-0.045, s * 0.045, 0.095, 0.0098], [-0.092, s * 0.09, 0.168, 0.0088], [-0.088, s * 0.13, 0.25, 0.0074], [-0.034, s * 0.144, 0.318, 0.0052], [0.022, s * 0.128, 0.352, 0.0018]], 3), tine = (k, a, b) => { const p = beam[k], w = Math.min(0.0078, p[3]); S2.tube(curvy([p.slice(0, 3), a, b], 3), [1, 0.93, 0.83, 0.7, 0.55, 0.38, 0.18].map(v => v * w), u => bone(lerp(k / 20, 1, u)), 7); };
+      S2.tube(beam.map(p => p.slice(0, 3)), beam.map(p => p[3]), bone, 9); S2.lathe(-0.012, s * 0.018, [[0.012, 0.036], [0.0165, 0.041], [0.0125, 0.047]], [128, 98, 70], 9);
+      tine(2, [0.028, s * 0.046, 0.094], [0.066, s * 0.034, 0.128]); tine(6, [-0.034, s * 0.1, 0.205], [0.012, s * 0.09, 0.236]); tine(9, [-0.128, s * 0.152, 0.288], [-0.142, s * 0.156, 0.336]); tine(12, [-0.044, s * 0.164, 0.358], [-0.03, s * 0.172, 0.398]);
+    }
+    eyesIn(S2, K, [0.032, 0, 0.007], [0.32, 1, 0.14], baby ? 0.0108 : 0.0092, { iris: [74, 46, 32], shut: blink || sleep });
+  }, { ry: f.ry, rz: f.rz || 0 });
 }
 // a fat autumn bear; s is how far it has sat down
-function makeBear(S2, pose, ph, s) {
-  const fur = [134, 90, 58], dk = [100, 66, 44], muz = [212, 174, 130], belly = [168, 122, 82], L = (a, b) => lerp(a, b, s);
-  const head = (x, z, tilt, shut) => S2.at(x, 0, z, () => {
-    S2.ball(0, 0, 0, 0.092, 0.096, 0.086, fur, 16, 11); for (const e of [-1, 1]) { S2.ball(-0.018, e * 0.07, 0.068, 0.02, 0.034, 0.034, fur, 10, 7); S2.ball(-0.004, e * 0.071, 0.069, 0.012, 0.021, 0.021, muz, 8, 6); S2.ball(0.05, e * 0.052, -0.022, 0.03, 0.03, 0.026, shadeC(fur, 1.06), 8, 6); }
-    S2.ball(0.078, 0, -0.022, 0.05, 0.047, 0.037, muz, 12, 8); S2.ball(0.124, 0, -0.006, 0.014, 0.019, 0.013, [42, 30, 30], 8, 6); S2.tube([[0.124, 0, -0.018], [0.124, 0, -0.034]], 0.0035, [70, 48, 42], 4); for (const e of [-1, 1]) S2.tube([[0.124, 0, -0.034], [0.119, e * 0.012, -0.04], [0.112, e * 0.02, -0.036]], 0.0033, [70, 48, 42], 4); eyes(S2, 0.076, 0.037, 0.024, 0.0105, shut);
-  }, { ry: tilt });
-  if (pose === "sleep") {
-    S2.ball(-0.04, 0, 0.125, 0.2, 0.165, 0.125, (a, b, c) => c < -0.4 ? belly : fur, 18, 12); S2.at(0.155, 0.03, 0.08, () => head(0, 0, 0.18, true), { rz: 0.35 }); for (const e of [-1, 1]) { S2.tube([[0.07, e * 0.115, 0.06], [0.19, e * 0.12, 0.035]], [0.045, 0.036], dk, 9); S2.ball(-0.13, e * 0.12, 0.05, 0.075, 0.055, 0.05, dk, 9, 7); } S2.ball(-0.24, 0, 0.13, 0.026, 0.026, 0.026, dk, 8, 6); return;
-  }
+const BEAR_MUZZLE = [206, 168, 124];
+function bearParts(pose, ph, s, still) {
+  const fur = [128, 84, 54], dk = [88, 58, 40], lite = [160, 112, 72], muz = BEAR_MUZZLE, sleep = pose === "sleep";
   // the back tips up from level to upright as it sits
-  const a = L(0.05, 1.05), c = Math.cos(a), d = Math.sin(a), hx = L(-0.14, -0.05), hz = L(0.19, 0.115), at = (u, v) => [hx + c * u - d * v, 0, hz + d * u + c * v];
-  S2.tube([at(-0.02, 0), at(0.08, 0.012), at(0.18, 0.006), at(0.26, 0)], [[0.1, 0.105], [L(0.145, 0.155), L(0.145, 0.15)], [0.135, 0.13], [0.085, 0.085]], (u, v) => v < -0.55 ? belly : fur, 16);
-  { const p = at(0.12, -0.075); S2.ball(p[0], 0, p[2], L(0.13, 0.085), 0.105, L(0.075, 0.12), belly, 12, 9); } const t = at(-0.13, 0.05); S2.ball(t[0], 0, t[2], 0.028, 0.028, 0.028, dk, 8, 6);
-  const h = at(L(0.33, 0.325), L(0.035, -0.02)); head(h[0], h[2] + Math.sin(ph) * 0.006 * (1 - s), L(0.12, 0.06));
-  for (const e of [-1, 1]) {
-    const [f1, l1] = stride(ph, e > 0 ? 0 : Math.PI, 0.05 * (1 - s), 0.03 * (1 - s)), [f2, l2] = stride(ph, e > 0 ? Math.PI + 0.4 : 0.4, 0.05 * (1 - s), 0.03 * (1 - s)), sh = at(0.21, -0.02);
-    S2.tube([[sh[0], e * L(0.075, 0.115), sh[2]], [L(0.1, 0.12) + f1 * 0.5, e * L(0.082, 0.128), L(0.09, 0.19)], [L(0.105, 0.135) + f1, e * L(0.082, 0.085), L(0.03, 0.135) + l1]], [0.052, 0.045, 0.041], u => mixC(fur, dk, u * 0.8), 10); S2.ball(L(0.12, 0.155) + f1, e * L(0.082, 0.078), L(0.022, 0.13) + l1, 0.043, 0.038, L(0.022, 0.034), dk, 9, 6);
-    S2.tube([[hx, e * 0.085, L(0.15, 0.09)], [L(-0.13, 0.05) + f2 * 0.5, e * L(0.09, 0.12), L(0.08, 0.06)], [L(-0.12, 0.13) + f2, e * L(0.09, 0.125), L(0.03, 0.045) + l2]], [0.062, 0.052, 0.043], u => mixC(fur, dk, u * 0.8), 10); S2.ball(L(-0.105, 0.155) + f2, e * L(0.09, 0.125), L(0.022, 0.056) + l2, L(0.045, 0.024), 0.04, L(0.022, 0.046), dk, 9, 6); if (s > 0.8) S2.ball(0.178, e * 0.125, 0.054, 0.006, 0.022, 0.024, muz, 8, 5);
-  }
+  const L = (a, b) => lerp(a, b, s), a = L(0.02, 1.12), c = Math.cos(a), d = Math.sin(a), hx = L(-0.15, -0.05), hz = L(0.215, 0.128), at = (u, v) => [hx + c * u - d * v, 0, hz + d * u + c * v], nod = still ? 0 : Math.sin(ph) * 0.006 * (1 - s);
+  const hd = at(L(0.362, 0.33), L(0.028, -0.036)), head = sleep ? { x: 0.215, y: 0.045, z: 0.088, ry: 0.22, rz: 0.5 } : { x: hd[0], z: hd[2] + nod, ry: L(0.2, 0.08) };
+  const face = (u, q) => mixC(mixC(fur, lite, 0.45 * smooth(0.02, 0.07, q[0])), muz, smooth(0.074, 0.086, q[0] + 0.15 * Math.max(0, -q[2] - 0.01)) * smooth(0.036, 0.016, q[2])), coat = (u, q, n) => mixC(mixC(fur, lite, 0.35 * smooth(0.5, 1, n[2]) * (1 - s)), dk, 0.35 * smooth(0, -0.8, n[2])), leg = u => mixC(fur, dk, smooth(0.25, 0.8, u));
+  const skull = [{ f: head, p: [[-0.045, 0, 0.0], [0.008, 0, 0.012], [0.045, 0, 0.0]], r: [[0.078, 0.072], [0.088, 0.08], [0.062, 0.058]], paint: face, fur: { n: (u, q) => q[0] < 0.01 ? 900 : 0, l: 0.034, lift: 0.12 } }, { f: head, p: [[0.045, 0, -0.016], [0.088, 0, -0.024], [0.118, 0, -0.026]], r: [[0.046, 0.041], [0.036, 0.0325], [0.0285, 0.026]], paint: face },
+    ...[1, -1].map(e => ({ f: head, p: [[0.03, e * 0.045, -0.024], [-0.02, e * 0.068, -0.034]], r: [0.034, 0.03], paint: face, fur: { n: 2000, l: 0.034, lift: 0.2 } })), ...[1, -1].map(e => ({ f: head, s: [1, 0, 0], p: [[-0.018, e * 0.056, 0.058], [-0.022, e * 0.07, 0.082]], r: [[0.017, 0.032], [0.0155, 0.033]], paint: (u, q, n) => mixC(fur, muz, 0.8 * smooth(0.35, 0.8, v3.dot(n, frameM(head).t)) * smooth(0.022, 0.012, Math.hypot(Math.abs(q[1]) - 0.07, q[2] - 0.084))) }))];
+  if (sleep) return { head, parts: [
+    { p: [[0.13, 0.012, 0.112], [0.05, 0, 0.128], [-0.06, 0, 0.138], [-0.17, 0, 0.112]], r: [[0.1, 0.092], [0.142, 0.122], [0.158, 0.132], [0.112, 0.1]], paint: coat, fur: { n: 1100, l: 0.046, lift: 0.13 } },
+    ...[1, -1].flatMap(e => [{ p: [[0.09, e * 0.098, 0.08], [0.16, e * 0.142, 0.045], [0.25, e * 0.118, 0.034], [0.282, e * 0.106, 0.03]], r: [0.056, 0.045, 0.038, 0.034], paint: leg }, { p: [[-0.13, e * 0.09, 0.09], [-0.06, e * 0.152, 0.06], [-0.02, e * 0.158, 0.034]], r: [0.082, 0.052, 0.036], paint: leg }]), ...skull] };
+  const legs = [1, -1].flatMap(e => {
+    const m = 1 - s, [f1, l1] = still ? [0, 0] : stride(ph, e > 0 ? 0 : Math.PI, 0.052 * m, 0.036 * m), [f2, l2] = still ? [0, 0] : stride(ph, e > 0 ? Math.PI + 0.4 : 0.4, 0.052 * m, 0.032 * m), sh = at(0.235, -0.03);
+    const F = limb([[0.088, 0.2], [0.07, 0.118], [0.09, 0.042], [0.092, 0.034], [0.118, 0.026]], e * 0.078, e * 0.004, f1, l1, l1 * 14, -1), H = limb([[-0.142, 0.2], [-0.095, 0.122], [-0.145, 0.046], [-0.14, 0.034], [-0.104, 0.024]], e * 0.08, e * 0.008, f2, l2, l2 * 9, 1);
+    const FS = [[sh[0], e * 0.106, sh[2]], [0.088, e * 0.146, 0.212], [0.132, e * 0.118, 0.148], [0.14, e * 0.114, 0.142], [0.154, e * 0.106, 0.13]], HS = [[-0.03, e * 0.09, 0.1], [0.052, e * 0.136, 0.088], [0.118, e * 0.142, 0.048], [0.13, e * 0.142, 0.05], [0.14, e * 0.144, 0.078]], mixP = (A, B) => A.map((p, k) => p.map((v, q) => lerp(v, B[k][q], s)));
+    return [{ p: mixP(F, FS), r: [0.064, 0.05, 0.042, 0.04, 0.034], paint: leg, fur: { n: u => u < 0.4 ? 900 : 0, l: 0.038, lift: 0.1 } }, { p: mixP(H, HS), r: [0.086, 0.064, 0.044, 0.04, L(0.034, 0.036)], paint: leg, fur: { n: u => u < 0.25 ? 900 : 0, l: 0.038, lift: 0.1 } }];
+  });
+  return { head, legs, parts: [{ p: [at(0.27, 0.012), at(0.2, L(0.03, 0.008)), at(0.09, L(0.012, 0.0)), at(-0.03, 0.012), at(-0.115, 0.0)], r: [[0.09, 0.09], [0.116, 0.118], [L(0.136, 0.142), L(0.128, 0.132)], [0.13, L(0.122, 0.12)], [0.088, 0.088]], paint: (u, q, n) => mixC(coat(u, q, n), lite, 0.85 * smooth(0.35, 0.8, n[0]) * smooth(0.15, 0.4, u) * s), fur: { n: 1100, l: 0.046, lift: 0.13 } },
+    { p: [at(0.25, 0.02), hd.map((v, k) => lerp(at(0.3, 0.03)[k], v, 0.7))], r: [[0.088, 0.086], [0.078, 0.074]], paint: coat, fur: { n: 1100, l: 0.044, lift: 0.14 } }, { p: [at(-0.165, L(0.02, 0.03)), at(-0.198, L(0.008, 0.03))], r: [0.034, 0.03], paint: () => dk }, ...legs, ...skull] };
 }
-function makeRabbit(S2, pose, hop) {
-  const fur = [184, 154, 126], dk = [150, 122, 98], pale = [250, 245, 236], pink = [240, 180, 176], z = 0;
-  const head = (x, y, h, shut, back) => S2.at(x, y, h, () => { S2.ball(0, 0, 0, 0.046, 0.041, 0.041, (a, b, c) => c < -0.35 ? pale : fur, 12, 9); S2.ball(0.034, 0, -0.012, 0.018, 0.022, 0.017, pale, 8, 6); S2.ball(0.05, 0, -0.006, 0.005, 0.0065, 0.005, pink, 6, 4); eyes(S2, 0.026, 0.03, 0.01, 0.0085, shut);
-    for (const s of [-1, 1]) { const p = [[-0.008, s * 0.017, 0.032], [lerp(-0.018, -0.05, back), s * 0.024, lerp(0.078, 0.06, back)], [lerp(-0.03, -0.105, back), s * 0.029, lerp(0.128, 0.066, back)]]; S2.tube(p, [[0.012, 0.008], [0.018, 0.009], [0.006, 0.004]], fur, 8); S2.tube(p.map(q => [q[0] + 0.0065, q[1], q[2] + back * 0.004]), [[0.006, 0.004], [0.0115, 0.005], [0.002, 0.002]], pink, 6); } });
-  if (pose === "sleep") { S2.ball(-0.01, 0, 0.052, 0.085, 0.06, 0.053, (a, b, c) => c < -0.5 ? pale : fur, 14, 10); head(0.065, 0, 0.048, true, 1); S2.ball(-0.092, 0, 0.045, 0.021, 0.021, 0.021, pale, 8, 6); return; }
-  const st = hop * 0.03; S2.tube([[-0.05, 0, 0.058 + z], [0, 0, 0.066 + st], [0.045, 0, 0.07 + st]], [[0.052, 0.054], [0.051, 0.054], [0.034, 0.038]], (u, v) => v < -0.6 ? pale : fur, 12); head(0.072 + st, 0, 0.112 + st, false, hop * 0.8); S2.ball(-0.108, 0, 0.066, 0.022, 0.022, 0.022, pale, 8, 6);
-  for (const s of [-1, 1]) { S2.ball(-0.04 - st, s * 0.036, 0.046, 0.04, 0.021, 0.037, dk, 9, 7); S2.tube([[-0.05 - st * 2, s * 0.042, 0.012], [0.004 - st * 2.6, s * 0.044, 0.01 - hop * 0.012]], [0.013, 0.011], fur, 7); S2.tube([[0.045, s * 0.02, 0.05 + st], [0.062 + st * 1.6, s * 0.021, 0.009 + st * 0.6]], [0.013, 0.0095], fur, 7); }
+const bearSkin = (pose, low, until) => skinFor("bear" + (pose === "sleep" ? pose : low), () => growSkin(bearParts(pose, 0, low, true), { h: finer(0.0165), k: 0.012, bumps: [1, -1].map(e => ({ p: [0.075, e * 0.04, 0.018], q: 0.018, h: -0.005 })), seed: 7 }), until);
+function makeBear(S2, pose, ph, s, blink) {
+  const sleep = pose === "sleep", muz = BEAR_MUZZLE, now = bearParts(pose, ph, s), K = bearSkin(pose, Math.round(s)), f = now.head; poseSkin(S2, K, now.parts);
+  S2.at(f.x, f.y || 0, f.z, () => {
+    const n = K.hit([0.1, 0, -0.016], [1, 0, 0.25]), ink = [36, 27, 28], line = [70, 48, 42]; S2.ball(n[0] - 0.004, 0, n[2], 0.0135, 0.0205, 0.0135, ink, 12, 8); S2.ball(n[0] + 0.0055, 0.004, n[2] + 0.007, 0.004, 0.0065, 0.0032, [142, 130, 132], 7, 5);
+    const lip = K.hit([0.1, 0, -0.034], [1, 0, -0.1]); S2.tube([[n[0] - 0.003, 0, n[2] - 0.01], lip], 0.002, line, 4); for (const e of [-1, 1]) { const a = K.hit([0.09, 0, -0.036], [0.7, e, -0.25]), b = K.hit([0.07, 0, -0.032], [0.1, e, -0.15]); S2.tube([lip, a, b], [0.002, 0.0024, 0.0012], line, 4); }
+    eyesIn(S2, K, [0.055, 0, 0.018], [0.85, 0.78, 0.12], 0.0118, { iris: [70, 44, 30], shut: blink || sleep });
+  }, { ry: f.ry, rz: f.rz || 0 });
+  if (sleep) return;
+  // claws, and the pads under the feet once it sits
+  now.legs.forEach((l, k) => {
+    const t = l.p[4], q = l.p[3], r = l.r[4], way = v3.unit(v3.sub(t, q)), up = s > 0.5 && k % 2 ? [-1, 0, 0.1] : [0, 0, 1];
+    for (const e of [-0.6, 0, 0.6]) { const b = [0, 1, 2].map(o => t[o] + way[o] * r * 0.86 + (o === 1 ? e * r : 0) - up[o] * r * 0.1), tip = [0, 1, 2].map(o => b[o] + way[o] * 0.017 - up[o] * 0.008); S2.tube([b, tip], [0.0048, 0.0012], [58, 46, 42], 5); }
+    if (s > 0.8 && k % 2) { const y = t[1], z = t[2] - 0.022; S2.ball(t[0] + r * 0.9, y, z, 0.005, 0.02, 0.018, muz, 9, 6); for (const e of [-1, 0, 1]) S2.ball(t[0] + r * 0.93, y + e * 0.0155, z + 0.03 - Math.abs(e) * 0.006, 0.005, 0.007, 0.007, muz, 7, 5); }
+  });
+}
+function rabbitParts(pose, hop) {
+  const fur = [178, 146, 116], dk = [134, 106, 84], pale = [252, 247, 238], sleep = pose === "sleep", st = hop * 0.03, head = sleep ? { x: 0.074, z: 0.06, ry: 0.12 } : { x: 0.082 + st, z: 0.121 + st, ry: 0.1 - hop * 0.05 };
+  const face = (u, q, n) => mixC(mixC(mixC(fur, dk, 0.45 * smooth(0.5, 1, n[2])), pale, 0.9 * smooth(-0.012, -0.02, q[2]) * smooth(0.0, 0.02, q[0])), pale, 0.55 * smooth(0.017, 0.012, Math.hypot(q[0] - 0.021, Math.abs(q[1]) - 0.032, q[2] - 0.008))), leg = u => mixC(fur, pale, 0.55 * smooth(0.55, 0.95, u));
+  const coat = (u, q, n) => mixC(mixC(fur, dk, 0.55 * smooth(0.4, 1, n[2]) + 0.12 * hash(Math.round(q[0] * 90), Math.round(q[2] * 90))), pale, 0.92 * smooth(-0.55, -0.85, n[2])), wool = { n: 7000, l: 0.017, lift: 0.15 };
+  const skull = [{ f: head, p: [[-0.02, 0, 0.0], [0.006, 0, 0.002], [0.034, 0, -0.01]], r: [[0.034, 0.034], [0.037, 0.037], [0.0215, 0.0225]], paint: face }, ...[1, -1].map(s => ({ f: head, p: [[0.026, s * 0.012, -0.016], [0.004, s * 0.021, -0.017]], r: [0.0155, 0.021], paint: face }))], tail = z => ({ p: [[-0.112, 0, z], [-0.124, 0, z + 0.01]], r: [0.0185, 0.0165], paint: () => pale, fur: { n: 26000, l: 0.014, lift: 0.6, both: true } });
+  if (sleep) return { head, parts: [{ p: [[0.055, 0, 0.05], [0.0, 0, 0.056], [-0.055, 0, 0.062], [-0.092, 0, 0.044]], r: [[0.04, 0.042], [0.053, 0.05], [0.061, 0.057], [0.036, 0.034]], paint: coat, fur: wool }, ...[1, -1].flatMap(s => [{ p: [[-0.05, s * 0.032, 0.05], [-0.012, s * 0.053, 0.032], [0.01, s * 0.054, 0.012]], r: [0.036, 0.022, 0.0115], paint: leg }, { p: [[0.06, s * 0.024, 0.03], [0.1, s * 0.023, 0.0105]], r: [0.016, 0.0105], paint: leg }]), tail(0.048), ...skull] };
+  return { head, parts: [
+    { p: [[0.054 + st * 0.7, 0, 0.083 + st], [0.03 + st * 0.4, 0, 0.074 + st], [-0.02, 0, 0.076 + st * 0.7], [-0.068 - st * 0.3, 0, 0.07], [-0.1 - st * 0.5, 0, 0.05]], r: [[0.031, 0.034], [0.041, 0.044], [0.05, 0.052], [0.055, 0.056], [0.034, 0.034]], paint: coat, fur: wool }, { p: [[0.052 + st, 0, 0.082 + st], [0.07 + st, 0, 0.106 + st]], r: [[0.032, 0.033], [0.028, 0.028]], paint: (u, q, n) => mixC(coat(u, q, n), pale, 0.8 * smooth(0.3, 0.8, n[0] - 0.4 * n[2])), fur: { n: 9000, l: 0.018, lift: 0.18, way: -1 } },
+    ...[1, -1].flatMap(s => [{ p: [[-0.06 - st, s * 0.03, 0.06], [-0.012 - st * 1.4, s * 0.046, 0.044], [-0.062 - st * 2, s * 0.045, 0.016], [0.004 - st * 2.6, s * 0.047, 0.0105 - hop * 0.008]], r: [0.041, 0.028, 0.0125, 0.0105], paint: leg }, { p: [[0.038 + st, s * 0.02, 0.066 + st], [0.032 + st * 1.4, s * 0.023, 0.034 + st * 0.8], [0.05 + st * 1.8, s * 0.021, 0.0105 + st * 0.5], [0.066 + st * 1.8, s * 0.021, 0.0095 + st * 0.5]], r: [0.02, 0.0135, 0.0095, 0.009], paint: leg }]), tail(0.062), ...skull] };
+}
+const rabbitSkin = (pose, until) => skinFor("rabbit" + pose, () => growSkin(rabbitParts(pose, 0), { h: finer(0.0074), k: 0.0055, bumps: [1, -1].map(s => ({ p: [0.022, s * 0.034, 0.008], q: 0.01, h: -0.003 })), seed: 9 }), until);
+function makeRabbit(S2, pose, hop, blink) {
+  const fur = [178, 146, 116], dk = [134, 106, 84], pink = [240, 184, 176], sleep = pose === "sleep", now = rabbitParts(pose, hop), K = rabbitSkin(pose), f = now.head; poseSkin(S2, K, now.parts);
+  S2.at(f.x, 0, f.z, () => {
+    const n = K.hit([0.03, 0, -0.007], [1, 0, 0.05]), back = sleep ? 1 : hop * 0.75, m = K.hit([0.03, 0, -0.018], [1, 0, -0.1]); S2.ball(n[0], 0, n[2], 0.0036, 0.0064, 0.0042, pink, 8, 6); S2.tube([[n[0] + 0.0005, 0, n[2] - 0.003], m], 0.001, [150, 104, 96], 4);
+    for (const s of [-1, 1]) {
+      earLeaf(S2, [-0.012, s * 0.0135, 0.025], [lerp(-0.03, -0.112, back), s * lerp(0.036, 0.034, back), lerp(0.136, 0.062, back)], 0.0205, [lerp(1, 0.35, back), s * lerp(0.45, 1.1, back), 0.25], u => mixC(fur, dk, 0.35 + 0.6 * smooth(0.75, 1, u)), u => mixC(pink, [250, 222, 212], u), { shape: u => Math.pow(Math.sin(Math.PI * Math.min(1, 0.14 + 0.86 * u)), 0.7) * (0.72 + 0.35 * u), cup: 0.75, bend: -0.05 });
+      for (const k of [-1, 0, 1]) S2.tube([[n[0] - 0.006, s * 0.012, n[2] - 0.006], [n[0] - 0.009, s * 0.04, n[2] - 0.006 + k * 0.007]], [0.0006, 0.0003], [250, 246, 238], 4);
+    }
+    eyesIn(S2, K, [0.018, 0, 0.008], [0.3, 1, 0.12], 0.0086, { iris: [64, 40, 30], shut: blink || sleep });
+  }, { ry: f.ry });
 }
 // open is how far the wings are lifted: 0 flat, 1 together overhead
 function makeButterfly(S2, col, open) {
@@ -3105,12 +3302,12 @@ function makeSanta(S2, w) {
 // one of the team: the winter reindeer at a gallop, in red harness with bells
 function makeFlyer(S2, ph) {
   const gold = [246, 200, 96], red = SANTA_RED, B = 0.3 + Math.sin(ph * 2) * 0.006, ring = (x, ry, rz, w, c, k = 0) => S2.tube(Array.from({ length: 19 }, (_, q) => { const a = q / 18 * 6.2832; return [x + k * Math.sin(a), Math.cos(a) * ry, B + Math.sin(a) * rz]; }), w, c, 6, { ends: false });
-  makeDeer(S2, "fly", ph, 0, { fur: [166, 116, 78], furD: [116, 80, 58] });
+  makeDeer(S2, "fly", ph, 0, FLYER);
   // a red blanket with a gold hem
   S2.net(6, 12, (i, j) => { const a = lerp(-1.15, 1.15, j / 12), x = lerp(-0.105, 0.035, i / 6); return [x, Math.sin(a) * 0.076, B + 0.004 + Math.cos(a) * 0.088]; }, (i, j) => i === 0 || i === 6 || j === 0 || j === 12 ? gold : red, i => [lerp(-0.105, 0.035, i / 6), 0, B - 0.1], false, false);
-  ring(0.085, 0.077, 0.09, [[0.009, 0.011]], [120, 40, 34]); ring(0.17, 0.06, 0.075, [[0.011, 0.012]], red, 0.035);
+  ring(0.085, 0.077, 0.09, [[0.009, 0.011]], [120, 40, 34]); ring(0.176, 0.07, 0.088, [[0.011, 0.012]], red, 0.035);
   for (const s of [-1, 1]) S2.tube([[0.175, s * 0.06, B + 0.01], [0.085, s * 0.08, B + 0.012], [-0.06, s * 0.079, B + 0.01], [-0.2, s * 0.05, B + 0.01]], 0.0062, [120, 40, 34], 5);
-  for (const a of [-2.3, -1.95, -1.57, -1.2, -0.85]) S2.ball(0.17 + 0.035 * Math.sin(a) + 0.012, Math.cos(a) * 0.066, B + Math.sin(a) * 0.083, 0.0125, 0.0125, 0.0125, gold, 7, 5);
+  for (const a of [-2.3, -1.95, -1.57, -1.2, -0.85]) S2.ball(0.176 + 0.035 * Math.sin(a) + 0.012, Math.cos(a) * 0.076, B + Math.sin(a) * 0.096,0.0125, 0.0125, 0.0125, gold, 7, 5);
 }
 // where the team is at time t: the sleigh's place on the screen, the size of one unit, and the arc it follows
 function teamAt(t) {
@@ -3124,7 +3321,7 @@ function skySpot(X, Y, d) {
   return [rx * cosY + ry * sinY + CX, -rx * sinY + ry * cosY + CY, z / ZU + CZ];
 }
 // every model of the team by name; poses come in twelve steps
-const teamModel = key => model(key, S2 => S2.lit(q => { const [, kind, k] = key.match(/^([a-z]+)(\d*)$/), a = k / 12 * 6.2832; kind === "sleigh" ? makeSleigh(q) : kind === "santa" ? makeSanta(q, a) : kind === "flyer" ? makeFlyer(q, a) : q.lit(() => q.ball(0.4305, 0, 0.482, 0.021, 0.023, 0.021, [255, 62, 44], 10, 8), 1); }, skyLift()));
+const teamModel = key => model(key, S2 => S2.lit(q => { const [, kind, k] = key.match(/^([a-z]+)(\d*)$/), a = k / 12 * 6.2832; kind === "sleigh" ? makeSleigh(q) : kind === "santa" ? makeSanta(q, a) : kind === "flyer" ? makeFlyer(q, a) : q.lit(() => q.ball(0.402, 0, 0.489, 0.019, 0.021, 0.019, [255, 62, 44], 10, 8), 1); }, skyLift()));
 // they are sculpted one per frame once a winter night begins, so their first flight starts without a hitch
 const TEAM_KEYS = ["sleigh", "rudolph", ...Array.from({ length: 24 }, (_, k) => (k % 2 ? "santa" : "flyer") + (k >> 1))]; let teamReady = 0;
 // without WebGL each pose is painted once on a small canvas of its own and stamped from there
@@ -3139,7 +3336,7 @@ function stamp(key, X, Y, slope, k, turn) {
   ctx.save(); ctx.translate(X, Y); ctx.rotate(-Math.atan(slope)); ctx.drawImage(c, -R, -R * 1.3, R * 2, R * 2); ctx.restore();
 }
 function drawSanta(t) {
-  if (SEASON === "winter" && nightAmt() > 0.3 && teamReady < TEAM_KEYS.length) teamModel(TEAM_KEYS[teamReady++]);
+  if (SEASON === "winter" && nightAmt() > 0.3 && teamReady < TEAM_KEYS.length && deerSkin("stand", 0, FLYER, performance.now() + 2)) teamModel(TEAM_KEYS[teamReady++]);
   const T = teamAt(t); if (!T || teamReady < TEAM_KEYS.length) return;
   // turned a little toward the viewer; from straight above there is no up or down, so there they steer along the arc
   const flat = cosP < 0.25, turn0 = flat ? 0 : 0.3, s = T.k / SC, spot = (e, side = 0, up = 0) => {
@@ -3433,27 +3630,57 @@ function drawSplash(t) {
 }
 // ---------- animals and people on the move ----------
 const frameOf = (ph, n = 12) => ((Math.round(ph / 6.2832 * n) % n) + n) % n;
-function stand(a, m, s, lift = 0, tilt = 1) { const h = hf(a.x, a.y), [gx, gy] = tilt ? slopeAt(a.x, a.y, a.dir) : [0, 0]; place3(m, a.x, a.y, h + lift / ZU, a.dir, s, gx * tilt, gy * tilt); const [x, y, f] = P(a.x, a.y, h); a.sx = x; a.sy = y - BASE_S * cam.zoom * f * (0.17 * s + lift) * cosP; }
+function stand(a, m, s, lift = 0, tilt = 1) { const h = hf(a.x, a.y), [gx, gy] = tilt ? slopeAt(a.x, a.y, a.dir) : [0, 0]; m.once = true; place3(m, a.x, a.y, h + lift / ZU, a.dir, s, gx * tilt, gy * tilt); const [x, y, f] = P(a.x, a.y, h); a.sx = x; a.sy = y - BASE_S * cam.zoom * f * (0.17 * s + lift) * cosP; }
 const asleep = a => (a.sleep || 0) > 0.5;
+// every few seconds, each in its own time
+const blinks = a => !reduceMotion && (performance.now() / 1000 + (a.blinkAt ??= Math.random() * 5)) % 4.7 < 0.13;
+const foxPose = f => asleep(f) && f.hop <= 0 ? "sleep" : f.state !== "sit" ? "run" : "sit";
+const foxModel = (pose, k, w, b) => model("fox" + pose + k + w + b, S2 => makeFox(S2, pose, k / 12 * 6.2832, w, b));
 function drawFox(f) {
-  const w = SEASON === "winter", sl = asleep(f) && f.hop <= 0, run = f.state !== "sit", k = run && !sl ? frameOf(f.phase) : 0, pose = sl ? "sleep" : run ? "run" : "sit";
-  stand(f, model("fox" + pose + k + w, S2 => makeFox(S2, pose, k / 12 * 6.2832, w)), sl ? 1.22 : 1.18, sl ? 0 : Math.sin(Math.min(1, f.hop) * Math.PI) * 0.42 + (run ? Math.abs(Math.sin(f.phase)) * 0.03 : 0), 0.8);
+  const pose = foxPose(f), run = pose === "run";
+  stand(f, foxModel(pose, run ? frameOf(f.phase) : 0, SEASON === "winter", pose === "sit" && blinks(f)), pose === "sleep" ? 1.22 : 1.18, pose === "sleep" ? 0 : Math.sin(Math.min(1, f.hop) * Math.PI) * 0.42 + (run ? Math.abs(Math.sin(f.phase)) * 0.03 : 0), 0.8);
 }
-const REINDEER = { key: "r", scale: 1.02 }, DOE = { key: "d", scale: 1.03, antlers: false, fur: [180, 122, 78], furD: [134, 88, 56] }, FAWN = { key: "f", scale: 0.68, antlers: false, spots: true, fur: [196, 134, 86], furD: [150, 100, 64] };
+// FLYER is the coat of Santa's team, sleek under the harness
+const FLYER = { key: "s", sleek: true, fur: [166, 116, 78], furD: [116, 80, 58] }, REINDEER = { key: "r", scale: 1.02 }, DOE = { key: "d", scale: 1.03, antlers: false, fur: [186, 122, 76], furD: [138, 86, 54] }, FAWN = { key: "f", scale: 0.68, antlers: false, spots: true, fur: [198, 132, 82], furD: [152, 98, 62] };
+const deerModel = (o, pose, k, g, b) => model("deer" + o.key + pose + k + "," + g + b, S2 => makeDeer(S2, pose, k / 12 * 6.2832, smooth(0, 1, g / 8), o, b));
 function drawDeer(r, o) {
-  const pose = asleep(r) ? "sleep" : r.state === "walk" ? "walk" : "stand", k = pose === "walk" ? frameOf(r.phase * 1.4) : 0, g = pose === "sleep" ? 0 : Math.round(r.sitting * 8);
-  stand(r, model("deer" + o.key + pose + k + "," + g, S2 => makeDeer(S2, pose, k / 12 * 6.2832, smooth(0, 1, g / 8), o)), o.scale, 0, 0.7);
+  const pose = asleep(r) ? "sleep" : r.state === "walk" ? "walk" : "stand", g = pose === "sleep" ? 0 : Math.round(r.sitting * 8);
+  stand(r, deerModel(o, pose, pose === "walk" ? frameOf(r.phase * 1.4) : 0, g, pose === "stand" && g === 8 && blinks(r)), o.scale, 0, 0.7);
 }
-function drawBear(b) { const pose = asleep(b) ? "sleep" : "up", s = Math.round(b.sitting * 8), k = b.state === "walk" && pose === "up" ? frameOf(b.phase) : 0; stand(b, model("bear" + pose + k + "," + s, S2 => makeBear(S2, pose, k / 12 * 6.2832, smooth(0, 1, s / 8))), 1.38, 0, 0.7 - 0.45 * b.sitting); }
-function drawRabbit(r) { const pose = asleep(r) ? "sleep" : "up", hop = r.state === "walk" && pose === "up" ? Math.abs(Math.sin(r.phase * 1.6)) : 0, k = Math.round(hop * 6); stand(r, model("rabbit" + pose + k, S2 => makeRabbit(S2, pose, k / 6)), 1.3, hop * 0.11, 0.8); }
-// everyone out on the grass this season: [who, how to draw them, length and width of the shade under them]
+const bearModel = (pose, k, s, b) => model("bear" + pose + k + "," + s + b, S2 => makeBear(S2, pose, k / 12 * 6.2832, smooth(0, 1, s / 8), b));
+function drawBear(b) { const pose = asleep(b) ? "sleep" : "up", s = pose === "sleep" ? 8 : Math.round(b.sitting * 8); stand(b, bearModel(pose, b.state === "walk" && pose === "up" ? frameOf(b.phase) : 0, s, pose === "up" && s === 8 && blinks(b)), 1.38, 0, 0.7 - 0.45 * b.sitting); }
+const rabbitModel = (pose, k, b) => model("rabbit" + pose + k + b, S2 => makeRabbit(S2, pose, k / 6, b));
+function drawRabbit(r) { const pose = asleep(r) ? "sleep" : "up", hop = r.state === "walk" && pose === "up" ? Math.abs(Math.sin(r.phase * 1.6)) : 0; stand(r, rabbitModel(pose, Math.round(hop * 6), pose === "up" && !hop && blinks(r)), 1.3, hop * 0.11, 0.8); }
+// everyone out on the grass this season: [who, how to draw them, length and width of the shade under them]. An animal
+// steps out once its skin has been grown.
 function creatures() {
-  const out = foxes.map(f => [f, () => drawFox(f), 0.2, 0.09]);
-  if (SEASON === "autumn") for (const b of bears) out.push([b, () => drawBear(b), 0.36, 0.22]);
-  if (SEASON === "spring") for (const r of rabbits) out.push([r, () => drawRabbit(r), 0.12, 0.08]);
-  if (SEASON === "summer") out.push([doe, () => drawDeer(doe, DOE), 0.26, 0.09], [fawn, () => drawDeer(fawn, FAWN), 0.17, 0.06]);
-  if (SEASON === "winter") for (const r of reindeer) out.push([r, () => drawDeer(r, REINDEER), 0.26, 0.09]);
+  const out = [], add = (a, skin, draw, l, w) => { if (skin(a.seen === SEASON ? Infinity : 0)) { a.seen = SEASON; out.push([a, draw, l, w]); } }, deer = (a, o, l, w) => add(a, u => deerSkin(asleep(a) ? "sleep" : "stand", Math.round(smooth(0, 1, a.sitting)), o, u), () => drawDeer(a, o), l, w);
+  for (const f of foxes) add(f, u => foxSkin(foxPose(f), SEASON === "winter", u), () => drawFox(f), 0.2, 0.09);
+  if (SEASON === "autumn") for (const b of bears) add(b, u => bearSkin(asleep(b) ? "sleep" : "up", Math.round(smooth(0, 1, b.sitting)), u), () => drawBear(b), 0.36, 0.22);
+  if (SEASON === "spring") for (const r of rabbits) add(r, u => rabbitSkin(asleep(r) ? "sleep" : "up", u), () => drawRabbit(r), 0.12, 0.08);
+  if (SEASON === "summer") { deer(doe, DOE, 0.26, 0.09); deer(fawn, FAWN, 0.17, 0.06); }
+  if (SEASON === "winter") for (const r of reindeer) deer(r, REINDEER, 0.26, 0.09);
   return out;
+}
+// Growing skins and bending them into every step of a walk happens a few milliseconds a frame, what is on show first,
+// so the island never stalls for it.
+const WARM = { season: "", jobs: [] };
+function warmAnimals() {
+  if (WARM.season !== SEASON) {
+    const w = SEASON === "winter", night = isNight(), steps = Array.from({ length: 12 }, (_, k) => k), late = [], jobs = WARM.jobs = [], skin = (a, fn) => (a === night ? jobs : late).push(fn), pose = fn => steps.forEach(k => late.push(() => fn(k)));
+    // last season's poses go; the skins stay, so those animals are quick to bring back
+    for (const [key, m] of MODELS) if (m.once) { if (m.vao && GL.on) { GL.g.deleteVertexArray(m.vao); GL.g.deleteBuffer(m.buf); } MODELS.delete(key); }
+    WARM.season = SEASON; skin(false, u => foxSkin("sit", w, u)); skin(true, u => foxSkin("sleep", w, u));
+    const herd = o => { skin(false, u => deerSkin("stand", 0, o, u)); skin(true, u => deerSkin("sleep", 0, o, u)); skin(false, u => deerSkin("stand", 1, o, u)); };
+    if (SEASON === "autumn") { skin(false, u => bearSkin("up", 0, u)); skin(true, u => bearSkin("sleep", 0, u)); skin(false, u => bearSkin("up", 1, u)); }
+    if (SEASON === "spring") { skin(false, u => rabbitSkin("up", u)); skin(true, u => rabbitSkin("sleep", u)); }
+    if (SEASON === "summer") { herd(DOE); herd(FAWN); }
+    if (w) herd(REINDEER);
+    late.unshift(u => foxSkin("run", w, u));
+    if (GL.on) { pose(k => foxModel("run", k, w, false)); if (SEASON === "autumn") pose(k => bearModel("up", k, 0, false)); if (SEASON === "summer") { pose(k => deerModel(DOE, "walk", k, 0, false)); pose(k => deerModel(FAWN, "walk", k, 0, false)); } if (w) pose(k => deerModel(REINDEER, "walk", k, 0, false)); }
+    jobs.push(...late);
+  }
+  for (const until = performance.now() + 4; WARM.jobs.length && performance.now() < until;) if (WARM.jobs[0](until)) WARM.jobs.shift();
 }
 const shadeUnder = ([a, , l, w]) => { const [gx, gy] = slopeAt(a.x, a.y, a.dir); footShadow(a.x, a.y, hf(a.x, a.y) + 0.02, a.dir, l, w, gx, gy); };
 // a couple of z's drifting up from someone asleep
@@ -3525,7 +3752,7 @@ function drawMark(m) {
   cv.parentNode.insertBefore(c, cv);
   // the old canvas stays on top as the invisible sheet that takes taps and drags
   cv.style.position = "relative"; cv.style.opacity = "0";
-  c.addEventListener("webglcontextlost", e => { e.preventDefault(); GL.on = false; c.remove(); cv.style.opacity = ""; resize(); });
+  c.addEventListener("webglcontextlost", e => { e.preventDefault(); GL.on = false; for (const [key, m] of MODELS) if (m.once) MODELS.delete(key); SKINS.clear(); WARM.season = ""; c.remove(); cv.style.opacity = ""; resize(); });
 })();
 const glBuf = (data, usage) => { const g = GL.g, b = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, b); if (data) g.bufferData(g.ARRAY_BUFFER, data, usage || g.STATIC_DRAW); return b; };
 // a vertex layout: [slot, buffer, size, type, normalised, stride, offset, per-instance]
@@ -3926,11 +4153,11 @@ function glLamps() {
   GL.lamps = out;
 }
 const LEAF_ON = () => { const g = GL.g; g.bindVertexArray(GL.leaf); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 10, GL.leafN); };
-// a model's own mesh, sent to the graphics chip the first time it is seen
+// a model's own mesh, sent to the graphics chip the first time it is seen; an animal's is only ever drawn from there
 function modelVao(m) {
   const M = new MeshBuilder(m.n / 3); M.n = m.n;
   for (let k = 0; k < m.n; k++) { M.f.set(m.P.subarray(k * 3, k * 3 + 3), k * 7); for (let e = 0; e < 3; e++) M.i8[k * 28 + 12 + e] = m.N[k * 3 + e] * 127; M.u.set(m.C.subarray(k * 4, k * 4 + 4), k * 28 + 16); }
-  return m.vao = meshVao(glBuf(M.bytes()));
+  m.vao = meshVao(m.buf = glBuf(M.bytes())); if (m.once) m.P = m.N = m.C = null; return m.vao;
 }
 // ground, buildings and leaves, for the picture, the mirror image and the glow picture alike
 function glSolids(pass, mirror) {
@@ -4664,7 +4891,7 @@ function frame(now) {
     if (SEASON === "summer") drawBirds(now);
     drawLeaves(); drawNightLights(now); drawRain();
   }
-  placeTags();
+  warmAnimals(); placeTags();
   requestAnimationFrame(frame);
 }
 window.__setHour = h => { live = false; setHour(h); };
