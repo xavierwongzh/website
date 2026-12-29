@@ -42,7 +42,7 @@ There are some small things to find as well. The plane on runway 03 takes off wh
 
 Plants grow in four layers with the creatures swimming in between: waterweed on the bottom, lily pads on the surface, ferns, irises and vines leaning in from the bank, and maple branches overhead. They sway, shade what lies under them, and swing when you tap them. They follow the seasons too, down to bare branches with snow on them in winter.
 
-It shares Koi Valley's clock, sky and seasons. The "Scrub the day" slider works the same way and drifts back to the live time after you let go, and at dawn and dusk the water picks up the island's pink and orange. On a phone the time panel folds into a small pill showing the time and season, like Koi Valley's clock; tap it to open the scrubber and season buttons. In winter the pond is iced over and a tap cracks it (the crack heals), autumn drops maple leaves and spring brings rain. Entering from the island carries over a hand-picked season or a scrubbed hour (`/pond?season=winter&hour=21`), so both places look the same; otherwise the URL is just `/pond`. `/aquarium` redirects here.
+It shares Koi Valley's clock, sky and seasons. The "Scrub the day" slider works the same way and drifts back to the live time after you let go, and at dawn and dusk the water picks up the island's pink and orange. The title sits at the bottom left and the way back and the clock at the bottom right, in the same places on every side page; press the clock to open the scrubber and the season buttons. In winter the pond is iced over and a tap cracks it (the crack heals), autumn drops maple leaves and spring brings rain. Entering from the island carries over a hand-picked season or a scrubbed hour (`/pond?season=winter&hour=21`), so both places look the same; otherwise the URL is just `/pond`. `/aquarium` redirects here.
 
 ## The Forest
 
@@ -52,7 +52,7 @@ It shares Koi Valley's clock, sky and seasons. The "Scrub the day" slider works 
 
 Each animal changes the place as it walks. The stag brings a meadow up behind it, trees it brushes past break into blossom, and when it stops a wave runs along the bank and butterflies rise. The tiger's tread sends out rings of light and embers, the fox leaves foxfire, the wolf walks in mist, the bear shakes leaves down and leaves mushrooms in its prints, ferns uncurl behind the boar, the tanuki sets leaves whirling, and lotus opens beside the crane. In winter all of it turns to frost and light. Tap an animal and it scatters, shows its name, then gathers itself again. Tap the ground to grow flowers, or the water for a ring.
 
-The wood is deep green in spring and summer, with pink blossom among the leaves in spring; red and gold over dry grass in autumn; and under snow in winter, with the water frozen. It has the same clock, scrubber, seasons and phone pill as The Pond, and you get there from the thick grove on the right of the island.
+The wood is deep green in spring and summer, with pink blossom among the leaves in spring; red and gold over dry grass in autumn; and under snow in winter, with the water frozen. It has the same clock, scrubber and seasons as The Pond, and you get there from the thick grove on the right of the island.
 
 ## The Swing
 
@@ -62,7 +62,7 @@ The wood is deep green in spring and summer, with pink blossom among the leaves 
 
 The tree has long hanging strands that sway, and its shadows are worked out from the actual canopy, strands, trunk and swing, so they move with the tree and fade out near sunrise and sunset. The lake reflects the whole tree. Plants stand at three distances to give the view depth: vines hang from the branch and climb the trunk (pink blossom in spring, green ivy in summer, orange leaves in autumn, bare stems in winter), ferns and reeds grow along the bank, and big dark ferns and vines close to you frame the edges and shift slightly with the mouse. Every so often a gust of wind sways the strands and swing and lifts the leaves. Small visitors turn up too: a bird lands on the swing seat by day and rides it until something startles it, a duck and her ducklings paddle past on spring and summer days, a humpback whale now and then slaps its tail or breaches out on the lake, and after dark (except in winter) paper lanterns drift across the water; tap the water at night to set one afloat.
 
-The seasons change the tree and the ground: pink blossom and fallen petals in spring, fireflies on summer nights, maple leaves falling and piling up on the grass in autumn. In winter the branches are bare, the lake freezes (a tap cracks the ice, and it heals), snow falls and footprints wander off from the swing. The clock, scrubber, seasons and phone pill are the same as on the other side pages. On the island, tap the swing on the big maple at the front of the pond to come here; it carries over a hand-picked season or a scrubbed hour like The Pond does.
+The seasons change the tree and the ground: pink blossom and fallen petals in spring, fireflies on summer nights, maple leaves falling and piling up on the grass in autumn. In winter the branches are bare, the lake freezes (a tap cracks the ice, and it heals), snow falls and footprints wander off from the swing. The clock, scrubber and seasons are the same as on the other side pages. On the island, tap the swing on the big maple at the front of the pond to come here; it carries over a hand-picked season or a scrubbed hour like The Pond does.
 
 ## The Mind
 
@@ -126,7 +126,8 @@ public/
 lib/
 ├── koiContent.ts          # lifts the card text out of koi.js at build time
 └── siteMetadata.ts        # site URL, title and description
-components/, hooks/        # classic site only
+components/SideFrame.tsx   # the title and clock of The Pond, The Forest and The Swing (+ side-frame.css)
+components/, hooks/        # the rest: classic site only
 next.config.ts             # /aquarium → /pond redirect
 ```
 
