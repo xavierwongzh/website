@@ -786,7 +786,7 @@
   const DUSK = [[1, 0.06, 0.22], [1, 0.3, 0.04], [1, 0.6, 0.1], [1, 0.2, 0.3], [0.4, 0.14, 1], [0.95, 0.08, 0.62]];
   const DREAM = [[0.92, 0.08, 0.6], [0.5, 0.1, 1], [0.1, 0.16, 1], [0.03, 0.5, 1], [0.03, 0.82, 0.72], [0.3, 0.2, 1]];
   const DAWN = [[1, 0.16, 0.36], [1, 0.42, 0.2], [1, 0.68, 0.28], [0.2, 0.8, 0.66], [0.2, 0.5, 1], [0.74, 0.3, 1]];
-  const PASTEL = [[1, 0.46, 0.58], [1, 0.7, 0.44], [0.5, 1, 0.66], [0.46, 0.85, 1], [0.56, 0.62, 1], [0.86, 0.54, 1]];
+  const PASTEL = [[1, 0.34, 0.48], [1, 0.6, 0.32], [0.36, 1, 0.56], [0.32, 0.76, 1], [0.44, 0.5, 1], [0.78, 0.42, 1]];
   const HOURS = [[0, FULL], [1.5, DREAM], [4.5, DREAM], [6.5, DAWN], [8, FULL], [14, PASTEL], [17, FULL], [18.8, DUSK], [20.5, FULL], [24, FULL]];
   let WHEEL = FULL, soft = 0;  // soft: how far into pastel, 0 to 1
   const wheels = new Float32Array(18), skyLight = new Float32Array(12), asked = parseFloat(params.get("hour"));
@@ -800,8 +800,8 @@
     const f = day ? (h - from) / (to - from) : smooth(from, to, h);
     WHEEL = a.map((c, k) => c.map((v, q) => mix(v, b[k][q], f)));
     soft = day ? (b === PASTEL ? f : 1 - f) : 0;
-    // thin lines on black need more light to look pale, less so on a phone, where they lie closer together
-    const gain = mix(1, mix(2, 1.35, V.tall), soft);
+    // a pale colour gives off far more light than a vivid one, so it is dimmed to be no brighter to look at
+    const gain = mix(1, 0.8, soft);
     wheels.set(WHEEL.flat().map((v) => v * gain));
     // the sky keeps colours of its own, pale beside the tree's, and leans a little toward those of the hour
     [[[0.2, 0.3, 1], WHEEL[5], 0.22, 0.17], [[1, 0.6, 0.5], WHEEL[1], 0.2, 0.24], [[1, 0.16, 0.5], WHEEL[0], 0.4, 0.11], [[1, 1, 1], WHEEL[3], 0, 1]].forEach(([own, now, lean, light], k) => {
