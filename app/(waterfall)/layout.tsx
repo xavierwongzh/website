@@ -7,7 +7,7 @@ const title = "The Waterfall | Xavier Wong";
 const description =
   "A waterfall made of points of light between two flowering cliffs. Hold back the water with your hand and the koi will climb it. Some of them make it over the top.";
 // a night shot with a jade dragon over the falls, shown when the /waterfall link is shared
-const image = { url: "/waterfall-og.jpg", width: 1200, height: 630, alt: "The Waterfall: a glowing blue waterfall between two flowering cliffs, koi in the pool and a jade dragon reaching for the moon" };
+const image = { url: "/waterfall-og.jpg", width: 1200, height: 630, alt: "The Waterfall: a glowing blue waterfall between two flowering cliffs, koi in the pool and a jade dragon winding down past the moon" };
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

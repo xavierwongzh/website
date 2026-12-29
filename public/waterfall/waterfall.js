@@ -51,7 +51,7 @@
     return {
       tall, half, bottom, top: bottom + height, falls, lip, eye: [0, mix(4.8, 5.4, tall), D],
       pearl: [falls * 0.16, lip + mix(2.9, 3.0, tall), -1.2], pearlSize: mix(0.72, 0.62, tall),
-      hand: mix(1.15, 0.92, tall), koi: mix(1.6, 1.5, tall), dragon: mix(0.43, 0.33, tall), long: mix(16.5, 14, tall),
+      hand: mix(0.66, 0.74, tall), koi: mix(1.6, 1.5, tall), dragon: mix(0.43, 0.33, tall), long: mix(16.5, 14, tall),
       drops: Math.round(mix(26000, 15000, tall)),
       px: H / height,                               // css pixels to a unit, on the plane of the falls
     };
@@ -203,7 +203,9 @@
       const nx = 90, ny = 44, at = (i, j) => { const u = i / nx, y1 = rim(s * (falls + 0.4 + u * u * (wide - falls))), y = mix(-0.6, y1, j / ny), x = s * mix(gorge(y, s), wide * 1.05, Math.pow(u, 1.5)); return [x, Math.min(y, rim(x)), rockZ(x, Math.min(y, rim(x))) - 0.07]; };
       for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) quad(at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1));
     }
-    quad([-falls - 0.9, -0.4, -0.75], [falls + 0.9, -0.4, -0.75], [-falls - 0.9, lip - 0.1, -0.75], [falls + 0.9, lip - 0.1, -0.75]);
+    // its top edge lines up, as seen from the eye, with the edge the water comes over
+    const brink = V.eye[1] + (lip - 0.04 - V.eye[1]) * (D + 0.75) / D;
+    quad([-falls - 0.9, -0.4, -0.75], [falls + 0.9, -0.4, -0.75], [-falls - 0.9, brink, -0.75], [falls + 0.9, brink, -0.75]);
     wall = new Float32Array(tri);
   }
 
@@ -332,7 +334,7 @@
 
   /* ── shaders ──────────────────────────────────────────────────────── */
 
-  const NODES = 64, KOI = 7, DRAGONS = 2, BEINGS = KOI + DRAGONS + 1;  // the last one is the old carving in the rock
+  const NODES = 64, KOI = 7, DRAGONS = 2, BEINGS = KOI + DRAGONS;
   const STONES = 8, RINGS = 8;
 
   const GLSL_TOP = `#version 300 es
@@ -372,7 +374,7 @@
           float r = s.z * (1.0 + 0.16 * aM.w * aM.w * aM.w); vec2 d = vP.xy - s.xy; float l = length(d);
           if (l < r) {
             vec2 n = l > 0.001 ? d / l : vec2(0.0, 1.0); vP.xy = s.xy + n * r;
-            float into = dot(vV.xy - uPush[k], n); if (into < 0.0) { vV.xy -= n * into * 1.12; vM.y = min(1.0, vM.y + 0.5 + 0.25 * min(1.0, -into)); }
+            float into = dot(vV.xy - uPush[k], n); if (into < 0.0) { vV.xy -= n * into * 1.12; vM.y = min(1.0, vM.y + 0.5 + 0.25 * min(1.0, -into)); vV.y = min(vV.y, 0.15); }
             // whatever lands on the very top has to choose a side
             vV.x += (abs(n.x) < 0.35 ? (n.x + (aM.w - 0.5) * 0.5 > 0.0 ? 1.0 : -1.0) * 5.0 : sign(n.x) * 0.8) * uDt;
           }
@@ -460,7 +462,7 @@
   // way its back faces, and the third how it is feeling: stroke, wave, size, pattern; light, looseness, length; its colours.
   const BEING_VS = `${GLSL_TOP} ${GLSL_VIEW}
     in vec4 aP; in vec4 aN; in vec4 aB;   // aP: along, forward, up, side; aN: facing, size; aB: tone, light, flex, phase
-    uniform sampler2D uSpine; uniform int uRow; uniform float uHull; uniform vec4 uLook; uniform vec3 uLamp;
+    uniform sampler2D uSpine; uniform int uRow; uniform float uHull; uniform vec3 uLamp;
     out vec3 vC; flat out float vGone;
     vec4 data(int row, int x) { return texelFetch(uSpine, ivec2(clamp(x, 0, ${NODES - 1}), row), 0); }
     void main() {
@@ -503,8 +505,6 @@
       }
       if (tone == 4) ink = vec3(1.0, 0.95, 0.8);
       light *= b.x * (1.0 - gone) * (1.0 + 2.0 * gone);
-      // the carving behind the water shows only where a hand holds the water off it
-      if (uLook.w > 0.0) { vec2 h = p.xy - uLook.xy; float lit = exp(-dot(h, h) / (uLook.z * uLook.z * 1.5)) + 0.75 * smoothstep(uLook.z, uLook.z * 0.5, abs(h.x)) * smoothstep(0.3, -0.3, h.y); light *= lit * uLook.w * (0.75 + 0.25 * sin(uTime * 3.0 + own * 9.0)); if (light < 0.01) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } }
       vC = ink * light; gl_PointSize = max(1.0, aN.w * uDot * 2.0 * mix(1.0, 0.92, float(koi)) * clamp(${D.toFixed(1)} / gl_Position.w, 0.8, 1.6) * (1.0 - 0.4 * gone));
     }`;
   const BEING_FS = `${GLSL_TOP} in vec3 vC; flat in float vGone; uniform float uHull; uniform vec3 uFill; out vec4 o;
@@ -616,20 +616,23 @@
   let ringAt = 0;
   function ring(x, z, strength) { rings.set([x, z, 0, strength], ringAt * 4); ringAt = (ringAt + 1) % RINGS; }
   // Two hands at most. A mouse opens the water just by being there and wider when pressed; a finger while it is down.
-  const hands = [0, 1].map(() => ({ id: null, x: 0, y: -9, tx: 0, ty: -9, vx: 0, vy: 0, r: 0, want: 0, held: 0 }));
+  const hands = [0, 1].map(() => ({ id: null, x: 0, y: -9, tx: 0, ty: -9, vx: 0, vy: 0, r: 0, gap: -9, want: 0, held: 0 }));
   let food = null;   // where the pool was last touched; koi come to look
   function moveHands(dt) {
     hands.forEach((h, i) => {
       const k = 1 - Math.exp(-dt * 16), ox = h.x, oy = h.y; if (h.r < 0.05) { h.x = h.tx; h.y = h.ty; } else { h.x += (h.tx - h.x) * k; h.y += (h.ty - h.y) * k; }
       h.vx = clamp((h.x - ox) / Math.max(dt, 0.004), -7, 7); h.vy = clamp((h.y - oy) / Math.max(dt, 0.004), -7, 7);
-      h.r += (h.want * V.hand - h.r) * (1 - Math.exp(-dt * (h.want ? 7 : 2.2)));
-      const open = h.r > 0.12 && h.y < V.lip + 0.8 && h.y > -1 && Math.abs(h.x) < V.falls + 1;
-      h.held = open && h.want ? h.held + dt : 0; h.open = open;
-      stones.set([h.x, h.y, open ? h.r : 0, 0], i * 4); pushes.set([h.vx * 0.6, h.vy * 0.6], i * 2);
+      // Near the top the gap stays just under the edge the water comes over, and above the edge there is no water to hold.
+      const inside = h.y < V.lip + 0.1 && h.y > -1 && Math.abs(h.x) < V.falls + 0.6;
+      h.r += ((inside ? h.want * V.hand : 0) - h.r) * (1 - Math.exp(-dt * (inside && h.want ? 7 : 4)));
+      h.gap = Math.min(h.y, V.lip - h.r * 1.2 - 0.12);
+      const open = h.r > 0.1 && h.y > -1;
+      h.held = open && inside && h.want ? h.held + dt : 0; h.open = open;
+      stones.set([h.x, h.gap, open ? h.r : 0, 0], i * 4); pushes.set([h.vx * 0.5, Math.min(0, h.vy * 0.5)], i * 2);
     });
   }
   // how well a spot is sheltered: under an open hand, less the further below
-  function shelter(x, y) { let best = null; for (const h of hands) if (h.open && h.want && y < h.y - h.r * 0.3 && Math.abs(x - h.x) < h.r * 1.25) best = h; return best; }
+  function shelter(x, y) { let best = null; for (const h of hands) if (h.open && h.want && y < h.gap - h.r * 0.3 && Math.abs(x - h.x) < h.r * 1.25) best = h; return best; }
 
   /* ── the koi ──────────────────────────────────────────────────────── */
 
@@ -667,10 +670,10 @@
       if (k.state === "go" && d < 0.5) { k.state = "climb"; k.power = k.brave ? 9 : 0.62 + 0.3 * chance(); ring(p[0], p[2], 0.8); }
     } else if (k.state === "climb") {
       up = [0, 0, 1]; want = 0.5;
-      const h = shelter(p[0], p[1]), open = dragons.some((d) => !d) && !dragons.some((d) => d && d.age < 9) && !kois.some((q) => q !== k && q.last), near = hands.filter((q) => q.open && q.want && q.y > p[1]).sort((a, b) => Math.abs(a.x - p[0]) - Math.abs(b.x - p[0]))[0];
+      const h = shelter(p[0], p[1]), open = dragons.some((d) => !d) && !dragons.some((d) => d && d.age < 5) && !kois.some((q) => q !== k && q.last), near = hands.filter((q) => q.open && q.want && q.gap > p[1]).sort((a, b) => Math.abs(a.x - p[0]) - Math.abs(b.x - p[0]))[0];
       let vy, vx = Math.sin(now * 1.7 + k.phase) * 0.22;
-      if (near && Math.abs(near.x - p[0]) < 3) vx += clamp(near.x + k.slot * near.r * 0.62 - p[0], -1, 1) * 1.9;
-      if (h) { const room = h.y - h.r * (0.75 + k.rank) - p[1] + 0.12 * Math.sin(now * 1.3 + k.phase * 0.1); k.power = Math.min(k.brave ? 9 : 1, k.power + dt * 0.5); vy = clamp(room * 2.2, -1.4, 1.75); if (h.y > V.lip - 1.1 && open) vy = 1.9; }
+      if (near && Math.abs(near.x - p[0]) < 3) vx += clamp(near.x + k.slot * 0.36 - p[0], -1, 1) * 1.9;
+      if (h) { const room = h.gap - h.r * 0.75 - k.rank - p[1] + 0.12 * Math.sin(now * 1.3 + k.phase * 0.1); k.power = Math.min(k.brave ? 9 : 1, k.power + dt * 0.5); vy = clamp(room * 2.2, -1.4, 1.75); if (h.gap > V.lip - h.r * 1.2 - 0.5 && open) vy = 1.9; }
       else { k.power -= dt * 0.17; vy = k.power > 0 ? mix(0.55, 1.15, clamp(k.power, 0, 1)) + 0.35 * Math.sin(now * 2.3 + k.phase) : -1; }
       // the last stretch is one burst of strength
       if (p[1] > V.lip - 2.2 && (open || k.last)) { vy = 2.1; k.power = 9; k.last = true; } else if (p[1] > V.lip - 2.4) vy = Math.min(vy, 0);
@@ -704,12 +707,12 @@
     const free = kois.filter((k) => k.state === "swim").sort((a, b) => first(a) - first(b) || Math.hypot(a.p[0] - x, a.p[2]) - Math.hypot(b.p[0] - x, b.p[2]))[0];
     if (!free) return;
     free.state = "go"; free.brave = brave; free.to = [clamp(x, -V.falls * 0.85, V.falls * 0.85), 0, 0.5];
-    const took = kois.filter((k) => k !== free && (k.state === "climb" || k.state === "go")).map((k) => k.slot); free.slot = [0, -1, 1].find((q) => !took.includes(q)) || 0; free.rank = [0, 1.5, 0.75][(free.slot + 3) % 3];
+    const took = kois.filter((k) => k !== free && (k.state === "climb" || k.state === "go")).map((k) => k.slot); free.slot = [0, -1, 1].find((q) => !took.includes(q)) || 0; free.rank = [0, 1.9, 1.0][(free.slot + 3) % 3];
   }
   function stepAll(dt, now) {
     for (let i = 0; i < KOI; i++) stepKoi(kois[i], dt, now);
     const up = kois.filter((k) => k.state === "climb" || k.state === "go").length, busy = dragons.filter((d) => d).length;
-    const h = hands.find((q) => q.held > 0.5 && q.y > 0.4);
+    const h = hands.find((q) => q.held > 0.5 && q.gap > 0.4);
     if ((next -= dt) < 0) {
       if (h && up < 3) { call(h.x, false); next = 1.6; }
       // left alone they try too, are washed back down twice, and the third one makes it
@@ -729,14 +732,13 @@
   const dragons = [null, null];
   let risen = 0, burst = null, gust = 0, flights = 0, gold = [1, 0.6, 0.2];
   try { risen = parseInt(localStorage.getItem("waterfall-dragons"), 10) || 0; } catch { /* no memory in this browser */ }
-  // once around the pearl, down across the face of the falls, low over the pool, and away
+  // once around the pearl, one dip past the falls, and away
   function route(from, s) {
-    const [px, py] = V.pearl, h = V.half, t = V.tall, L = V.lip, r = mix(2.5, 2.2, t);
+    const [px, py] = V.pearl, h = V.half, t = V.tall, L = V.lip, r = mix(2.4, 2.1, t);
     const way = [
-      from, [from[0] + s * 0.3, from[1] + 0.9, 0.7], [px + s * r, py + 0.1, 0.8], [px, py + r * 0.68, -2.4], [px - s * r * 1.05, py - 0.2, 0.2], [px - s * 0.2, py - r * 0.95, 2.2],
-      [px + s * mix(4.6, 2.3, t), py - 1.5, 2.8], [s * h * mix(0.62, 0.62, t), L * 0.72, 3.3], [s * h * mix(0.36, 0.3, t), L * 0.42, 3.8], [-s * h * mix(0.06, 0.3, t), L * mix(0.36, 0.33, t), 3.8],
-      [-s * h * mix(0.42, 0.62, t), L * mix(0.52, 0.5, t), 3.4], [-s * h * mix(0.6, 0.45, t), L * mix(0.86, 0.72, t), 2.8], [-s * h * mix(0.42, 0.0, t), L * mix(1.2, 0.84, t), 2.4], [-s * h * mix(0.12, -0.5, t), L * mix(1.24, 1.02, t), 2],
-      [s * h * mix(0.24, 0.35, t), L + 1.5, 1.4], [s * h * mix(0.48, -0.2, t), L + 3.6, 0.6], [s * h * mix(0.3, -0.5, t), V.top + 1.5, 0], [s * h * 0.2, V.top + 6, -1], [s * h * 0.2, V.top + 14, -1],
+      from, [from[0] + s * 0.3, from[1] + 0.8, 0.7], [px + s * r, py + 0.1, 0.8], [px, py + r * 0.68, -2.4], [px - s * r * 1.05, py - 0.2, 0.4], [px - s * mix(1.4, 0.7, t), L * mix(0.94, 0.9, t), 2.4],
+      [px + s * mix(1.4, 0.5, t), L * mix(0.7, 0.68, t), 3.2], [s * h * mix(0.38, 0.52, t), L * mix(0.72, 0.7, t), 3.2], [s * h * mix(0.5, 0.62, t), L * mix(1.05, 0.98, t), 2.4],
+      [s * h * mix(0.42, 0.2, t), L + mix(3, 2.6, t), 1.2], [s * h * mix(0.3, -0.2, t), V.top + 1, 0], [s * h * 0.2, V.top + 6, -1], [s * h * 0.2, V.top + 14, -1],
     ];
     const at = through(way), pts = []; let far = 0, last = null;
     for (let i = 0; i <= 900; i++) { const p = at(i / 900); if (last) far += dist(p, last); pts.push([far, p]); last = p; }
@@ -757,20 +759,20 @@
   }
   function stepDragon(i, dt, now) {
     const g = dragons[i], row = KOI + i; if (!g) return hide(row);
-    g.age += dt; const slow = g.loose > 0 ? 0.75 : 1, speed = mix(1.6, 3.5, smooth(0, 3.5, g.age)) * slow; g.d += speed * dt;
+    g.age += dt; const slow = g.loose > 0 ? 0.75 : 1, speed = mix(2.2, 4.6, smooth(0, 2, g.age)) * slow; g.d += speed * dt;
     // the head weaves from side to side, and the body goes where the head went
     const p = along(g.way, g.d), q = along(g.way, g.d + 0.2), t = norm(add(q, p, -1)), w = Math.sin(g.d * 1.05) * 0.42 * smooth(1, 6, g.d) * mix(1, 0.7, V.tall);
     const head = add(add(p, norm(cross(t, [0, 0, 1])), w), [0, 0, 1], 0.5 * w * Math.cos(g.d * 0.5));
     const last = g.trail[g.trail.length - 1], moved = dist(head, last[1]), dir = moved > 1e-4 ? norm(add(head, last[1], -1)) : t, aim = norm(add([0, 1 - 0.75 * Math.abs(dir[1]), 0], [0, 0, 0.42 + 0.9 * Math.abs(dir[1])]));
     g.up = lerp3(g.up, aim, 1 - Math.exp(-dt * 2.2)); g.up = norm(add(g.up, dir, -dot(g.up, dir)));
     if (moved > 1e-4) g.trail.push([last[0] + moved, head, g.up.slice()]);
-    const grown = smooth(0, 3.4, g.age), long = mix(1.8, V.long, grown), end = last[0] + moved, nodes = [], ups = []; let at = g.trail.length - 1;
+    const grown = smooth(0, 2.2, g.age), long = mix(1.8, V.long, grown), end = last[0] + moved, nodes = [], ups = []; let at = g.trail.length - 1;
     for (let n = 0; n < NODES; n++) {
       const d = Math.max(g.trail[0][0], end - (n / (NODES - 1)) * long); while (at > 0 && g.trail[at - 1][0] > d) at--;
       const a = g.trail[Math.max(0, at - 1)], b = g.trail[at], f = clamp((d - a[0]) / (b[0] - a[0] || 1), 0, 1); nodes.push(lerp3(a[1], b[1], f)); ups.push(lerp3(a[2], b[2], f));
     }
     while (g.trail.length > 4 && g.trail[2][0] < end - V.long - 1) g.trail.shift();
-    if (head[1] > V.top - 1.2 && g.d > g.way.far * 0.6 || g.loose > 0) g.loose += dt * 0.3;
+    if (head[1] > V.top - 1.2 && g.d > g.way.far * 0.6 || g.loose > 0) g.loose += dt * 0.6;
     const out = smooth(1.95, 1.5, g.loose);
     put(row, nodes, ups, [[0, 0, V.dragon * mix(0.12, 1, grown), 0], [smooth(0, 0.5, g.age) * out * mix(0.1, 1, grown * grown), g.loose, 0, 0], ...g.kind.dragon.map((v) => [...v, 1])]);
     g.head = head; g.nodes = nodes;
@@ -779,19 +781,6 @@
     if (g.loose > 2) { dragons[i] = null; risen++; try { localStorage.setItem("waterfall-dragons", String(risen)); } catch { /* fine */ } addStar(); }
   }
   let starsDirty = false; function addStar() { starsDirty = true; }
-
-  // The carving: a dragon cut long ago into the rock behind the water.
-  let cut = null;
-  function carve() {
-    if (!cut) cut = carving();
-    put(BEINGS - 1, cut[0], cut[1], [[0, 0, V.dragon * 0.9, 0], [0.7, 0, 0, 0], ...[INKS[1], INKS[1], INKS[3], INKS[2], INKS[2]].map((v) => [...v, 1])]);
-  }
-  function carving() {
-    const nodes = [], ups = [], n = V.falls, L = V.lip, at = through([[-n * 0.1, L * 0.8], [n * 0.2, L * 0.92], [n * 0.6, L * 0.84], [n * 0.66, L * 0.64], [n * 0.2, L * 0.55], [-n * 0.3, L * 0.6], [-n * 0.7, L * 0.62], [-n * 0.72, L * 0.4], [-n * 0.35, L * 0.27], [n * 0.05, L * 0.34], [n * 0.45, L * 0.38], [n * 0.7, L * 0.24], [n * 0.45, L * 0.1], [n * 0.05, L * 0.1]].map((p) => [...p, -0.5]));
-    const pts = []; let far = 0; for (let i = 0; i <= 400; i++) { const p = at(i / 400); if (i) far += dist(p, pts[i - 1][1]); pts.push([far, p]); }
-    for (let i = 0; i < NODES; i++) { nodes.push(along({ pts }, (i / (NODES - 1)) * far)); ups.push([0, 0.9, 0.55]); }
-    return [nodes, ups];
-  }
 
   /* ── the day ──────────────────────────────────────────────────────── */
 
@@ -848,17 +837,16 @@
     let u = use(G.wall); gl.uniform3fv(u.uFill, dim); gl.bindVertexArray(G.rock.vao); gl.drawArrays(gl.TRIANGLES, 0, G.rock.n);
     const h = hands[0].r > hands[1].r ? hands[0] : hands[1];
     const beings = (hull) => {
-      u = use(G.being); gl.uniform1i(u.uSpine, 0); gl.uniform1f(u.uHull, hull); gl.uniform3fv(u.uFill, dim); gl.uniform3f(u.uLamp, -0.35, 0.75, 0.8); gl.uniform4f(u.uLook, 0, 0, 1, 0);
+      u = use(G.being); gl.uniform1i(u.uSpine, 0); gl.uniform1f(u.uHull, hull); gl.uniform3fv(u.uFill, dim); gl.uniform3f(u.uLamp, -0.35, 0.75, 0.8);
       const kind = hull ? gl.TRIANGLES : gl.POINTS, k = hull ? G.koiHull : G.koi, d = hull ? G.dragonHull : G.dragon;
       gl.uniform1i(u.uRow, 0); gl.bindVertexArray(k.vao); gl.drawArraysInstanced(kind, 0, k.n, KOI);
       gl.bindVertexArray(d.vao); if (flying) { gl.uniform1i(u.uRow, KOI); gl.drawArraysInstanced(kind, 0, d.n, DRAGONS); }
-      if (!hull && h.open) { gl.uniform1i(u.uRow, BEINGS - 1); gl.uniform4f(u.uLook, h.x, h.y, h.r, smooth(0.2, 0.9, h.r / V.hand) * 0.8); gl.drawArraysInstanced(kind, 0, d.n, 1); }
     };
     beings(1);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
     u = use(G.still); gl.uniform4fv(u.uRing, rings); gl.uniform1f(u.uStars, INKS[15]); gl.uniform1f(u.uTurn, time * 0.12); gl.uniform1f(u.uPx, V.px);
     gl.uniform4f(u.uPearl, ...V.pearl, 0.95); const g = dragons.find((d) => d && d.head), low = g ? smooth(9, 3.2, g.head[1]) * (g.loose ? 0 : 1) : 0;
-    gl.uniform3f(u.uGlow, g ? g.nodes[12][0] : 0, V.pearlSize, low); gl.uniform2f(u.uHand, h.x, h.y); gl.uniform1f(u.uBright, h.open ? h.r / V.hand : 0); gl.uniform1f(u.uReach, V.hand);
+    gl.uniform3f(u.uGlow, g ? g.nodes[12][0] : 0, V.pearlSize, low); gl.uniform2f(u.uHand, h.x, h.gap); gl.uniform1f(u.uBright, h.open ? h.r / V.hand : 0); gl.uniform1f(u.uReach, V.hand);
     const near = [0, 0, 0, 0, 0, 0, 0, 0]; if (g) [6, 26].forEach((n, i) => { const q = g.nodes[n]; near.splice(i * 4, 4, q[0], q[1], smooth(0, 3, g.age) * (g.loose ? 0 : 1), 0); }); gl.uniform4fv(u.uShade, near);
     gl.bindVertexArray(G.points.vao); gl.drawArrays(gl.POINTS, 0, G.points.n);
     u = use(G.drop); gl.uniform2f(u.uView, canvas.width / 2, canvas.height / 2); gl.uniform1f(u.uDragon, g ? 1 : 0);
@@ -951,7 +939,6 @@
     if (last) watchSpeed(now - last);
     last = now; stepClock(now, dt); hues(); advance(dt);
     if (starsDirty) { starsDirty = false; buildScene(); drop(G.points); G.points = mesh(still, [3, 4, 3]); }
-    if (hands[0].open || hands[1].open) carve();
     flow(dt); draw();
   }
 
@@ -968,7 +955,7 @@
   function resize() {
     DPR = Math.min(2, window.devicePixelRatio || 1); W = window.innerWidth; H = window.innerHeight; fit();
     V = layout(); LONG = V.long / V.dragon; dragonModel = buildDragon(mix(1, 0.85, V.tall)); buildScene();
-    kois = Array.from({ length: KOI }, (_, i) => newKoi(i, false)); dragons.fill(null); burst = null; cut = null;
+    kois = Array.from({ length: KOI }, (_, i) => newKoi(i, false)); dragons.fill(null); burst = null;
     hues(); upload(); makeTargets();
   }
   setupGL(); resize();
