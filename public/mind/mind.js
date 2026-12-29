@@ -1,5 +1,5 @@
 /* The Mind: a massive tree made only of thin lines, thousands of nerve fibres that run from the roots up the trunk and out to
-   the tips of a few signals on their way up, a light letting go now and then, jellyfish in the dark, and one small person looking up at it. */
+   the tips of a few signals on their way up, a light letting go now and then, jellyfish in the dark, the Milky Way far behind it all, and one small person looking up at it. */
 (function () {
   "use strict";
 
@@ -52,6 +52,9 @@
       size: 0.95, ground: bottom + 0.205 * height,
       lines: Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), Math.round(mix(9000, 4600, smooth(1100, 420, W)))),
       links: 0,
+      // the Milky Way: where its heart is, its slope, and how large it is drawn. It rises from beside the person and passes
+      // behind the trunk, over the roots and under the crown
+      band: [half * mix(-0.15, -0.3, tall), mix(0.95, 1.05, tall), mix(0.27, 0.62, tall)], sky: mix(1, 0.66, tall),
       points: W < 700 ? 76 : 100,                   // points along each line
     };
   }
@@ -319,7 +322,7 @@
   const LINE_VS = `#version 300 es
     ${GLSL_LINES}
     uniform vec2 uView; uniform float uWidth;
-    out vec3 vC; out float vV;
+    out vec3 vC; out float vV, vA;
     void main() {
       int line = gl_InstanceID, k = gl_VertexID >> 1; float side = float(gl_VertexID & 1) * 2.0 - 1.0;
       vec4 here = at(line, k); vec3 p = here.xyz, a = at(line, k - 1).xyz, b = at(line, k + 1).xyz;
@@ -333,13 +336,13 @@
       float light = quiet * 0.9;
       if (fires(line)) { float h = signal(line) - s; light += h > 0.0 ? 1.5 * exp(-h * 26.0) : 1.5 * exp(h * 400.0); }
       float root = smoothstep(0.0, 0.16, s);  // the roots fade away toward their ends
-      vC = colour(line) * light * depth(p.z) * mix(0.05, 1.0, root);
+      vC = colour(line) * light * depth(p.z) * mix(0.05, 1.0, root); vA = root;
     }`;
   const LINE_FS = `#version 300 es
-    precision highp float; in vec3 vC; in float vV; out vec4 o;
+    precision highp float; in vec3 vC; in float vV, vA; out vec4 o;
     // a bright thread down the middle with a dark edge either side; the edge hides what is behind, so lines that
     // lie thick together still read as separate lines, near ones over far ones
-    void main() { float a = smoothstep(0.92, 0.18, abs(vV)); o = vec4(vC * a, 1.0); }`;
+    void main() { float a = smoothstep(0.92, 0.18, abs(vV)); o = vec4(vC * a, vA); }`;
 
   // Jellyfish. The bell is a thin glassy skin: clear in the middle, bright where it curves away, ribbed toward a scalloped
   // rim, with a smaller bell and its four petals glowing inside. Everything that trails from it is the same thin line as
@@ -397,17 +400,17 @@
   // The skin: two bells to each jellyfish, the outer one and the one inside it, as strips from crown to rim.
   const SKIN_VS = `#version 300 es
     ${GLSL_LINES} ${GLSL_JELLY}
-    out vec3 vN, vP; out vec2 vAt; flat out vec3 vC, vC2; flat out float vIn;
+    out vec3 vN, vP; out vec2 vAt; flat out vec3 vC, vC2; flat out float vIn, vThick;
     void main() {
       int j = gl_InstanceID / ${SKIN_ROUND * 2}, q = gl_InstanceID % ${SKIN_ROUND * 2}; bool inner = q < ${SKIN_ROUND};
       float a = float(q % ${SKIN_ROUND} + (gl_VertexID & 1)) / ${SKIN_ROUND.toFixed(1)} * ${TAU}, s = float(gl_VertexID >> 1) / ${SKIN_DOWN.toFixed(1)}, h = uSwim[j].x - (inner ? 0.05 : 0.0), top = inner ? 0.86 : 1.0;
       vec3 size = inner ? vec3(0.7, 0.62, 0.7) : vec3(1.0), p = bell(a, s * top, h) * size, u = bell(a + 0.02, max(s, 0.03) * top, h) * size - bell(a - 0.02, max(s, 0.03) * top, h) * size, v = bell(a, (max(s, 0.03) + 0.02) * top, h) * size - bell(a, (max(s, 0.03) - 0.02) * top, h) * size;
-      vN = lean(j, cross(u, v)) * -1.0; vP = uJelly[j].xyz + lean(j, p) * uJelly[j].w; vAt = vec2(a, s); vIn = inner ? 1.0 : 0.0;
+      vN = lean(j, cross(u, v)) * -1.0; vP = uJelly[j].xyz + lean(j, p) * uJelly[j].w; vAt = vec2(a, s); vIn = inner ? 1.0 : 0.0; vThick = 0.42 * min(uSwim[j].y * 2.0, 1.0);
       vC = wheel(uSwim[j].z + (inner ? 0.07 : 0.0)) * uSwim[j].y; vC2 = wheel(uSwim[j].z + 0.17) * uSwim[j].y;
       gl_Position = place(vP);
     }`;
   const SKIN_FS = `#version 300 es
-    precision highp float; in vec3 vN, vP; in vec2 vAt; flat in vec3 vC, vC2; flat in float vIn; uniform vec3 uEye; out vec4 o;
+    precision highp float; in vec3 vN, vP; in vec2 vAt; flat in vec3 vC, vC2; flat in float vIn, vThick; uniform vec3 uEye; out vec4 o;
     void main() {
       vec3 n = vN / max(length(vN), 1e-6), v = normalize(uEye - vP); float f = dot(n, v), s = vAt.y, a = vAt.x, near = f > 0.0 ? 1.0 : 0.4, edge = pow(max(1.0 - abs(f), 0.0), 2.6) * smoothstep(0.0, 0.24, abs(f));
       vec3 c;
@@ -425,14 +428,15 @@
         vec3 l = normalize(vec3(0.5, 0.75, 0.55)); float shine = f > 0.0 ? pow(max(dot(n, normalize(l + v)), 0.0), 46.0) : 0.0;
         c += (vC * 0.5 + vec3(0.35) * max(vC.r, max(vC.g, vC.b))) * shine * 0.9;
       }
-      o = vec4(max(c * near, 0.0), 0.0);
+      o = vec4(max(c * near, 0.0), vThick);  // it is thick enough to hide the stars behind it
     }`;
 
   // Points of light: 0 tips of the lines, 1 slow signals, 2 motes in the air, 3 dashes, each a string of 80 that dwindles behind
-  // the first, 4 lights that have let go of a tip, each a string of 20.
+  // the first, 4 lights that have let go of a tip, each a string of 20,
+  // 5 a shooting star, far behind the tree, a string of 90.
   const DOT_VS = `#version 300 es
     ${GLSL_LINES}
-    uniform int uKind; uniform float uScale; uniform vec3 uRoom; uniform vec4 uFrom[${FALLS}], uTo[${FALLS}];
+    uniform int uKind; uniform float uScale; uniform vec3 uRoom; uniform vec4 uFrom[${FALLS}], uTo[${FALLS}], uShoot; uniform float uShot;
     out vec3 vC;
     void main() {
       int i = gl_VertexID; float r = hash(float(i) + 0.9), size = 1.0, light = 1.0; vec3 p, c;
@@ -447,6 +451,10 @@
         c = wheel(a.x * uHue.x - a.y * uHue.y - uTime * 0.012);
         light = a.w < 0.0 || s < 0.0 || s > 1.0 ? 0.0 : (i % 20 == 0 ? 1.3 : 0.34 * pow(1.0 - back, 1.6)) * smoothstep(0.0, 0.03, a.w) * (0.85 + 0.15 * sin(uTime * 3.0 + a.x)); size = 3.7 - 2.2 * back;
         vC = c * light; gl_Position = place(p); gl_PointSize = size * uScale * 2.0; if (light <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+      } else if (uKind == 5) {
+        float back = float(i) / 90.0, s = uShot - back * 0.4; light = s < 0.0 || s > 1.0 ? 0.0 : (i == 0 ? 0.8 : 0.3 * (1.0 - back) * (1.0 - back)) * smoothstep(0.0, 0.2, uShot) * smoothstep(1.4, 0.7, uShot);
+        vC = vec3(0.75, 0.86, 1.0) * light; gl_Position = place(uEye + (vec3(uShoot.xy + uShoot.zw * s, 0.0) - uEye) * 1.5); gl_PointSize = (2.6 - 1.6 * back) * uScale * 2.0; if (light <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
       } else if (uKind != 2) {
         bool dash = uKind == 3; vec4 q = dash ? uDash[i / 80] : vec4(0.0); float back = float(i % 80) / 80.0; if (dash) i = int(q.x);
@@ -485,6 +493,60 @@
       o = vec4(col * t.a, t.a);
     }`;
 
+  // The Milky Way, painted once for each size of window into a picture of its own. Its four channels are kinds of light, not
+  // colours: the haze of far stars, the warm heart, the glowing gas, and the stars themselves. The hour gives each its colour
+  // when the picture is laid behind the tree. Kept as square roots, so that the faintest light still has steps enough.
+  // uBand: where the heart of the band is and the way it runs; uSize: how large the whole of it is drawn.
+  const GLSL_BAND = `
+    uniform vec4 uBand, uRoom; uniform float uSize;
+    vec2 hash2(vec2 p) { vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = p - i; f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+      return mix(mix(hash2(i).x, hash2(i + vec2(1.0, 0.0)).x, f.x), mix(hash2(i + vec2(0.0, 1.0)).x, hash2(i + 1.0).x, f.x), f.y);
+    }
+    float cloud(vec2 p, int n) { float v = 0.0, a = 0.5, t = 0.0; for (int i = 0; i < n; i++) { v += a * noise(p); t += a; a *= 0.55; p = mat2(1.62, 1.18, -1.18, 1.62) * p + 17.3; } return v / t; }
+    vec2 spot(vec2 uv) { return (uRoom.xy + uv * uRoom.zw - uBand.xy) / uSize; }
+    // along the band from its heart, and across it, in widths of the band; it wavers a little
+    vec2 along(vec2 w) { float x = dot(w, uBand.zw), y = dot(w, vec2(-uBand.w, uBand.z)); return vec2(x, (y + 0.7 * (noise(vec2(x * 0.28 + 5.0, 2.0)) - 0.5)) / (1.5 + 0.65 * exp(-x * x * 0.09))); }
+    // the dark dust in front of it: a torn rift down the middle, drawn out along the band, with fingers reaching off it
+    float dust(vec2 w, vec2 b) {
+      vec2 q = vec2(b.x * 0.5, b.y * 1.15); q += 0.55 * (vec2(cloud(q * 1.3 + 3.0, 5), cloud(q * 1.3 + 41.0, 5)) - 0.5);
+      float y = b.y - 0.1 + 0.5 * (noise(vec2(b.x * 0.45, 11.0)) - 0.5), rift = exp(-y * y * 13.0);
+      return smoothstep(0.54 - 0.28 * rift, 0.8 - 0.2 * rift, cloud(q * 2.6 + 9.0, 7)) * exp(-b.y * b.y * 0.8);
+    }
+    // how thick the far stars are
+    float crowd(vec2 w, vec2 b, float d) {
+      float y2 = b.y * b.y, far = b.x * b.x, billow = cloud(vec2(b.x * 0.75, b.y * 1.5) + 1.2 * cloud(w * 0.6 + 8.0, 4) + 20.0, 6);
+      return (0.8 * exp(-y2 * 3.0) + 0.2 * exp(-y2 * 0.9)) * (0.3 + 0.7 * exp(-far * 0.03)) * (0.08 + 1.5 * smoothstep(0.32, 0.72, billow)) * (1.0 - 0.95 * d);
+    }`;
+  const SKY_FS = `#version 300 es
+    precision highp float; in vec2 vUv; uniform float uScale; out vec4 o; ${GLSL_BAND}
+    void main() {
+      vec2 w = spot(vUv), b = along(w); float y2 = b.y * b.y, far = b.x * b.x, d = dust(w, b), fine = cloud(w * 3.4 + 60.0, 6);
+      fine = smoothstep(0.15, 0.85, fine);
+      float heart = (0.75 * exp(-far * 0.16 - y2 * 6.0) + 0.6 * exp(-far * 0.5 - y2 * 9.0)) * (0.35 + 1.2 * fine) * (1.0 - 0.93 * d), all = crowd(w, b, d);
+      float haze = all * (0.35 + fine) * (1.0 - 0.4 * min(heart, 1.0));
+      // stars too many to tell apart, a grain in the light
+      float grain = hash2(gl_FragCoord.xy + 500.0).x; grain *= grain; grain *= grain; grain *= grain; grain *= grain * grain * (0.9 * min(all, 1.0) + 0.5 * heart) * clamp(uScale * 0.5, 0.45, 1.0);
+      float gas = smoothstep(0.6, 0.85, cloud(w * 1.5 + 0.8 * fine + 90.0, 6)) * exp(-y2 * 2.2) * (1.0 - 0.6 * d);
+      vec3 c = sqrt(max(vec3(haze, heart, gas), 0.0)) + (hash2(gl_FragCoord.xy).x - 0.5) / 255.0;
+      o = vec4(c, sqrt(max(grain, 0.0)));
+    }`;
+  // The stars, thickest along the band and thinned where the dust is. A few are bright enough to have a little halo.
+  const STAR_VS = `#version 300 es
+    precision highp float; uniform float uScale; out float vL; flat out float vHalo; ${GLSL_BAND}
+    void main() {
+      float i = float(gl_VertexID); vec2 a = hash2(vec2(i, 7.0)), c = hash2(vec2(i, 31.0)), e = hash2(vec2(i, 77.0)), w = spot(a);
+      bool band = e.y < 0.9;
+      if (band) { float x = (a.x - 0.5) * 40.0, y = (a.y + c.y + e.x - 1.5) * 3.0; w = uBand.zw * x + vec2(-uBand.w, uBand.z) * y; }
+      vec2 b = along(w); float d = dust(w, b), m = c.x * c.x; m *= m; m *= m; m *= m; vHalo = step(0.985, c.x);
+      vL = band ? (0.05 + 0.8 * min(crowd(w, b, d) + 0.5 * exp(-b.x * b.x * 0.13 - b.y * b.y * 5.0) * (1.0 - d), 1.0)) * (0.25 + 0.75 * e.x * e.x) + 0.6 * m : (0.1 + 0.25 * e.x * e.x + 0.75 * m) * (1.0 - 0.8 * d);
+      gl_Position = vec4((w * uSize + uBand.xy - uRoom.xy) / uRoom.zw * 2.0 - 1.0, 0.0, 1.0); gl_PointSize = max(1.0, uScale * (0.8 + 0.4 * e.x + 1.1 * m + 5.0 * vHalo * m));
+    }`;
+  const STAR_FS = `#version 300 es
+    precision highp float; in float vL; flat in float vHalo; out vec4 o;
+    void main() { float d = length(gl_PointCoord - 0.5) * 2.0, g = max(0.0, 1.0 - d); o = vec4(0.0, 0.0, 0.0, vL * (vHalo > 0.5 ? smoothstep(0.42, 0.12, d) + 0.3 * g * g : smoothstep(1.0, 0.3, d))); }`;
+
   const FULL_VS = `#version 300 es
     out vec2 vUv; void main() { vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1); vUv = q * 2.0; gl_Position = vec4(q * 4.0 - 1.0, 0.0, 1.0); }`;
   const BLUR_FS = `#version 300 es
@@ -493,7 +555,7 @@
     vec3 tap(vec2 d) { vec3 c = min(max(texture(uTex, vUv + d * uStep).rgb, 0.0), 64.0); return uCut > 0.0 ? c * smoothstep(uCut * 0.4, uCut * 1.6, max(c.r, max(c.g, c.b))) : c; }
     void main() { o = vec4(tap(vec2(0.0)) * 0.227 + (tap(vec2(1.385)) + tap(vec2(-1.385))) * 0.316 + (tap(vec2(3.231)) + tap(vec2(-3.231))) * 0.0703, 1.0); }`;
   const FINAL_FS = `#version 300 es
-    precision highp float; in vec2 vUv; uniform sampler2D uTex, uNear, uFar; uniform vec4 uFloor, uRoom, uRing[${FALLS}]; uniform float uTime; out vec4 o;
+    precision highp float; in vec2 vUv; uniform sampler2D uTex, uNear, uFar, uSkyTex; uniform vec3 uSkyLight[4]; uniform vec4 uFloor, uRoom, uRing[${FALLS}]; uniform float uTime; out vec4 o;
     ${GLSL_WHEEL}
     // The dark mirror the person stands on. The crown is far too high to show in it, so its picture is squeezed into the
     // strip below their feet, smeared downward as on wet ground, and gone before it gets to the roots.
@@ -522,8 +584,16 @@
       }
       return c / 7.0 * near * (0.75 + 0.25 * ripple + 0.5 * shake) + rings;
     }
+    // The sky is behind everything, and gives way to the floor where there is one.
+    vec3 sky(float hidden) {
+      vec2 w = uRoom.xy + vUv * uRoom.zw; float down = uFloor.x - w.y;
+      vec4 s = texture(uSkyTex, vUv); s *= s; s.a *= 1.0 + 0.35 * sin(w.x * 23.0 + uTime * 0.7) * sin(w.y * 19.0 - uTime * 0.5);  // the faintest twinkle
+      vec3 c = uSkyLight[0] * s.r + uSkyLight[1] * s.g + uSkyLight[2] * s.b + mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.86, 0.7), 0.5 + 0.5 * sin(w.x * 7.0) * sin(w.y * 9.0)) * uSkyLight[3] * s.a;
+      return c * (1.0 - hidden) * (1.0 - smoothstep(uFloor.w, uFloor.z, w.x + 0.25 * down) * smoothstep(-0.5, 0.15, down));
+    }
     void main() {
-      vec3 c = min(max(texture(uTex, vUv).rgb, 0.0), 64.0) + texture(uNear, vUv).rgb * 0.75 + texture(uFar, vUv).rgb * 0.45 + floorLight() * 0.9;
+      vec4 near = texture(uTex, vUv);
+      vec3 c = min(max(near.rgb, 0.0), 64.0) + sky(clamp(near.a, 0.0, 1.0)) + texture(uNear, vUv).rgb * 0.75 + texture(uFar, vUv).rgb * 0.45 + floorLight() * 0.9;
       // where many lines meet the light turns hot, toward a pale tint of its colour
       float m = max(c.r, max(c.g, c.b)); c = mix(c, vec3(m), smoothstep(1.0, 6.0, m) * 0.5);
       c = 1.0 - exp(-c * 1.5); c = pow(c, vec3(1.0 / 1.65));
@@ -548,7 +618,7 @@
   function setupGL() {
     // Half-float colour keeps the lights from clipping; without it plain colour still works.
     const hdr = gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float");
-    G = { hdr, line: program(LINE_VS, LINE_FS), dot: program(DOT_VS, DOT_FS), jelly: program(JELLY_VS, JELLY_FS), skin: program(SKIN_VS, SKIN_FS), person: program(PERSON_VS, PERSON_FS), blur: program(FULL_VS, BLUR_FS), final: program(FULL_VS, FINAL_FS) };
+    G = { hdr, line: program(LINE_VS, LINE_FS), dot: program(DOT_VS, DOT_FS), jelly: program(JELLY_VS, JELLY_FS), skin: program(SKIN_VS, SKIN_FS), person: program(PERSON_VS, PERSON_FS), blur: program(FULL_VS, BLUR_FS), sky: program(FULL_VS, SKY_FS), star: program(STAR_VS, STAR_FS), final: program(FULL_VS, FINAL_FS) };
     G.empty = gl.createVertexArray();
     G.lines = gl.createTexture(); G.targets = null;
     G.me = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, G.me);
@@ -582,6 +652,22 @@
     G.targets = [target(w, h), s(1), s(2), s(2), s(4), s(4), s(8), s(8)];
     G.depth = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, G.depth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
     gl.bindFramebuffer(gl.FRAMEBUFFER, G.targets[0].fb); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, G.depth);
+    paintSky(w, h);
+  }
+
+  function paintSky(w, h) {
+    if (G.sky.tex) { gl.deleteFramebuffer(G.sky.fb); gl.deleteTexture(G.sky.tex); }
+    G.sky.tex = gl.createTexture(); G.sky.fb = gl.createFramebuffer();
+    gl.bindTexture(gl.TEXTURE_2D, G.sky.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, G.sky.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, G.sky.tex, 0);
+    gl.viewport(0, 0, w, h); gl.bindVertexArray(G.empty); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+    const [x, y, a] = V.band;
+    for (const { p, u } of [G.sky, G.star]) {
+      gl.useProgram(p); gl.uniform4f(u.uBand, x, y, Math.cos(a), Math.sin(a)); gl.uniform1f(u.uSize, V.sky); gl.uniform1f(u.uScale, DPR); gl.uniform4f(u.uRoom, -V.half, V.bottom, 2 * V.half, V.top - V.bottom);
+    }
+    gl.useProgram(G.sky.p); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.useProgram(G.star.p); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.drawArrays(gl.POINTS, 0, Math.round(Math.min(90000, W * H * 0.06))); gl.disable(gl.BLEND);
   }
 
   /* ── frame ────────────────────────────────────────────────────────── */
@@ -670,8 +756,19 @@
     });
   }
 
+  // Once in a while a shooting star crosses the dark between the person and the trunk. Where it starts and how it runs, and how far it has got.
+  const shoot = new Float32Array(4);
+  let shot = -1, rest = 9;
+  function streak(dt) {
+    if (shot >= 0 && (shot += dt / 0.95) > 1.4) shot = -1;
+    if ((rest -= dt) > 0 || reduced.matches) return;
+    const side = Math.random() < 0.5 ? -1 : 1, gap = V.trunk - V.person, run = gap * mix(0.45, 0.6, Math.random());
+    shoot.set([V.person + gap * 0.5 - side * run * 0.5 + (Math.random() - 0.5) * gap * 0.2, V.crown - mix(1.0, 1.9, Math.random()), side * run, -run * mix(0.25, 0.45, Math.random())]);
+    shot = 0; rest = 25 + Math.random() * 30;
+  }
+
   function step(dt) {
-    sink(dt);
+    sink(dt); streak(dt);
     for (let k = 0; k < dashes.length; k += 4) {
       if (dashes[k] < 0) continue;
       dashes[k + 1] += dt * mix(0.35, 0.95, smooth(0, 0.4, dashes[k + 1] - dashes[k + 2]));
@@ -688,7 +785,7 @@
   const DAWN = [[1, 0.16, 0.36], [1, 0.42, 0.2], [1, 0.68, 0.28], [0.2, 0.8, 0.66], [0.2, 0.5, 1], [0.74, 0.3, 1]];
   const HOURS = [[0, FULL], [1.5, DREAM], [4.5, DREAM], [6.5, DAWN], [8.5, FULL], [16.5, FULL], [18.8, DUSK], [20.5, FULL], [24, FULL]];
   let WHEEL = FULL;
-  const wheels = new Float32Array(18), asked = parseFloat(params.get("hour"));
+  const wheels = new Float32Array(18), skyLight = new Float32Array(12), asked = parseFloat(params.get("hour"));
   const nowHour = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; };
   let live = !(asked >= 0 && asked < 24), hour = live ? nowHour() : asked;
   function hues() {
@@ -697,6 +794,10 @@
     const f = smooth(HOURS[i][0], HOURS[i + 1][0], h);
     WHEEL = HOURS[i][1].map((c, k) => c.map((v, q) => mix(v, HOURS[i + 1][1][k][q], f)));
     wheels.set(WHEEL.flat());
+    // the sky keeps colours of its own, pale beside the tree's, and leans a little toward those of the hour
+    [[[0.2, 0.3, 1], WHEEL[5], 0.22, 0.17], [[1, 0.6, 0.5], WHEEL[1], 0.2, 0.24], [[1, 0.16, 0.5], WHEEL[0], 0.4, 0.11], [[1, 1, 1], WHEEL[3], 0, 1]].forEach(([own, now, lean, light], k) => {
+      for (let c = 0; c < 3; c++) skyLight[k * 3 + c] = mix(own[c], now[c], lean) * light;
+    });
   }
   // the light on the person takes the colour of the crown above, worked out here as in the shader's wheel
   function wheel(h) { h = (h - Math.floor(h)) * 6; const i = Math.floor(h) % 6, f = smooth(0, 1, h - Math.floor(h)); return [0, 1, 2].map((c) => mix(WHEEL[i][c], WHEEL[(i + 1) % 6][c], f)); }
@@ -732,12 +833,12 @@
     gl.uniform4fv(u.uJelly, jelly); gl.uniform4fv(u.uSwim, swim);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (SKIN_DOWN + 1) * 2, JELLIES * SKIN_ROUND * 2);
     u = bind(G.dot, time);
-    gl.uniform1f(u.uScale, DPR); gl.uniform3f(u.uRoom, V.half, V.top, V.bottom); gl.uniform4fv(u.uFrom, from); gl.uniform4fv(u.uTo, to);
-    [V.lines * share, V.lines * share, W < 700 ? 70 : 170, DASHES * 80, FALLS * 20].forEach((n, kind) => {
+    gl.uniform1f(u.uScale, DPR); gl.uniform3f(u.uRoom, V.half, V.top, V.bottom); gl.uniform4fv(u.uFrom, from); gl.uniform4fv(u.uTo, to); gl.uniform4fv(u.uShoot, shoot); gl.uniform1f(u.uShot, shot);
+    [V.lines * share, V.lines * share, W < 700 ? 70 : 170, DASHES * 80, FALLS * 20, shot < 0 ? 0 : 90].forEach((n, kind) => {
       if (kind === 3) gl.disable(gl.DEPTH_TEST);  // a dash shows through the lines in front of it
+      if (kind === 5) gl.enable(gl.DEPTH_TEST);
       gl.uniform1i(u.uKind, kind); gl.drawArrays(gl.POINTS, 0, Math.round(n));
     });
-    gl.enable(gl.DEPTH_TEST);
     // the person, with a faint reflection to stand on
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     for (const mirror of [1, 0]) {
@@ -758,8 +859,8 @@
     pass(b, a4, 0.6, 0, 0); pass(a4, b4, 0, 1, 0); pass(b4, a8, 0.6, 0, 0); pass(a8, b8, 0, 1, 0); pass(b8, a8, 1.8, 0, 0); pass(a8, b8, 0, 1.8, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
     gl.useProgram(G.final.p);
-    [[full, "uTex"], [b, "uNear"], [b8, "uFar"]].forEach(([t, name], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.uniform1i(G.final.u[name], i); });
-    u = G.final.u; gl.uniform4fv(u.uRing, ring); gl.uniform3fv(u.uWheel, wheels);
+    [[full, "uTex"], [b, "uNear"], [b8, "uFar"], [G.sky, "uSkyTex"]].forEach(([t, name], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.uniform1i(G.final.u[name], i); });
+    u = G.final.u; gl.uniform4fv(u.uRing, ring); gl.uniform3fv(u.uWheel, wheels); gl.uniform3fv(u.uSkyLight, skyLight);
     gl.uniform4f(u.uRoom, -V.half, V.bottom, 2 * V.half, V.top - V.bottom); gl.uniform1f(u.uTime, time);
     // height of its far edge, how much empty dark the picture skips, and where along x it starts and finishes fading out
     const edge = V.person + (V.trunk - V.person) * 0.5;

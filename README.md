@@ -70,7 +70,7 @@ The seasons change the tree and the ground: pink blossom and fallen petals in sp
 
 [The Mind](https://xavierwongzh.vercel.app/mind), the Tree of Wonders, is what goes on in my head, shown like an art installation: a massive tree grown like a neuron, glowing in every colour on black, and a small figure of me looking up at it. It is made only of thin lines, all the same width, about 9,000 of them on a desktop and 4,600 on a phone. Each one runs unbroken from a root through the trunk to its own tip in the crown.
 
-Slow lights travel along a few of the lines, and now and then one shoots past. Click or tap the tree to send fast ones racing to the tips. Every so often a light lets go of the crown and lands on the floor around me in a ring, and four glassy jellyfish drift up past the trunk.
+Slow lights travel along a few of the lines, and now and then one shoots past. Click or tap the tree to send fast ones racing to the tips. Every so often a light lets go of the crown and lands on the floor around me in a ring, and four glassy jellyfish drift up past the trunk. Far behind it all the Milky Way rises from the horizon beside me, with a shooting star once in a while.
 
 The colours follow the visitor's clock: every colour by day, warm around sunset, blue and violet in the small hours and soft at dawn. Press the clock at the bottom right to open "Scrub the day", which drifts back to the live time like the other pages. There are no seasons here. On the island, tap the label over my head at the desk behind the mountain to come here; a scrubbed hour comes along.
 
