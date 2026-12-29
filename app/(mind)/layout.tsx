@@ -7,7 +7,7 @@ const title = "The Mind | Xavier Wong";
 const description =
   "A massive glowing tree, grown like a neuron, and one small person looking up at it. Touch it and watch the lights run to the tips, or scrub through the day and see it change colour.";
 // an afternoon shot of the whole tree, shown when the /mind link is shared
-const image = { url: "/mind-og.jpg", width: 1200, height: 630, alt: "The Mind: a massive neuron tree in every colour on black, jellyfish around its trunk, and a small person looking up at it" };
+const image = { url: "/mind-og.jpg", width: 1200, height: 630, alt: "The Mind: a massive neuron tree in every colour with the Milky Way behind it, jellyfish around its trunk, and a small person looking up at it" };
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
