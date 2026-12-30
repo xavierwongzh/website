@@ -4299,7 +4299,10 @@ const tagsEl = document.getElementById("tags");
 const TAGS = [...MARKS.map(m => ({ key: m.key, label: m.label, m })), { key: "projects", label: "Projects", pond: true }, { key: "pond", label: "The Pond", mini: true }, { key: "mind", label: "The Mind", mind: true }, { key: "forest", label: "The Forest", grove: true }, { key: "swing", label: "The Swing", swing: true }, { key: "fall", label: "The Waterfall", fall: true }];
 // The Waterfall is entered from the water coming down the mountain: FALL is its lip, and any of the steep part opens it
 const FALL = { x: RIVER_PATH[0][0], y: RIVER_PATH[0][1], h: RIVER_TOP };
-const goFall = () => { location.href = "/waterfall" + (live ? "" : "?hour=" + hourNow.toFixed(2)); }; // a scrubbed hour goes along
+const goFall = () => { // a season picked by hand and a scrubbed hour go along
+  const q = []; if (SEASON !== seasonFromDate()) q.push("season=" + SEASON); if (!live) q.push("hour=" + hourNow.toFixed(2));
+  location.href = "/waterfall" + (q.length ? "?" + q.join("&") : "");
+};
 function waterfallAt(x, y) {
   if (camFocus.on || occluded(FALL.x, FALL.y, FALL.h + 0.3)) return false;
   for (let k = 0; k <= 8; k++) { // down the first half of the stream
