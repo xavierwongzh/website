@@ -1,8 +1,8 @@
 # Koi Valley — Xavier Wong's portfolio
 
-An explorable isometric island that holds my portfolio. A mountain with a waterfall, a koi pond, autumn trees, a small runway and a few wandering foxes float in the sky, and each landmark opens a part of the site. Four side pages hang off the island: The Pond, The Forest, The Swing and The Mind.
+An explorable isometric island that holds my portfolio. A mountain with a waterfall, a koi pond, autumn trees, a small runway and a few wandering foxes float in the sky, and each landmark opens a part of the site. Five side pages hang off the island: The Pond, The Forest, The Swing, The Mind and The Waterfall.
 
-**Live:** [xavierwongzh.vercel.app](https://xavierwongzh.vercel.app/) · **The Pond:** [/pond](https://xavierwongzh.vercel.app/pond) · **The Forest:** [/forest](https://xavierwongzh.vercel.app/forest) · **The Swing:** [/swing](https://xavierwongzh.vercel.app/swing) · **The Mind:** [/mind](https://xavierwongzh.vercel.app/mind) · **Classic site:** [/old](https://xavierwongzh.vercel.app/old)
+**Live:** [xavierwongzh.vercel.app](https://xavierwongzh.vercel.app/) · **The Pond:** [/pond](https://xavierwongzh.vercel.app/pond) · **The Forest:** [/forest](https://xavierwongzh.vercel.app/forest) · **The Swing:** [/swing](https://xavierwongzh.vercel.app/swing) · **The Mind:** [/mind](https://xavierwongzh.vercel.app/mind) · **The Waterfall:** [/waterfall](https://xavierwongzh.vercel.app/waterfall) · **Classic site:** [/old](https://xavierwongzh.vercel.app/old)
 
 ![Koi Valley on an autumn afternoon](docs/koi-valley.jpg)
 
@@ -19,6 +19,7 @@ An explorable isometric island that holds my portfolio. A mountain with a waterf
 | The thick grove in the wood on the right | [The Forest](#the-forest), a side page |
 | The rope swing on the big maple by the pond | [The Swing](#the-swing), a side page |
 | Me, at the desk behind the mountain | [The Mind](#the-mind), a side page |
+| The waterfall on the mountain | [The Waterfall](#the-waterfall), a side page |
 
 Tap a landmark or a koi and the island zooms in close on it (a little closer still on a phone) and opens its card. Each side page has a label over its spot on the island, and tapping the spot or the label takes you there. On a phone the card slides up from the bottom: swipe down to close it, and on a project page swipe right to go back to the list. Tap the mountain or empty ground to zoom back out.
 
@@ -74,6 +75,18 @@ Slow lights travel along a few of the lines, and now and then one shoots past. C
 
 The colours follow the visitor's clock: vivid at eight in the morning, paler by the hour until they are pastel at two, vivid again by five, warm around sunset, every colour in the evening, blue and violet in the small hours and soft at dawn. Press the clock at the bottom right to open "Scrub the day", which drifts back to the live time like the other pages. There are no seasons here. On the island, tap the label over my head at the desk behind the mountain to come here; a scrubbed hour comes along.
 
+## The Waterfall
+
+![The Waterfall on an autumn night](docs/the-waterfall.jpg)
+
+[The Waterfall](https://xavierwongzh.vercel.app/waterfall) is a wide fall of light between two overgrown cliffs, made entirely of small glowing dots and streaks. Move the mouse over it, or hold a finger on it, and the water parts around your hand, right up through the top edge. Koi swim in the pool below, and now and then one tries to climb. Most tire and drop back, a few make it over the top, and a hand that brushes a climbing koi knocks it down.
+
+The cliffs change with the season: pink blossom and wisteria in spring; deep green with blue and white hydrangeas in summer, and fireflies after dark; red, orange and gold in autumn, with maple leaves falling and floating on the pool.
+
+In winter everything stops. The falls and the pool are ice, icicles hang from the cliffs and the koi are frozen in place. Tap the falls to break the ice: every hole comes out different, some go right through to a hollow behind, and the pieces pile up on the pool. Tap an icicle on the cliffs and it drops and cracks the ice below. The breaks stay for the day, even if you reload. Switch to another season and the ice splits into slabs that fall into the pool, with the water already running behind them; the next winter starts whole.
+
+The colours follow the visitor's clock, from turquoise by day through gold and violet at sunset to blue at night. The clock, scrubber and season buttons are the same as on the other side pages. On the island, tap the waterfall or its label to come here; it carries over a hand-picked season or a scrubbed hour.
+
 ## Running it locally
 
 You need Node.js 18.17 or newer.
@@ -89,7 +102,7 @@ npm run dev        # http://localhost:3000
 
 ## How it's built
 
-The site is a Next.js 15 (App Router) app. Koi Valley, the four side pages and the classic site are kept apart with route groups, so each one has its own root layout and styles.
+The site is a Next.js 15 (App Router) app. Koi Valley, the five side pages and the classic site are kept apart with route groups, so each one has its own root layout and styles.
 
 ```
 app/
@@ -105,6 +118,7 @@ app/
 ├── (forest)/              # "/forest" — The Forest (layout, forest/page.tsx, forest.css)
 ├── (swing)/               # "/swing" — The Swing (layout, swing/page.tsx, swing.css)
 ├── (mind)/                # "/mind" — The Mind (layout, mind/page.tsx, mind.css)
+├── (waterfall)/           # "/waterfall" — The Waterfall (layout, waterfall/page.tsx, waterfall.css)
 ├── (classic)/             # "/old" — the previous site, unchanged
 │   ├── layout.tsx
 │   ├── globals.css        # Tailwind
@@ -121,8 +135,9 @@ public/
 ├── forest/forest.js       # the whole Forest: layered wood, spirits, motes and flowers
 ├── swing/swing.js         # the whole Swing: tree, swing, lake, visitors, painted into dots
 ├── mind/mind.js           # the whole Mind: tree, figure, jellyfish and clock (still.jpg stands in without WebGL2)
+├── waterfall/waterfall.js # the whole Waterfall: water, cliffs, koi, ice and clock (still.jpg stands in without WebGL2)
 ├── og.jpg                 # share image for link previews
-└── pond-og.jpg, forest-og.jpg, swing-og.jpg, mind-og.jpg  # share images for the side pages (keep each under 600 KB, or WhatsApp drops it)
+└── pond-og.jpg, forest-og.jpg, swing-og.jpg, mind-og.jpg, waterfall-og.jpg  # share images for the side pages (keep each under 600 KB, or WhatsApp drops it)
 lib/
 ├── koiContent.ts          # lifts the card text out of koi.js at build time
 └── siteMetadata.ts        # site URL, title and description
@@ -141,6 +156,7 @@ The side pages work the same way, each one a single plain-JavaScript program on 
 - `public/forest/forest.js` draws the wood as five masked layers recoloured for the hour, and builds each spirit from capsules along its limbs that its glowing motes are pinned to.
 - `public/swing/swing.js` paints the scene into a small canvas with one pixel per cell, then shows each pixel as a round dot. Shadows are found by looking from each patch of grass back toward the sun to see whether the tree is in the way. The ferns, ivy and reeds are cut-outs drawn once per season (how much of each dot a leaf covers, and its colour), then laid over the scene every frame, some behind the swing and some in front.
 - `public/mind/mind.js` grows the tree once: points scattered through the crown join whichever branch costs the least new fibre, the way nerve cells wire themselves, and every line follows those routes back to a root. The lines sit in one texture that the WebGL2 shaders read, so all the movement happens on the graphics card. The tree is grown for the shape of the window, so it differs a little from screen to screen.
+- `public/waterfall/waterfall.js` works out every drop on the graphics card (WebGL2 transform feedback): each falls down its own strand and is pushed around whatever stands in its way, a hand or a climbing koi. The cliffs, plants and pool are points placed once per season, and the other seasons are prepared a few milliseconds a frame, so switching doesn't hitch. Broken ice is kept in the visitor's own browser (`localStorage`) as where each tap landed and a number that grows the same hole again.
 
 The Pond, The Forest and The Swing keep a copy of the island's sky keyframes, so if the `SKY` table in `koi.js` changes, change theirs to match.
 
