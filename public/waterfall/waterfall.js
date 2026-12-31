@@ -70,7 +70,7 @@
 
   /* ── the cliffs, the plants, the pool and the sky, all of it points ── */
 
-  const KIND = { still: 0, hang: 1, grass: 2, star: 3, pool: 4, mist: 5, crack: 6, foam: 7, mote: 8, behind: 9, fly: 10, fall: 11, snow: 12, float: 13, ice: 14, rock: 15, edge: 16, deep: 17, cave: 18, shard: 19, bit: 20 };
+  const KIND = { still: 0, hang: 1, grass: 2, star: 3, pool: 4, mist: 5, crack: 6, foam: 7, mote: 8, behind: 9, fly: 10, fall: 11, snow: 12, float: 13, ice: 14, rock: 15, edge: 16, deep: 17, cave: 18, shard: 19, bit: 20, drip: 21, splash: 22 };
   const INK = { deep: 0, mid: 1, foam: 2, accent: 3, leaf: 4, leaf2: 5, blossom: 6, rock: 7, rock2: 8, cream: 9, star: 10, wood: 11, pine: 12, pine2: 13, snow: 14, gold: 15 };
   let still = null, wall = null;   // the points, and the dark rock behind them as triangles
 
@@ -212,10 +212,10 @@
     /* icicles: round, tapering, lit down one side */
     const hanging = [];   // those on the cliffs can be knocked off: where each one is, and which dots are its own
     const icicle = (x, y, z, long, wide, kind) => {
-      if (kind === KIND.still) hanging.push({ x, y, z, long, wide, at: out.length / 10, n: 0 });
+      if (kind === KIND.drip) hanging.push({ x, y, z, long, wide, at: out.length / 10, n: 0 });
       for (let d = 0; d < long; d += 0.036) { const t = d / long, w = wide * Math.pow(1 - t, 0.8); for (const q of [-1, -0.7, -0.3, 0.4, 1]) if (t < 0.85 || q === -0.3) pt([x + w * q + 0.012 * Math.sin(d * 9), y - d, z], kind, q < -0.5 ? INK.snow : INK.mid, 1.3, (q === -1 ? 0.95 : q === -0.7 ? 0.6 : q === 1 ? 0.5 : 0.2) * (0.75 + 0.25 * Math.sin(d * 7 + x * 20)), x, 0, 2); }
-      pt([x, y - long, z], kind, INK.snow, 1.6, 0.9);
-      if (kind === KIND.still) { const h = hanging[hanging.length - 1]; h.n = out.length / 10 - h.at; }
+      pt([x, y - long, z], kind, INK.snow, 1.6, 0.9, x);
+      if (kind === KIND.drip) { const h = hanging[hanging.length - 1]; h.n = out.length / 10 - h.at; }
     };
     /* wisteria: long tapering bunches of blossom that hang in groups under a roof of leaves. Leaves alone in summer and
        autumn, icicles in winter. */
@@ -224,7 +224,7 @@
       for (let i = 0; i < n; i++) {
         const u = n > 1 ? (i / (n - 1)) * 2 - 1 : 0, px = x + u * wide2 + 0.08 * (R() - 0.5), y0 = y + 0.12 * (1 - u * u) + 0.12 * R(), l = (0.65 + 0.75 * R()) * (1.15 - 0.35 * u * u), z = rockZ(px, Math.min(y0, rim(px) - 0.1)) + 0.6 + 0.3 * R(), phase = px * 0.6, lit = 0.55 + 0.5 * R(), ink = R() < 0.3 ? INK.accent : INK.blossom;
         if (Math.abs(px) < gorge(y0, s) - 0.55) continue;
-        if (winter) { icicle(px, Math.min(y0, rim(px) - 0.3), z, l * 0.8, 0.05 + 0.03 * R(), KIND.still); continue; }
+        if (winter) { icicle(px, Math.min(y0, rim(px) - 0.3), z, l * 0.8, 0.05 + 0.03 * R(), KIND.drip); continue; }
         for (let k = 0; k < 5; k++) leaf([px, y0 + 0.05, z + 0.05], norm([R() * 2 - 1, 0.3 - 0.7 * R(), 0.2]), 0.18 + 0.12 * R(), INK.leaf, 0.5, phase, 0.02, KIND.hang);
         for (let k = 0; k < 95 * l; k++) { const t = Math.pow(R(), 0.8), r = 0.135 * Math.pow(1 - t, 0.65) * Math.sqrt(R()), a = R() * TAU, edge = Math.cos(a); (summer || autumn ? green : pt)([px + edge * r, y0 - t * l, z + Math.sin(a) * r], KIND.hang, summer || autumn ? (R() < 0.3 ? INK.leaf2 : INK.leaf) : t > 0.82 && R() < 0.5 ? INK.leaf2 : R() < 0.05 ? INK.cream : ink, 1.3, lit * mix(0.62, 0.45, tall) * (0.4 + 0.35 * edge * -s + 0.4 * (1 - t)), phase - t * l * 0.4, 0.06 * t * l + 0.01); }
       }
@@ -394,7 +394,7 @@
   /* ── shaders ──────────────────────────────────────────────────────── */
 
   const NODES = 64, KOI = 7;
-  const STONES = 8, RINGS = 8, CRACKS = 5, CRACK = 340, BREAKS = 48, BREAK = 1400, BURST = 90, CHUNKS = 7, CHUNK = 26, TEETH = 3, TOOTH = 64, LOOSE = 24, MAPW = 512, MAPH = 640, SPAN = 0.8;
+  const STONES = 8, RINGS = 14, SLABS = 48, SPLASH = 44, CRACKS = 5, CRACK = 340, BREAKS = 48, BREAK = 1400, BURST = 90, CHUNKS = 7, CHUNK = 26, TEETH = 3, TOOTH = 64, LOOSE = 24, MAPW = 512, MAPH = 640, SPAN = 0.8;
 
   const GLSL_TOP = `#version 300 es
     precision highp float; precision highp int; precision highp sampler2D;`;
@@ -410,6 +410,22 @@
   const GLSL_ICE = `
     uniform float uFreeze; uniform sampler2D uBroken;
     vec3 broken(vec2 p) { vec3 m = textureLod(uBroken, vec2(p.x / (uWide * 2.2) + 0.5, (p.y + 0.2) / (uLip + 0.6)), 0.0).rgb; return vec3((m.rg - 0.5) * ${SPAN.toFixed(1)}, m.b); }`;
+
+  // When winter ends the ice goes the way it would: it splits into slabs, the lowest let go first, and each one tips forward and
+  // drops into the pool. uThaw is the seconds since then, below zero at any other time. A slab is where its middle is, when it goes, and its own number.
+  const GRAVITY = 7;
+  const GLSL_THAW = `
+    uniform float uThaw; uniform vec4 uSlab[${SLABS}];
+    vec4 slabAt(vec2 p, out float seam) {
+      float a = 1e9, b = 1e9; vec4 s = uSlab[0];
+      for (int i = 0; i < ${SLABS}; i++) { vec2 d = (p - uSlab[i].xy) * vec2(1.0, 0.72); float l = dot(d, d); if (l < a) { b = a; a = l; s = uSlab[i]; } else if (l < b) b = l; }
+      seam = sqrt(b) - sqrt(a); return s;
+    }
+    vec3 shed(vec3 p, vec4 s) {
+      float t = max(0.0, uThaw - s.z), a = t * (hash(s.w) - 0.5) * 1.1, b = t * (0.25 + 0.8 * hash(s.w + 3.0)); vec3 q = p - vec3(s.xy, 0.0);
+      q.xy *= 1.0 - 0.07 * smoothstep(0.0, 0.25, uThaw); q.xy = mat2(cos(a), sin(a), -sin(a), cos(a)) * q.xy; q.yz = mat2(cos(b), sin(b), -sin(b), cos(b)) * q.yz;
+      return q + vec3(s.xy, 0.0) + vec3((hash(s.w + 7.0) - 0.5) * 0.6 * t, -${(GRAVITY / 2).toFixed(1)} * t * t, 0.75 * t);
+    }`;
 
   // The water. Each drop falls down its own strand, is pushed out of anything round that stands in its way, runs along its
   // edge and drops off the side. At the pool some jump up as spray. All of it is worked out on the graphics card.
@@ -454,7 +470,7 @@
     }`;
   const NONE_FS = `${GLSL_TOP} out vec4 o; void main() { o = vec4(0.0); }`;
   const DROP_VS = `${GLSL_TOP} ${GLSL_VIEW}
-    in vec3 aP, aV; in vec4 aM; uniform vec2 uView; uniform vec3 uInk[16]; uniform float uLip, uWide, uBright; uniform vec2 uHand; out vec3 vC; out vec2 vAt; ${GLSL_ICE}
+    in vec3 aP, aV; in vec4 aM; uniform vec2 uView; uniform vec3 uInk[16]; uniform float uLip, uWide, uBright; uniform vec2 uHand; uniform float uShed; out vec3 vC; out vec2 vAt; ${GLSL_ICE} ${GLSL_THAW}
     void main() {
       vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
       float r = fract(aM.w * 57.31), spray = aM.z, speed = length(aV);
@@ -462,7 +478,10 @@
       float ice = uFreeze * (1.0 - spray), along = aM.x * 2.1 + 0.35 * sin(aM.x * 3.7), cell = floor(along), u = (along - cell) * 2.0 - 1.0, mid = aM.x - u * 0.22;
       float front = step(0.0, aP.z), tier = fract(aP.y / 3.1 + hash(cell) * 5.0), flute = sqrt(1.0 - u * u * 0.9); vec3 p = aP;
       float wide = mix(0.12, 0.92, smoothstep(0.0, 0.6, tier)); p.x += (mid - p.x) * ice * front * (1.0 - wide); p.z += ice * front * 0.3 * flute;
-      float half_ = mix(mix(0.021, 0.034, ice), 0.012, spray); vec4 a = place(p - aV * half_), b = place(p + aV * half_);
+      float half_ = mix(mix(0.021, 0.034, ice), 0.012, spray); 
+      // the same drops are drawn twice while the ice comes down: once as they froze, in slabs, and once running on behind
+      vec3 p0 = p - aV * half_, p1 = p + aV * half_; vec4 slab = vec4(0.0); float seam = 1.0; if (uThaw >= 0.0) { slab = slabAt(aP.xy, seam); if (uShed > 0.5) { p0 = shed(p0, slab); p1 = shed(p1, slab); } }
+      vec4 a = place(p0), b = place(p1);
       vec2 d = (b.xy / b.w - a.xy / a.w) * uView; d = length(d) > 0.01 ? normalize(d) : vec2(0.0, 1.0);
       float w = uDot * mix(0.95, 1.35, r * r); vec4 c = q.y < 0.0 ? a : b; c.xy += (vec2(-d.y, d.x) * q.x * w + d * q.y * w) / uView * c.w;
       gl_Position = c; vAt = q;
@@ -482,6 +501,10 @@
         vec3 gone = broken(p.xy); light = mix(light, light * (1.0 + 1.1 * uBright * exp(-dot(p.xy - uHand, p.xy - uHand) * 1.6)) + 1.7 * gone.b + 0.22 * smoothstep(-0.06, -0.015, gone.r) * step(gone.r, 0.0), ice); ink = mix(ink, uInk[14], gone.b * ice);
         if (gone.r > 0.0 && ice > 0.3) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
       }
+      if (uThaw >= 0.0) {
+        if (uShed > 0.5) { light = light * mix(1.0, 0.6, smoothstep(0.0, 0.5, uThaw - slab.z)) + 0.85 * smoothstep(0.1, 0.03, seam) * smoothstep(0.0, 0.15, uThaw); light *= smoothstep(-0.12, 0.12, min(p0.y, p1.y)) * (1.0 - spray); }
+        else light *= smoothstep(slab.z + 0.1, slab.z + 0.75, uThaw);
+      }
       vC = ink * light * 0.78;
     }`;
   const DROP_FS = `${GLSL_TOP} in vec3 vC; in vec2 vAt; out vec4 o; void main() { o = vec4(vC * smoothstep(1.0, 0.35, abs(vAt.x)) * smoothstep(1.0, 0.7, abs(vAt.y)) * 1.5, 0.0); }`;
@@ -489,7 +512,7 @@
   // Everything that stays where it is: rock, plants, pool, sky.
   const STILL_VS = `${GLSL_TOP} ${GLSL_VIEW}
     in vec3 aP; in vec4 aA; in vec3 aB;   // aA: kind, colour, size, light; aB: phase, sway, stretch
-    uniform vec3 uInk[16]; uniform vec4 uRing[${RINGS}]; uniform float uStars, uWide, uLip, uPx, uBright, uReach, uFade; uniform vec2 uHand; ${GLSL_ICE}
+    uniform vec3 uInk[16]; uniform vec4 uRing[${RINGS}]; uniform float uStars, uWide, uLip, uPx, uBright, uReach, uFade; uniform vec2 uHand; ${GLSL_ICE} ${GLSL_THAW}
     out vec3 vC; flat out float vShape; flat out float vTurn;
     float wind(float p) { return sin(uTime * 0.8 + p) * 0.6 + sin(uTime * 1.37 + p * 1.7) * 0.4; }
     void main() {
@@ -500,15 +523,21 @@
         light *= 0.88 + 0.12 * sin(uTime * 0.9 + aB.x * 3.0);
       } else if (kind == 3) { light *= uStars * (0.62 + 0.38 * sin(uTime * (0.5 + 0.7 * fract(aB.x * 7.3)) + aB.x * 9.0)); }
       else if (kind == 4) {
-        float far = p.z, wide = smoothstep(uWide * 1.5, uWide * 0.55, abs(p.x) - far * 0.28);
+        float far = p.z, fz = uFreeze;
+        if (uThaw >= 0.0) {
+          // the ice on the pool breaks into floes, from the falls outwards, and each goes under on its own
+          vec2 q = p.xz * vec2(1.0, 1.25) + 0.45 * noise(p.xz * 1.3); float n = hash2(floor(q)), t = 0.35 + 0.16 * far + 0.45 * n; vec2 e = abs(fract(q) - 0.5);
+          fz = 1.0 - smoothstep(t, t + 0.4, uThaw); p.y -= 0.22 * smoothstep(t - 0.15, t + 0.4, uThaw) * fz; light *= 1.0 + 1.6 * step(0.44, max(e.x, e.y)) * fz * smoothstep(t - 0.45, t - 0.2, uThaw);
+        }
+        float wide = smoothstep(uWide * 1.5, uWide * 0.55, abs(p.x) - far * 0.28);
         float w = 0.11 * sin(p.x * 0.62 + far * 0.9 - uTime * 0.55) + 0.075 * sin(p.x * -0.95 + far * 1.35 - uTime * 0.8 + 1.0) + 0.035 * sin(p.x * 2.1 + far * 2.6 - uTime * 1.5);
-        w *= (0.45 + 0.14 * far) * (1.0 - uFreeze); float crest = w * 5.0;
+        w *= (0.45 + 0.14 * far) * (1.0 - fz); float crest = w * 5.0;
         for (int i = 0; i < ${RINGS}; i++) {
           vec4 r = uRing[i]; if (r.z < 0.0) continue;
-          float d = length(p.xz - r.xy), front = r.z * 1.25, e = (d - front) / 0.42, a = r.w * exp(-e * e) * exp(-r.z * 0.8) * (1.0 - uFreeze); w += 0.16 * a * cos(e * 3.6); crest += 2.2 * a * (0.6 + 0.4 * cos(e * 3.6));
+          float d = length(p.xz - r.xy), front = r.z * 1.25, e = (d - front) / 0.42, a = r.w * exp(-e * e) * exp(-r.z * 0.8) * (1.0 - fz); w += 0.16 * a * cos(e * 3.6); crest += 2.2 * a * (0.6 + 0.4 * cos(e * 3.6));
         }
         p.y += w;
-        p.xz += uFreeze * 0.1 * (vec2(hash(aB.x), hash(aB.x + 3.0)) - 0.5) * (1.0 + 0.15 * far);
+        p.xz += fz * 0.1 * (vec2(hash(aB.x), hash(aB.x + 3.0)) - 0.5) * (1.0 + 0.15 * far);
         // the light of the falls lies on it in long broken streaks
         float streak = noise(vec2(p.x * 1.9 + sin(far * 3.0 + uTime) * 0.12, uTime * 0.35)), near = exp(-far * 0.3);
         light *= (0.13 + 0.2 * max(crest, 0.0) + wide * near * (0.35 + 0.95 * streak));
@@ -516,12 +545,12 @@
         // ice holds still: clear in places and frosted in others, with a sheen under the falls
         float frost = noise(p.xz * vec2(0.75, 0.9) + 20.0) * 0.65 + noise(p.xz * vec2(2.6, 3.4)) * 0.35, rime = smoothstep(0.46, 0.74, frost);
         float vein = pow(1.0 - abs(noise(p.xz * vec2(0.7, 1.0) + 0.5 * noise(p.xz * 2.0) + 7.0) * 2.0 - 1.0), 9.0);
-        light = mix(light, aA.w * (0.07 + 0.6 * rime * hash(aB.x + 1.0) + 0.55 * vein + 0.45 * wide * near) * smoothstep(9.2, 6.0, far), uFreeze); rime = max(rime, vein); ink = mix(ink, mix(uInk[1], uInk[14], rime), uFreeze * 0.85);
+        light = mix(light, aA.w * (0.07 + 0.6 * rime * hash(aB.x + 1.0) + 0.55 * vein + 0.45 * wide * near) * smoothstep(9.2, 6.0, far), fz); rime = max(rime, vein); ink = mix(ink, mix(uInk[1], uInk[14], rime), fz * 0.85);
         light *= smoothstep(9.2, 6.0, far);
       } else if (kind == 7) {
         // foam: lit where the water lands, carried out over the pool
         float age = fract(aB.x + uTime * (0.1 + 0.07 * aB.y)), away = age * (0.7 + 3.4 * aB.y * aB.y); p.z += away; p.x += p.x * age * 0.12 + 0.28 * sin(age * 9.0 + aB.x * 40.0) * age; p.y = 0.03 + 0.05 * sin(p.x * 2.0 + uTime + away * 3.0);
-        light *= (1.0 - age) * (1.0 - age) * smoothstep(0.0, 0.05, age) * 1.1 * (1.0 - uFreeze);
+        light *= (1.0 - age) * (1.0 - age) * smoothstep(0.0, 0.05, age) * 1.1 * (1.0 - (uThaw >= 0.0 ? 1.0 - smoothstep(0.7, 1.8, uThaw) : uFreeze));
       } else if (kind == 5) { p.x += 0.5 * sin(uTime * 0.15 + aB.x); p.y += 0.18 * sin(uTime * 0.23 + aB.x * 2.0); size = aA.z * uPx / 54.0 * uDot / 1.0; vShape = 5.0; }
       else if (kind == 8) { float t = uTime * 0.045 + aB.x; p.y = mod(p.y - t * 3.2, uLip + 1.0); p.x += 0.6 * sin(t * 9.0 + aB.x); light *= smoothstep(0.0, 1.0, p.y) * (0.6 + 0.4 * sin(uTime + aB.x * 5.0)); }
       else if (kind == 10) {
@@ -549,11 +578,26 @@
         float age = uTime - aB.x, h = hash(aB.y), k = hash(aB.y + 5.0), v = 0.4 + 1.5 * k; p += vec3(cos(h * 6.283) * v, 0.5 + sin(h * 6.283) * v, 0.6 + 1.6 * hash(aB.y + 9.0)) * age; p.y -= 2.6 * age * age;
         light *= age < 0.0 || age > 3.0 ? 0.0 : smoothstep(0.0, 0.15, p.y) * (0.55 + 0.45 * sin(age * (9.0 + 14.0 * k) + h * 20.0)); vShape = k > 0.5 ? 1.0 : 2.0;
       }
-      else if (kind == 6) { float age = uTime - aB.x; light *= age < 0.0 || age > 9.0 ? 0.0 : smoothstep(aB.y - 0.05, aB.y, age * 5.0) * smoothstep(9.0, 4.0, age) * (1.0 + 1.6 * exp(-age * 3.0)); }
+      else if (kind == 21) {
+        // icicles on the cliffs hang there, and let go one after another when winter ends
+        light *= uFreeze; if (uThaw >= 0.0) { float t = max(0.0, uThaw - 0.1 - 0.9 * hash(floor(aB.x * 40.0))); p.y -= ${(GRAVITY / 2).toFixed(1)} * t * t; p.z += 0.5 * t; light *= smoothstep(-0.05, 0.1, p.y); }
+      }
+      else if (kind == 22) {
+        // what a slab throws up where it goes in
+        float age = uTime - aB.x, h = hash(aB.y), k = hash(aB.y + 5.0), v = 0.3 + 1.1 * k; p += vec3((h - 0.5) * 2.2, 1.5 + 3.4 * k * hash(aB.y + 2.0), 0.2 + 1.2 * hash(aB.y + 9.0)) * age; p.y -= 2.8 * age * age;
+        light *= age < 0.0 || p.y < 0.0 ? 0.0 : 1.0 - 0.5 * age;
+      }
+      else if (kind == 6) { float age = uTime - aB.x; light *= age < 0.0 || age > 9.0 ? 0.0 : smoothstep(aB.y - 0.05, aB.y, age * 5.0) * smoothstep(9.0, 4.0, age) * (1.0 + 1.6 * exp(-age * 3.0)) * (1.0 - smoothstep(0.5, 1.0, uThaw)); }
       else if (kind == 9) {
         vec2 h = f - uHand; float w = max(uBright, 0.01) * uReach, seen = uBright * (exp(-dot(h, h) / (w * w * 1.6)) + 0.8 * smoothstep(w * 1.1, w * 0.4, abs(h.x)) * smoothstep(0.3, -0.3, h.y));
         if (vShape > 4.5) size = aA.z * uPx / 54.0 * uDot;
         if (uFreeze > 0.0) seen = mix(seen, smoothstep(0.01, 0.05, broken(f).g) * mix(0.12, 1.0, smoothstep(-0.02, 0.13, broken(f + vec2(-0.03, 0.11)).g)), uFreeze); light *= seen;
+      }
+      if (uThaw >= 0.0) {
+        float seam; if (kind == 14 || kind == 16 || kind == 20 && aB.z > 1.5) { p = shed(p, slabAt(aP.xy, seam)); light *= smoothstep(-0.05, 0.1, p.y); }
+        else if (kind == 9 || kind == 17 || kind == 18) { vec4 s = slabAt(f, seam); light *= 1.0 - smoothstep(s.z, s.z + 0.3, uThaw); }
+        // the pieces on the pool bob once and sink
+        else if (kind == 20) { float t = max(0.0, uThaw - 0.4 - 0.16 * p.z - 0.5 * hash(floor(p.x * 2.5))); p.y += 0.05 * sin(min(t * 9.0, 6.283)) - 0.55 * t * t; light *= smoothstep(-0.45, -0.02, p.y); }
       }
       // an open hand lights what it is held near
       if (kind < 3) { vec2 h = p.xy - uHand; light *= 1.0 + 0.7 * exp(-dot(h, h) * 0.5) * uBright; }
@@ -685,7 +729,8 @@
     // the water starts out already falling
     const R = rng(3), n = V.drops, first = new Float32Array(n * 10), many = Math.floor(V.falls * 24);
     for (let i = 0; i < n; i++) { const x = (((Math.floor(R() * many) + 0.5) / many) * 2 - 1) * V.falls, r = R(); first.set([x + (R() - 0.5) * 0.02, R() * V.lip, (R() - 0.5) * 0.6, 0, -2.5 - 1.9 * r, 0, x * 1.03, 0.1, 0, r], i * 10); }
-    G.water = [0, 1].map(() => {
+    drop(G.splash); G.splash = mesh(new Float32Array(SLABS * SPLASH * 10), [3, 4, 3], gl.DYNAMIC_DRAW); if (G.sheet) { drop(G.sheet.step); gl.deleteVertexArray(G.sheet.draw); }
+    [G.sheet, ...G.water] = [0, 1, 2].map(() => {
       const step = mesh(first, [3, 3, 4], gl.DYNAMIC_COPY), draw = gl.createVertexArray();
       gl.bindVertexArray(draw); gl.bindBuffer(gl.ARRAY_BUFFER, step.buf);
       [[3, 0], [3, 12], [4, 24]].forEach(([k, at], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, k, gl.FLOAT, false, 40, at); gl.vertexAttribDivisor(i, 1); });
@@ -733,6 +778,8 @@
   /* ── ice ──────────────────────────────────────────────────────────── */
 
   let freeze = season === "winter" ? 1 : 0;
+  let thaw = -1, splashed = 0;   // seconds since the ice began to come down, and until when there are splashes to draw
+  const THAW = 2.9, slabs = new Float32Array(SLABS * 4), solid = () => thaw < 0 && freeze > 0.9;
   // Every break is kept as where it is on the face (0 to 1 each way) and its number, so it can be made again after the window changes size.
   const face = new Uint8Array(MAPW * MAPH * 4), bits = new Float32Array((BREAKS * (CHUNKS * CHUNK + TEETH * TOOTH) + LOOSE * TOOTH) * 10), pile = new Float32Array(640);
   let chunks = [], teeth = [];
@@ -861,7 +908,7 @@
   /* the icicles on the cliffs: a tap knocks one off, it cracks the pool and its splinters stay there until the season turns */
   let loose = [], looseAt = 0;
   function icicleAt(x, y) {
-    if (freeze < 0.9 || shown !== "winter") return null;
+    if (!solid() || shown !== "winter") return null;
     let best = null, near = 0.17;
     for (const h of still.hanging) if (!h.gone) { const k = D / (D - h.z), hx = V.eye[0] + (h.x - V.eye[0]) * k, top = V.eye[1] + (h.y - V.eye[1]) * k, d = Math.abs(hx - x); if (d < near && y < top + 0.12 && y > top - h.long * k - 0.12) { near = d; best = h; } }
     return best;
@@ -895,13 +942,33 @@
     open(b, taps++, time); uploadFace(); keep();
     for (const c of teeth) if (c.slot !== (taps - 1) % BREAKS && c.long > 0.05 && Math.hypot(c.x - x, (c.y + 0.05 - y) * 0.75) < V.hand * 1.2) snap(c);   // the ice it hung from is gone
   }
+  let landings = [];
+  function thawOut() {
+    thaw = 0; landings = []; slabs.fill(-99);
+    const rows = Math.max(3, Math.round(V.lip / 1.35)), cols = Math.min(Math.floor(SLABS / rows), Math.max(3, Math.round((V.falls * 2) / 1.1)));
+    const all = new Float32Array(SLABS * SPLASH * 10);
+    for (let i = 0; i < rows * cols; i++) {
+      const x = (((i % cols) + 0.5 + 0.7 * (chance() - 0.5) + (Math.floor(i / cols) % 2 ? 0.2 : -0.2)) / cols * 2 - 1) * V.falls, y = ((Math.floor(i / cols) + 0.5 + 0.6 * (chance() - 0.5)) / rows) * V.lip, go = 0.12 + (0.55 * y) / V.lip + 0.3 * chance(), down = go + Math.sqrt((2 * y) / GRAVITY);
+      slabs.set([x, y, go, chance() * 90], i * 4); landings.push([down, x]);
+      for (let n = 0; n < SPLASH; n++) all.set([x + (chance() - 0.5) * 1.1, 0.02, 0.4 + 0.75 * (down - go) + 0.5 * chance(), KIND.splash, chance() < 0.35 ? INK.snow : INK.foam, 1.1 + 1.3 * chance() * chance(), 0.35 + 0.6 * chance(), time + down + 0.12 * chance(), i * SPLASH + n, 0], (i * SPLASH + n) * 10);
+    }
+    landings.sort((a, b) => a[0] - b[0]); splashed = time + THAW + 2;
+    gl.bindBuffer(gl.ARRAY_BUFFER, G.splash.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, all);
+    // the falls as they froze
+    gl.bindBuffer(gl.COPY_READ_BUFFER, G.water[flip].step.buf); gl.bindBuffer(gl.COPY_WRITE_BUFFER, G.sheet.step.buf); gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, V.drops * 40);
+    gl.bindBuffer(gl.COPY_READ_BUFFER, null); gl.bindBuffer(gl.COPY_WRITE_BUFFER, null);
+  }
   function stepIce(dt) {
-    freeze = clamp(freeze + (season === "winter" ? 0.45 : -0.6) * dt, 0, 1);
+    if (thaw < 0 && season !== "winter" && freeze > 0.3) thawOut();
+    if (thaw >= 0) {
+      thaw += dt; while (landings.length && landings[0][0] < thaw) { const [, x] = landings.shift(); if (landings.length % 2) ring(x, 0.9 + 0.6 * chance(), 0.9); }
+      if (thaw > THAW) { thaw = -1; freeze = 0; }
+    } else freeze = clamp(freeze + (season === "winter" ? 0.45 : -0.6) * dt, 0, 1);
     if (freeze > 0) { stepPieces(dt); stepLoose(dt); }
-    if ((dayTick += dt) > 30) { dayTick = 0; if (today() !== day) { day = today(); mend(); } }
+    if ((dayTick += dt) > 30) { dayTick = 0; if (today() !== day && thaw < 0) { day = today(); mend(); } }
     // once winter is over the ice is gone, and the next one starts whole
     if (season !== "winter") thawed = true;
-    if (thawed && (freeze === 0 || season === "winter")) { thawed = false; if (breaks.length || knocked.length) mend(); }
+    if (thawed && thaw < 0 && (freeze === 0 || season === "winter")) { thawed = false; if (breaks.length || knocked.length) mend(); }
   }
   let dayTick = 0, thawed = false;
   function mend() {
@@ -949,7 +1016,7 @@
     let up = [0, 1, 1.2], want = 0.75; const p = k.p;
     // In winter it is caught in the ice as it was, once it is properly in the pool, and goes on from there in spring.
     k.wet = k.state === "swim" && Math.abs(p[0]) < Math.min(V.falls * 1.1, V.half * 0.85) ? k.wet + dt : 0;
-    k.ice = clamp(k.ice + (k.wet > 2 && freeze > 0.3 && season === "winter" ? 0.7 : -0.7) * dt, 0, 1);
+    k.ice = clamp(k.ice + (k.wet > 2 && freeze > 0.3 && (thaw < 0 ? season === "winter" : thaw < 0.9) ? 0.7 : -0.7) * dt, 0, 1);
     if (k.ice === 1) { k.light = mix(k.light, 0.3, 1 - Math.exp(-dt * 2)); return; }
     dt *= 1 - k.ice;
     if (k.state === "gone") { if ((k.wait -= dt) < 0) kois[k.i] = newKoi(k.i, true); k.light = 0; return; }
@@ -1067,12 +1134,12 @@
   function use({ p, u }) {
     gl.useProgram(p); if (u.uProj) gl.uniformMatrix4fv(u.uProj, false, proj); if (u.uEye) gl.uniform3fv(u.uEye, V.eye); if (u.uTime) gl.uniform1f(u.uTime, time);
     if (u.uDot) gl.uniform1f(u.uDot, DPR * clamp(V.px / 50, 0.62, 1.7)); if (u.uInk) gl.uniform3fv(u.uInk, inks); if (u.uLip) gl.uniform1f(u.uLip, V.lip); if (u.uWide) gl.uniform1f(u.uWide, V.falls);
-    if (u.uFreeze) gl.uniform1f(u.uFreeze, freeze); if (u.uBroken) gl.uniform1i(u.uBroken, 1);
+    if (u.uFreeze) gl.uniform1f(u.uFreeze, freeze); if (u.uBroken) gl.uniform1i(u.uBroken, 1); if (u.uThaw) { gl.uniform1f(u.uThaw, thaw); if (thaw >= 0) gl.uniform4fv(u.uSlab, slabs); }
     return u;
   }
   function flow(dt) {
     const u = use(G.fall), n = Math.round(V.drops * share);
-    gl.uniform1f(u.uDt, dt); gl.uniform1i(u.uFrame, frames++); gl.uniform4fv(u.uStone, stones); gl.uniform2fv(u.uPush, pushes);
+    if (thaw >= 0) gl.uniform1f(u.uFreeze, 0); gl.uniform1f(u.uDt, dt); gl.uniform1i(u.uFrame, frames++); gl.uniform4fv(u.uStone, stones); gl.uniform2fv(u.uPush, pushes);
     gl.bindVertexArray(G.water[flip].step.vao); gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, G.tf); gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, G.water[1 - flip].step.buf);
     gl.enable(gl.RASTERIZER_DISCARD); gl.beginTransformFeedback(gl.POINTS); gl.drawArrays(gl.POINTS, 0, n); gl.endTransformFeedback(); gl.disable(gl.RASTERIZER_DISCARD);
@@ -1100,8 +1167,11 @@
     gl.uniform2f(u.uHand, h.x, h.gap); gl.uniform1f(u.uBright, h.open ? h.r / V.hand : 0); gl.uniform1f(u.uReach, V.hand);
     gl.uniform1f(u.uFade, fade); gl.bindVertexArray(G.points.vao); gl.drawArrays(gl.POINTS, 0, G.points.n);
     if (freeze > 0) { gl.uniform1f(u.uFade, freeze); gl.bindVertexArray(G.cracks.vao); gl.drawArrays(gl.POINTS, 0, G.cracks.n); if (breaks.length) { gl.bindVertexArray(G.edges.vao); gl.drawArrays(gl.POINTS, 0, breaks.length * (BREAK + BURST)); gl.bindVertexArray(G.bits.vao); gl.drawArrays(gl.POINTS, 0, breaks.length * PER); } if (loose.length) { gl.bindVertexArray(G.bits.vao); gl.drawArrays(gl.POINTS, BREAKS * PER, LOOSE * TOOTH); } }
+    if (time < splashed) { gl.uniform1f(u.uFade, 1); gl.bindVertexArray(G.splash.vao); gl.drawArrays(gl.POINTS, 0, G.splash.n); }
     u = use(G.drop); gl.uniform2f(u.uView, canvas.width / 2, canvas.height / 2); gl.uniform2f(u.uHand, h.x, h.gap); gl.uniform1f(u.uBright, h.open ? h.r / V.hand : 0);
-    gl.bindVertexArray(G.water[flip].draw); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.round(V.drops * share));
+    const many = Math.round(V.drops * share);
+    if (thaw >= 0) { gl.uniform1f(u.uShed, 1); gl.bindVertexArray(G.sheet.draw); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, many); gl.uniform1f(u.uFreeze, 0); }
+    gl.uniform1f(u.uShed, 0); gl.bindVertexArray(G.water[flip].draw); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, many);
     beings(0);
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(G.empty);
     // a small soft glow and a wider faint one
@@ -1194,6 +1264,7 @@
       if (panel && panel.classList.contains("open")) { const k = SEASONS.find((q) => !(grown[q] && grown[q].points)); if (k) grow(k, 3); }
       return;
     }
+    if (thaw >= 0 ? thaw < 2.1 : freeze > 0.3 && shown === "winter") { grow(season, 4); return; }   // the plants turn once the ice is down
     if (grow(season, 10) && (fade = Math.max(0, fade - dt * 2.4)) === 0) { shown = season; still = grow(shown); uploadStill(); }
   }
   for (const b of chips) b.addEventListener("click", () => { season = b.dataset.season; syncSeason(); });
@@ -1236,6 +1307,7 @@
   }
   function resize() {
     DPR = Math.min(2, window.devicePixelRatio || 1); W = window.innerWidth; H = window.innerHeight; fit();
+    if (thaw >= 0) { thaw = -1; freeze = 0; }
     V = layout(); buildWall(); for (const k in grown) delete grown[k]; still = grow(shown);
     if (shown === "winter") for (const i of knocked) if (still.hanging[i]) hush(still, still.hanging[i], true);
     // the ones already caught in the ice stay as they are when only the height changes, as it does when a phone hides its bars
@@ -1258,7 +1330,7 @@
   function reach(e, want) { const h = handOf(e); if (!h) return; h.id = e.pointerId; [h.tx, h.ty] = toWorld(e.clientX, e.clientY); h.want = want; }
   let lastRing = 0;
   function stir(e, strength) { const p = toPool(e.clientX, e.clientY); if (!p) return; const now = performance.now(); if (strength < 1 && now - lastRing < 260) return; lastRing = now; if (freeze < 0.5) ring(p[0], p[2], strength); else if (strength > 1) crack(p[0], p[2]); }
-  canvas.addEventListener("pointerdown", (e) => { reach(e, e.pointerType === "mouse" ? 1.35 : 1); stir(e, 1.3); if (freeze > 0.9) { const [x, y] = toWorld(e.clientX, e.clientY), h = icicleAt(x, y); if (h) knock(h); else if (Math.abs(x) < V.falls && y > 0.1 && y < V.lip) smash(x, y); } });
+  canvas.addEventListener("pointerdown", (e) => { reach(e, e.pointerType === "mouse" ? 1.35 : 1); stir(e, 1.3); if (solid()) { const [x, y] = toWorld(e.clientX, e.clientY), h = icicleAt(x, y); if (h) knock(h); else if (Math.abs(x) < V.falls && y > 0.1 && y < V.lip) smash(x, y); } });
   canvas.addEventListener("pointermove", (e) => { const down = e.buttons > 0; if (e.pointerType !== "mouse" && !down) return; reach(e, e.pointerType === "mouse" ? (down ? 1.35 : 0.9) : 1); stir(e, 0.4); if (e.pointerType === "mouse") canvas.style.cursor = icicleAt(...toWorld(e.clientX, e.clientY)) ? "pointer" : ""; });
   const letGo = (e) => { const h = hands.find((q) => q.id === e.pointerId); if (!h) return; if (e.type === "pointerup" && e.pointerType === "mouse") { h.want = 0.9; return; } h.want = 0; h.id = null; };
   for (const type of ["pointerup", "pointercancel", "pointerleave"]) canvas.addEventListener(type, letGo);
