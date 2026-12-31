@@ -39,6 +39,17 @@ body {
   /* the pool runs behind the words */
   text-shadow: 0 0 3px #000, 0 0 10px #000;
 }
+/* the frosted pool is bright, so in winter the corner is shaded to keep the words readable */
+:root[data-season="winter"] .wf-head::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: -24px;
+  bottom: calc(-20px - env(safe-area-inset-bottom, 0px));
+  width: calc(100% + 160px);
+  height: calc(100% + 80px);
+  background: radial-gradient(ellipse farthest-side at 0 100%, rgba(2, 6, 14, 0.86), rgba(2, 6, 14, 0.7) 45%, rgba(2, 6, 14, 0.28) 75%, rgba(2, 6, 14, 0));
+}
 .wf-head h1 {
   margin: 0;
   font-family: var(--display);
@@ -140,7 +151,7 @@ body {
 .wf-more .phase {
   font-size: 15px;
 }
-.wf-more label {
+.wf-more .label {
   font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -185,6 +196,30 @@ body {
   background: #efe6d6;
   box-shadow: 0 0 0 3px rgba(8, 9, 16, 0.85), 0 0 12px rgba(239, 230, 214, 0.6);
 }
+.wf-more .seasons {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+.wf-more .seasons button {
+  height: 28px;
+  padding: 0 0 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: 500 12px/1 var(--body);
+  cursor: pointer;
+}
+.wf-more .seasons button[aria-pressed="true"] {
+  background: #f08a5d;
+  border-color: #f08a5d;
+  color: #161a2e;
+}
+.wf-more .seasons button:not([aria-pressed="true"]):hover {
+  color: #f08a5d;
+}
+.wf-more .seasons button:hover,
 .wf-back:hover,
 .wf-pill:hover {
   border-color: #f08a5d;
@@ -194,6 +229,7 @@ body {
 }
 .wf-back:focus-visible,
 .wf-pill:focus-visible,
+.wf-more .seasons button:focus-visible,
 .wf-more input:focus-visible {
   outline: 2px solid #f2c46b;
   outline-offset: 2px;
@@ -282,7 +318,10 @@ body {
     margin-left: auto;
   }
   .wf-more {
-    gap: 4px;
+    gap: 5px;
+  }
+  .wf-more .seasons {
+    grid-template-columns: 1fr 1fr;
   }
   .wf-more .wf-back {
     height: 30px;

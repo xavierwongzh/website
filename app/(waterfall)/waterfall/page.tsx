@@ -1,12 +1,14 @@
 import Script from "next/script";
 import FpsMeter from "@/components/FpsMeter";
 
+const SEASONS = ["spring", "summer", "autumn", "winter"];
+
 // The falls are a self-contained WebGL program (public/waterfall/waterfall.js);
 // React only renders the frame around it.
 export default function Waterfall() {
   return (
     <>
-      <canvas id="falls" aria-label="A waterfall made of points of light between two flowering cliffs. The water parts around your hand. Koi swim in the pool and try to climb it." role="img" />
+      <canvas id="falls" aria-label="A waterfall made of points of light between two cliffs that change with the season. The water parts around your hand. Koi swim in the pool and try to climb it. In winter it is frozen, and a tap breaks the ice or drops an icicle." role="img" />
       <header className="wf-head">
         <h1>The Waterfall</h1>
         <p>Falling into tranquility</p>
@@ -26,8 +28,14 @@ export default function Waterfall() {
             <span className="time">--:--</span>
             <span className="phase">Night</span>
           </div>
-          <label htmlFor="wf-hour">Scrub the day</label>
+          <label className="label" htmlFor="wf-hour">Scrub the day</label>
           <input id="wf-hour" type="range" min="0" max="23.99" step="0.05" defaultValue="12" />
+          <span className="label">Season</span>
+          <div className="seasons" role="group" aria-label="Season">
+            {SEASONS.map((s) => (
+              <button key={s} type="button" data-season={s} aria-pressed="false">{s[0].toUpperCase() + s.slice(1)}</button>
+            ))}
+          </div>
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
           <a className="wf-back" href="/">&larr; Back to Koi Valley</a>
         </div>
