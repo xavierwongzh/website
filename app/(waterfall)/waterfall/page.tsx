@@ -8,7 +8,7 @@ const SEASONS = ["spring", "summer", "autumn", "winter"];
 export default function Waterfall() {
   return (
     <>
-      <canvas id="falls" aria-label="A waterfall made of points of light between two cliffs that change with the season. The water parts around your hand. Koi swim in the pool and try to climb it. In winter it is frozen, and your hand thaws a way through." role="img" />
+      <canvas id="falls" aria-label="A waterfall made of points of light between two cliffs that change with the season. The water parts around your hand. Koi swim in the pool and try to climb it. In winter it is frozen, and a tap breaks the ice." role="img" />
       <header className="wf-head">
         <h1>The Waterfall</h1>
         <p>Falling into tranquility</p>
