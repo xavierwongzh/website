@@ -1,6 +1,6 @@
 /* The Waterfall: a fall of light between two flowering cliffs. The water is thousands of real drops that run around whatever is
    in their way, so it parts around a hand. Koi try to swim up it, and now and then one slips over the top. In winter it is all ice and
-   nothing runs: a tap breaks it where it lands, the pieces pile up on the pool, and the hole stays for the day. */
+   nothing runs: a tap breaks it where it lands, the pieces pile up on the pool, and the hole stays until the season turns. */
 (function () {
   "use strict";
 
@@ -118,6 +118,11 @@
       if (l * (0.75 + 0.6 * noise2(xx * 1.3, y * 1.3 + 9)) < 0.05 + 0.2 * R()) continue;
       pt([xx, y, z], KIND.rock, R() < 0.2 + 0.5 * l ? INK.rock2 : INK.rock, 1.2 + 0.6 * l, 0.16 + 1.5 * l * l, 0, 0, 1);
     }
+    // the rock behind the water, seen only where a hand opens it
+    if (!winter) for (let y0 = 0.1; y0 < lip - 0.2; y0 += 0.12 / dense) for (let x = (yield, -falls); x < falls; x += 0.085 / dense) {
+      const xx = x + (R() - 0.5) * 0.03, y = y0 + 0.16 * noise2(xx * 0.9, 31 + y0 * 0.2), crack = 1 - Math.abs(noise2(xx * 1.4 + 0.5 * noise2(y, 3), y * 0.6 + 60)), l = crack * crack * (0.55 + 0.45 * noise2(xx * 2.6, y * 1.9));
+      if (l > 0.16 + 0.25 * R()) pt([xx, y, -0.7], KIND.behind, R() < 0.3 ? INK.rock2 : INK.rock, 1.25, 0.7 * l, 0, 0, 1);
+    }
     /* the edges: a bright broken line along the tops and down both sides of the water */
     for (let x = -wide; x < wide; x += 0.052) if (Math.abs(x) > gorge(rim(x), x < 0 ? -1 : 1)) pt([x, rim(x) + 0.02 * (R() - 0.5), rockZ(x, rim(x)) + 0.05], KIND.rock, INK.rock2, 1.7, 0.4 + 0.6 * R() * smooth(11, 1, Math.abs(x) - falls), 0, 0, R() < 0.4 ? 2 : 0);
     for (const s of [-1, 1]) for (let y = 0; y < rim(s * (falls + 0.4)); y += 0.05) { const x = s * (gorge(y, s) + 0.02); if (y < rim(x)) pt([x, y, rockZ(x, y) + 0.1], KIND.rock, INK.rock2, 1.7, 0.45 + 0.5 * R(), 0, 0, 2); }
@@ -205,9 +210,12 @@
       else for (let i = 0; i < 48 * r * dense; i++) { const a = R() * TAU, q = Math.sqrt(R()) * r, px = x + Math.cos(a) * q * 1.2, py = y + Math.sin(a) * q * 0.78, up = 0.5 + 0.5 * (py - y) / (r * 0.8); if (inside(px, py)) flower([px, py, z + 0.1], 0.065 + 0.05 * R(), 0.2 + 0.5 * up, px, 0.015, KIND.grass, ink); }
     };
     /* icicles: round, tapering, lit down one side */
+    const hanging = [];   // those on the cliffs can be knocked off: where each one is, and which dots are its own
     const icicle = (x, y, z, long, wide, kind) => {
+      if (kind === KIND.still) hanging.push({ x, y, z, long, wide, at: out.length / 10, n: 0 });
       for (let d = 0; d < long; d += 0.036) { const t = d / long, w = wide * Math.pow(1 - t, 0.8); for (const q of [-1, -0.7, -0.3, 0.4, 1]) if (t < 0.85 || q === -0.3) pt([x + w * q + 0.012 * Math.sin(d * 9), y - d, z], kind, q < -0.5 ? INK.snow : INK.mid, 1.3, (q === -1 ? 0.95 : q === -0.7 ? 0.6 : q === 1 ? 0.5 : 0.2) * (0.75 + 0.25 * Math.sin(d * 7 + x * 20)), x, 0, 2); }
       pt([x, y - long, z], kind, INK.snow, 1.6, 0.9);
+      if (kind === KIND.still) { const h = hanging[hanging.length - 1]; h.n = out.length / 10 - h.at; }
     };
     /* wisteria: long tapering bunches of blossom that hang in groups under a roof of leaves. Leaves alone in summer and
        autumn, icicles in winter. */
@@ -287,21 +295,22 @@
       for (const s of [-1, 1]) for (let i = 0; i < 1500 * dense; i++) { const z = 8.6 * ice(), f = (D - z) / D, x = s * mix(falls + 0.45 - 0.05 * z, half * f * 1.05, Math.pow(ice(), 0.7) * 0.9 + 0.1), low = noise2(x * 0.9, z * 0.8 + 5); if (low < -0.25) continue; pt([x, 0.06 + 0.1 * low, z], KIND.rock, INK.snow, 1.5, 0.12 + 0.34 * ice() * (0.6 + low), 0, 0, 1); }
       for (let x = -wide; x < wide; x += 0.03) if (Math.abs(x) > gorge(rim(x), x < 0 ? -1 : 1) - 0.05) { const h = 0.16 + 0.1 * noise2(x * 1.4, 61); for (let k = 0; k < 3; k++) { const t = ice(); pt([x, rim(x) - 0.06 + h * t, rockZ(x, rim(x)) + 0.3], KIND.rock, INK.snow, 1.5, 0.15 + 0.5 * t * ice() + (t > 0.85 ? 0.25 : 0), 0, 0, 1); } }
     }
-    /* the hollow behind the falls, with a faint glow deep inside. It is only seen where a hand opens the water or the ice is
-       broken. Each dot is pushed back along the line from the eye, so the hollow sits exactly behind the falls. */
-    const G2 = rng(88), midY = lip * 0.44, inside = (x, y, z) => { const f = (D - z) / D; return [V.eye[0] + (x - V.eye[0]) * f, V.eye[1] + (y - V.eye[1]) * f, z]; };
-    // rings of rock, one behind another, each a little smaller and closer to the glow. The same bumps run through them all, so they read as walls.
-    const wall3 = (a, t) => { const c = Math.cos(a), q = Math.sin(a), bump = 1 + 0.13 * noise2(c * 2.2 + 5, q * 2.2 + t * 1.6) + 0.08 * noise2(c * 6 + 9, q * 6 + t * 3) , k = Math.pow(1 - t, 0.85) * bump; return [c * Math.pow(Math.abs(c), -0.35) * falls * 1.12 * k + 0.35 * t * Math.sin(t * 4), midY + q * Math.pow(Math.abs(q), -0.35) * (q > 0 ? lip - midY : midY) * 1.15 * k - 0.3 * t, -0.85 - 3.6 * t]; };
-    for (let t = 0; t < 0.97; t += 0.017 + 0.012 * (1 - t)) { yield; const n = Math.round((falls + lip) * 2.1 * (1 - t) * 19 + 14); for (let i = 0; i < n; i++) {
-      const a = ((i + 0.4 * G2()) / n) * TAU, p = wall3(a, t), u = wall3(a + 0.03, t), v = wall3(a - 0.03, t); if (Math.abs(p[0]) > falls || p[1] < 0.03 || p[1] > lip - 0.03) continue;
-      // lit from the back: whatever leans in toward the glow is brighter, and it fades toward the mouth
-      const turn = Math.hypot(u[0], u[1] - midY) - Math.hypot(v[0], v[1] - midY), l = (0.1 + 0.95 * t * t + 0.16 * t) * clamp(0.75 - turn * 5, 0.25, 1.5) * (0.8 + 0.4 * G2()) * (0.18 + 1.25 * Math.pow(1 - Math.abs(noise2(p[0] * 1.5 + 0.6 * noise2(p[1] * 1.3, t * 6), p[1] * 1.1 + t * 4)), 2.2));
-      pt(inside(p[0], p[1], p[2]), KIND.behind, t > 0.62 && G2() < 0.4 ? INK.foam : G2() < 0.25 + t ? INK.mid : G2() < 0.6 ? INK.deep : INK.rock, 1.25 + 0.3 * t, 1.1 * l, 0, 0, 0);
-    } }
-    // the glow itself, soft and small, and teeth of stone hanging in front of it
-    // the glow is strongest in the middle, and in winter, when the holes can be anywhere, a little of it reaches everywhere
-    for (let y = 0.3 - midY; y <= lip - midY - 0.3; y += 0.24) for (let x = 0.2 - falls; x <= falls - 0.2; x += 0.24) { const q = Math.max(winter ? 0.75 : 0, Math.exp(-(x * x) / 0.9 - (y * y) / 1.9)); if (q > 0.04) pt(inside(x + 0.1 * G2(), midY + y + 0.1 * G2(), -4.3), KIND.behind, G2() < (winter ? 0.2 : 0.5) ? INK.mid : INK.deep, 26, 0.2 * q, 0, 0, 5); }
-    for (let i = 0; i < 30; i++) { const x = (G2() * 2 - 1) * falls * 0.92, y = midY + (lip - midY) * Math.sqrt(1 - Math.pow(x / falls, 2)) * (0.72 + 0.3 * G2()), l = 0.4 + 1.3 * G2() * G2(), w = 0.06 + 0.08 * G2(); for (let d = 0; d < l; d += 0.045) for (const q of [-1, -0.7, -0.3, 0.3, 1]) { const e = q * (x > 0 ? 1 : -1); pt(inside(x + q * w * Math.pow(1 - d / l, 0.7), Math.min(y, lip - 0.1) - d, -1.3), KIND.behind, e > 0 ? INK.rock : INK.mid, 1.3, e < -0.9 ? 0.8 : e < 0 ? 0.35 : 0.12, 0, 0, 0); } }
+    /* the hollow behind the frozen falls, with a faint glow deep inside. It is only seen where the ice is broken. Each dot is pushed back along the line from the eye, so the hollow sits exactly behind the falls. */
+    if (winter) {
+      const G2 = rng(88), midY = lip * 0.44, inside = (x, y, z) => { const f = (D - z) / D; return [V.eye[0] + (x - V.eye[0]) * f, V.eye[1] + (y - V.eye[1]) * f, z]; };
+      // rings of rock, one behind another, each a little smaller and closer to the glow. The same bumps run through them all, so they read as walls.
+      const wall3 = (a, t) => { const c = Math.cos(a), q = Math.sin(a), bump = 1 + 0.13 * noise2(c * 2.2 + 5, q * 2.2 + t * 1.6) + 0.08 * noise2(c * 6 + 9, q * 6 + t * 3) , k = Math.pow(1 - t, 0.85) * bump; return [c * Math.pow(Math.abs(c), -0.35) * falls * 1.12 * k + 0.35 * t * Math.sin(t * 4), midY + q * Math.pow(Math.abs(q), -0.35) * (q > 0 ? lip - midY : midY) * 1.15 * k - 0.3 * t, -0.85 - 3.6 * t]; };
+      for (let t = 0; t < 0.97; t += 0.017 + 0.012 * (1 - t)) { yield; const n = Math.round((falls + lip) * 2.1 * (1 - t) * 19 + 14); for (let i = 0; i < n; i++) {
+        const a = ((i + 0.4 * G2()) / n) * TAU, p = wall3(a, t), u = wall3(a + 0.03, t), v = wall3(a - 0.03, t); if (Math.abs(p[0]) > falls || p[1] < 0.03 || p[1] > lip - 0.03) continue;
+        // lit from the back: whatever leans in toward the glow is brighter, and it fades toward the mouth
+        const turn = Math.hypot(u[0], u[1] - midY) - Math.hypot(v[0], v[1] - midY), l = (0.1 + 0.95 * t * t + 0.16 * t) * clamp(0.75 - turn * 5, 0.25, 1.5) * (0.8 + 0.4 * G2()) * (0.18 + 1.25 * Math.pow(1 - Math.abs(noise2(p[0] * 1.5 + 0.6 * noise2(p[1] * 1.3, t * 6), p[1] * 1.1 + t * 4)), 2.2));
+        pt(inside(p[0], p[1], p[2]), KIND.behind, t > 0.62 && G2() < 0.4 ? INK.foam : G2() < 0.25 + t ? INK.mid : G2() < 0.6 ? INK.deep : INK.rock, 1.25 + 0.3 * t, 1.1 * l, 0, 0, 0);
+      } }
+      // the glow itself, soft and small, and teeth of stone hanging in front of it
+      // the glow is strongest in the middle, and a little of it reaches everywhere
+      for (let y = 0.3 - midY; y <= lip - midY - 0.3; y += 0.24) for (let x = 0.2 - falls; x <= falls - 0.2; x += 0.24) { const q = Math.max(0.75, Math.exp(-(x * x) / 0.9 - (y * y) / 1.9)); pt(inside(x + 0.1 * G2(), midY + y + 0.1 * G2(), -4.3), KIND.behind, G2() < 0.2 ? INK.mid : INK.deep, 26, 0.2 * q, 0, 0, 5); }
+      for (let i = 0; i < 30; i++) { const x = (G2() * 2 - 1) * falls * 0.92, y = midY + (lip - midY) * Math.sqrt(1 - Math.pow(x / falls, 2)) * (0.72 + 0.3 * G2()), l = 0.4 + 1.3 * G2() * G2(), w = 0.06 + 0.08 * G2(); for (let d = 0; d < l; d += 0.045) for (const q of [-1, -0.7, -0.3, 0.3, 1]) { const e = q * (x > 0 ? 1 : -1); pt(inside(x + q * w * Math.pow(1 - d / l, 0.7), Math.min(y, lip - 0.1) - d, -1.3), KIND.behind, e > 0 ? INK.rock : INK.mid, 1.3, e < -0.9 ? 0.8 : e < 0 ? 0.35 : 0.12, 0, 0, 0); } }
+    }
     // what stays the same all year is drawn from its own numbers, so that it holds still when the season turns
     R = rng(515);
     const eyeY = V.eye[1], rows = Math.round(mix(40, 46, tall));
@@ -321,7 +330,7 @@
     }
     else if (winter) for (let i = 0; i < 620 * dense; i++) pt([(R() * 2 - 1) * half * 1.1, R() * V.top, -1 + 9 * R()], KIND.snow, INK.snow, 1.2 + 1.5 * R() * R(), 0.3 + 0.5 * R(), R() * 40, R());
     else for (let i = 0; i < 110 * dense; i++) pt([(R() * 2 - 1) * half, R() * (lip + 1), 1 + 4 * R()], KIND.mote, R() < 0.75 ? INK.blossom : INK.accent, 1.7 + R(), 0.6 + 0.5 * R(), R() * 40, R());
-    return new Float32Array(out);
+    const points = new Float32Array(out); points.hanging = hanging; return points;
   }
   function buildWall() {
     const { half, lip, falls } = V, wide = half * 1.12;
@@ -385,7 +394,7 @@
   /* ── shaders ──────────────────────────────────────────────────────── */
 
   const NODES = 64, KOI = 7;
-  const STONES = 8, RINGS = 8, CRACKS = 5, CRACK = 340, BREAKS = 32, BREAK = 2300, BURST = 220, CHUNKS = 11, CHUNK = 26, TEETH = 4, TOOTH = 64, HOLES = 3, RIM = 260, MAPW = 384, MAPH = 384, SPAN = 1.4;
+  const STONES = 8, RINGS = 8, CRACKS = 5, CRACK = 340, BREAKS = 32, BREAK = 2300, BURST = 220, CHUNKS = 11, CHUNK = 26, TEETH = 4, TOOTH = 64, LOOSE = 24, MAPW = 384, MAPH = 384, SPAN = 1.4;
 
   const GLSL_TOP = `#version 300 es
     precision highp float; precision highp int; precision highp sampler2D;`;
@@ -480,7 +489,7 @@
   // Everything that stays where it is: rock, plants, pool, sky.
   const STILL_VS = `${GLSL_TOP} ${GLSL_VIEW}
     in vec3 aP; in vec4 aA; in vec3 aB;   // aA: kind, colour, size, light; aB: phase, sway, stretch
-    uniform vec3 uInk[16]; uniform vec4 uRing[${RINGS}]; uniform float uStars, uWide, uLip, uPx, uBright, uReach, uFade; uniform vec2 uHand; uniform vec3 uHole[${HOLES}]; ${GLSL_ICE}
+    uniform vec3 uInk[16]; uniform vec4 uRing[${RINGS}]; uniform float uStars, uWide, uLip, uPx, uBright, uReach, uFade; uniform vec2 uHand; ${GLSL_ICE}
     out vec3 vC; flat out float vShape; flat out float vTurn;
     float wind(float p) { return sin(uTime * 0.8 + p) * 0.6 + sin(uTime * 1.37 + p * 1.7) * 0.4; }
     void main() {
@@ -493,15 +502,13 @@
       else if (kind == 4) {
         float far = p.z, wide = smoothstep(uWide * 1.5, uWide * 0.55, abs(p.x) - far * 0.28);
         float w = 0.11 * sin(p.x * 0.62 + far * 0.9 - uTime * 0.55) + 0.075 * sin(p.x * -0.95 + far * 1.35 - uTime * 0.8 + 1.0) + 0.035 * sin(p.x * 2.1 + far * 2.6 - uTime * 1.5);
-        float cold = uFreeze, rim = 0.0;
-        for (int i = 0; i < ${HOLES}; i++) { vec3 h = uHole[i]; if (h.z <= 0.0) continue; vec2 q = p.xz - h.xy; float a = atan(q.y, q.x), d = length(q) - h.z * (1.0 + 0.16 * sin(a * 3.0 + h.x * 5.0) + 0.09 * sin(a * 7.0 + h.y * 9.0)); cold = min(cold, smoothstep(-0.05, 0.03, d)); rim = max(rim, smoothstep(0.3, 0.05, d) * step(0.0, d)); }
-        w *= (0.45 + 0.14 * far) * (1.0 - cold); float crest = w * 5.0;
+        w *= (0.45 + 0.14 * far) * (1.0 - uFreeze); float crest = w * 5.0;
         for (int i = 0; i < ${RINGS}; i++) {
           vec4 r = uRing[i]; if (r.z < 0.0) continue;
-          float d = length(p.xz - r.xy), front = r.z * 1.25, e = (d - front) / 0.42, a = r.w * exp(-e * e) * exp(-r.z * 0.8) * (1.0 - cold); w += 0.16 * a * cos(e * 3.6); crest += 2.2 * a * (0.6 + 0.4 * cos(e * 3.6));
+          float d = length(p.xz - r.xy), front = r.z * 1.25, e = (d - front) / 0.42, a = r.w * exp(-e * e) * exp(-r.z * 0.8) * (1.0 - uFreeze); w += 0.16 * a * cos(e * 3.6); crest += 2.2 * a * (0.6 + 0.4 * cos(e * 3.6));
         }
         p.y += w;
-        p.xz += cold * 0.1 * (vec2(hash(aB.x), hash(aB.x + 3.0)) - 0.5) * (1.0 + 0.15 * far);
+        p.xz += uFreeze * 0.1 * (vec2(hash(aB.x), hash(aB.x + 3.0)) - 0.5) * (1.0 + 0.15 * far);
         // the light of the falls lies on it in long broken streaks
         float streak = noise(vec2(p.x * 1.9 + sin(far * 3.0 + uTime) * 0.12, uTime * 0.35)), near = exp(-far * 0.3);
         light *= (0.13 + 0.2 * max(crest, 0.0) + wide * near * (0.35 + 0.95 * streak));
@@ -509,7 +516,7 @@
         // ice holds still: clear in places and frosted in others, with a sheen under the falls
         float frost = noise(p.xz * vec2(0.75, 0.9) + 20.0) * 0.65 + noise(p.xz * vec2(2.6, 3.4)) * 0.35, rime = smoothstep(0.46, 0.74, frost);
         float vein = pow(1.0 - abs(noise(p.xz * vec2(0.7, 1.0) + 0.5 * noise(p.xz * 2.0) + 7.0) * 2.0 - 1.0), 9.0);
-        light = mix(light, aA.w * (0.07 + 0.6 * rime * hash(aB.x + 1.0) + 0.55 * vein + 0.45 * wide * near) * smoothstep(9.2, 6.0, far) + 0.7 * rim, cold); rime = max(max(rime, vein), rim); light *= 1.0 - 0.72 * (uFreeze - cold); ink = mix(ink, mix(uInk[1], uInk[14], rime), cold * 0.85);
+        light = mix(light, aA.w * (0.07 + 0.6 * rime * hash(aB.x + 1.0) + 0.55 * vein + 0.45 * wide * near) * smoothstep(9.2, 6.0, far), uFreeze); rime = max(rime, vein); ink = mix(ink, mix(uInk[1], uInk[14], rime), uFreeze * 0.85);
         light *= smoothstep(9.2, 6.0, far);
       } else if (kind == 7) {
         // foam: lit where the water lands, carried out over the pool
@@ -544,7 +551,7 @@
       }
       else if (kind == 6) { float age = uTime - aB.x; light *= age < 0.0 || age > 9.0 ? 0.0 : smoothstep(aB.y - 0.05, aB.y, age * 5.0) * smoothstep(9.0, 4.0, age) * (1.0 + 1.6 * exp(-age * 3.0)); }
       else if (kind == 9) {
-        vec2 h = f - uHand; float w = max(uBright, 0.01) * uReach, seen = uBright * (exp(-dot(h, h) / (w * w * 1.3)) + 0.9 * smoothstep(w * 1.15, w * 0.5, abs(h.x)) * smoothstep(0.3, -0.3, h.y) * smoothstep(-3.2, -0.6, h.y));
+        vec2 h = f - uHand; float w = max(uBright, 0.01) * uReach, seen = uBright * (exp(-dot(h, h) / (w * w * 1.6)) + 0.8 * smoothstep(w * 1.1, w * 0.4, abs(h.x)) * smoothstep(0.3, -0.3, h.y));
         if (vShape > 4.5) size = aA.z * uPx / 54.0 * uDot;
         if (uFreeze > 0.0) seen = mix(seen, smoothstep(0.02, 0.12, broken(f).g) * mix(0.12, 1.0, smoothstep(-0.05, 0.3, broken(f + vec2(-0.07, 0.24)).g)), uFreeze); light *= seen;
       }
@@ -588,7 +595,7 @@
       up = normalize(up - t * dot(up, t) + vec3(0.0, 1e-5, 0.0)); vec3 side = cross(t, up);
       float s = aP.x, wave = a.y * (0.03 + 0.5 * s * s);
       vec3 q = vec3(aP.y, aP.z, aP.w); float phase = uTime * 2.1 + aB.w;
-      q += aB.z * vec3(0.0, sin(phase * 2.0), 0.6 * sin(phase * 1.6 + 1.0));
+      q += (1.0 - b.y) * aB.z * vec3(0.0, sin(phase * 2.0), 0.6 * sin(phase * 1.6 + 1.0));
       q.z += wave * sin(a.x - s * 5.0) * 0.55;
       vec3 p = c + (t * q.x + up * q.y + side * q.z) * a.z, n = t * aN.x + up * aN.y + side * aN.z;
       gl_Position = place(p);
@@ -605,6 +612,7 @@
       else if (tone == 2) ink = data(row + 2, 5).rgb;
       else if (tone == 3) ink = data(row + 2, 2).rgb;
       if (tone == 4) ink = vec3(1.0, 0.95, 0.8);
+      ink = mix(ink, vec3(0.62, 0.82, 1.0) * dot(ink, vec3(0.4)), 0.35 * b.y);   // seen through ice
       vC = ink * light * b.x; gl_PointSize = max(1.0, aN.w * uDot * 1.55 * clamp(${D.toFixed(1)} / gl_Position.w, 0.8, 1.6));
     }`;
   const BEING_FS = `${GLSL_TOP} in vec3 vC; uniform float uHull; uniform vec3 uFill; out vec4 o;
@@ -726,25 +734,25 @@
 
   let freeze = season === "winter" ? 1 : 0;
   // Every break is kept as where it is on the face (0 to 1 each way) and its number, so it can be made again after the window changes size.
-  const face = new Uint8Array(MAPW * MAPH * 4), bits = new Float32Array((BREAKS * (CHUNKS * CHUNK + TEETH * TOOTH) + HOLES * RIM) * 10), pile = new Float32Array(640);
-  let chunks = [], teeth = [], holes = [];
-  // They last for the day, here and after a reload. The next day the falls are whole again.
+  const face = new Uint8Array(MAPW * MAPH * 4), bits = new Float32Array((BREAKS * (CHUNKS * CHUNK + TEETH * TOOTH) + LOOSE * TOOTH) * 10), pile = new Float32Array(640);
+  let chunks = [], teeth = [];
+  // They last through a reload on the same day, and until the season is changed.
   const KEEP = "waterfall-ice", today = () => new Date().toDateString();
-  let day = today(), breaks = [];
-  try { const kept = JSON.parse(localStorage.getItem(KEEP)); if (kept && kept.day === day && Array.isArray(kept.breaks)) breaks = kept.breaks.filter((b) => Array.isArray(b) && b.length === 3 && b.every(Number.isFinite)).slice(-BREAKS); } catch (e) {}
-  const keep = () => { try { localStorage.setItem(KEEP, JSON.stringify({ day, breaks })); } catch (e) {} };
+  let day = today(), breaks = [], knocked = [];   // and which of the icicles on the cliffs are gone
+  try { const kept = JSON.parse(localStorage.getItem(KEEP)); if (kept && kept.day === day && Array.isArray(kept.breaks)) breaks = kept.breaks.filter((b) => Array.isArray(b) && b.length === 3 && b.every(Number.isFinite)).slice(-BREAKS); if (kept && kept.day === day && Array.isArray(kept.knocked)) knocked = kept.knocked.filter(Number.isInteger); } catch (e) {}
+  const keep = () => { try { localStorage.setItem(KEEP, JSON.stringify({ day, breaks, knocked })); } catch (e) {} };
   function uploadFace() {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.broken); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MAPW, MAPH, 0, gl.RGBA, gl.UNSIGNED_BYTE, face);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.activeTexture(gl.TEXTURE0);
   }
   function again() {
-    face.fill(0); bits.fill(0); chunks = []; teeth = []; holes = []; pile.fill(0); breaks.forEach((b, i) => open(b, i, -99)); uploadFace();
+    face.fill(0); bits.fill(0); chunks = []; teeth = []; loose = []; pile.fill(0); breaks.forEach((b, i) => open(b, i, -99)); uploadFace();
     gl.bindBuffer(gl.ARRAY_BUFFER, G.bits.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, bits);
   }
   // One tap knocks an uneven hole in the front sheet and a smaller one in the sheet behind. The holes only ever grow.
   function open([u, v, seed], slot, born) {
-    const R = rng(seed), wide = V.falls * 2.2, tall = V.lip + 0.6, cx = (u - 0.5) * wide, cy = v * tall - 0.2, big = mix(0.8, 0.7, V.tall) * (0.88 + 0.3 * R()), o = [];
+    const R = rng(seed), wide = V.falls * 2.2, tall = V.lip + 0.6, cx = (u - 0.5) * wide, cy = Math.min(v * tall - 0.2, V.lip - 0.5), big = mix(0.8, 0.7, V.tall) * (0.88 + 0.3 * R()), o = [];
     // ice splits along its columns: the ones above end in uneven points that still hang there, and the ones below in stumps
     const shape = (w, h) => {
       const c = [], at = []; let x = -w; while (x < w - 0.05) { const next = Math.min(w, x + 0.07 + 0.11 * R()); at.push([x, next]); x = next; }
@@ -755,7 +763,9 @@
       return c.reverse();
     };
     const depth = (c, x, y) => { let d = 1e9, inside = false; for (let i = 0, j = c.length - 1; i < c.length; j = i++) { const [ax, ay] = c[j], [bx, by] = c[i], ex = bx - ax, ey = by - ay, t = clamp(((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey), 0, 1); d = Math.min(d, Math.hypot(x - ax - ex * t, y - ay - ey * t)); if (ay > y !== by > y && x < (ex * (y - ay)) / ey + ax) inside = !inside; } return inside ? d : -d; };
-    const front = shape(big, big * 1.35), back = shape(big * 0.52, big * 0.72).map(([x, y]) => [x + 0.04, y - 0.1]), reach = big * 1.7 + 0.3;
+    // near the top a band of ice is left along the edge, so that nothing sticks out above the falls
+    const roof = V.lip - cy, under = (shape, gap) => { const m = Math.min(1, (roof - gap) / Math.max(...shape.map((p) => p[1]))); return shape.map(([x, y]) => [x, y > 0 ? y * m : y]); };
+    const front = under(shape(big, big * 1.35), 0.14), back = under(shape(big * 0.52, big * 0.72).map(([x, y]) => [x + 0.04, y - 0.1]), 0.42), reach = big * 1.7 + 0.3;
     const px = (x) => (x / wide + 0.5) * MAPW, py = (y) => ((y + 0.2) / tall) * MAPH;
     for (let j = Math.max(0, Math.floor(py(cy - reach))); j < Math.min(MAPH, py(cy + reach)); j++) for (let i = Math.max(0, Math.floor(px(cx - reach))); i < Math.min(MAPW, px(cx + reach)); i++) {
       const x = ((i + 0.5) / MAPW - 0.5) * wide - cx, y = ((j + 0.5) / MAPH) * tall - 0.2 - cy, q = (j * MAPW + i) * 4;
@@ -772,7 +782,7 @@
       const rows = 5, gap = Math.max(0.026, (far * rows) / (BREAK * (layer === 1 ? 0.62 : 0.36)));
       for (let i = 0; i < w; i++) { const [ax, ay] = c[i], [bx, by] = c[(i + 1) % w], l = Math.hypot(bx - ax, by - ay), nx = -(by - ay) / l, ny = (bx - ax) / l, up = 0.5 + 0.5 * ny * 0.85 - 0.12 * nx;
         for (let d = 0; d < l; d += gap) for (let k = 0; k < rows; k++) {
-          const t = k / (rows - 1), inn = thick * t, e = d + gap * 0.5 * (k % 2) + 0.012 * (R() - 0.5), x = cx + ax + ((bx - ax) * e) / l + nx * inn, y = cy + ay + ((by - ay) * e) / l + ny * inn; if (y < 0.03) continue;
+          const t = k / (rows - 1), inn = thick * t, e = d + gap * 0.5 * (k % 2) + 0.012 * (R() - 0.5), x = cx + ax + ((bx - ax) * e) / l + nx * inn, y = cy + ay + ((by - ay) * e) / l + ny * inn; if (y < 0.03 || y > V.lip - 0.05 || Math.abs(x) > V.falls) continue;
           o.push(x, y, z - 0.3 * t, KIND.edge, k < 1 || R() < 0.3 * up ? INK.snow : k < 3 ? INK.foam : INK.mid, k ? 1.3 : 1.5, (k ? (0.06 + 0.7 * up * up) * (1 - 0.6 * t) : 0.22 + 0.6 * up) * (0.6 + 0.6 * R()) * (layer === 1 ? 1 : 0.75), layer + 0.9 * clamp(up, 0, 1), inn, born);
         } }
     };
@@ -805,10 +815,9 @@
     for (let i = 0; i < CHUNKS; i++) {
       const { o, size } = slab(R), a = R() * TAU, l = Math.sqrt(R()) * 0.75, sx = cx + Math.cos(a) * l * big, sy = Math.max(0.15, cy + Math.sin(a) * l * big), vx = (R() - 0.5) * 0.7, vy = 0.2 + 0.5 * R(), z = 0.95 + 1.25 * R() * R(), rest = 0.35 + 0.75 * R(), yaw = R() * TAU;
       const g = 3.4, land = (vy + Math.sqrt(vy * vy + 2 * g * sy)) / g;
-      const c = { slot, at: at + i * CHUNK, o, size, p: [sx, sy, 0.35], v: [vx, vy, (z - 0.35) / land], yaw, tilt: R() * 3, spin: 1.5 + 2.5 * R(), rest, land: [clamp(sx + vx * land, -V.falls * 1.05, V.falls * 1.05), z], still: false, opens: i === 0 };
-      if (!fresh) { c.p = [c.land[0], 0, z]; settle(c); if (c.opens) openPool(c, R); }
+      const c = { slot, at: at + i * CHUNK, o, size, p: [sx, sy, 0.35], v: [vx, vy, (z - 0.35) / land], yaw, tilt: R() * 3, spin: 1.5 + 2.5 * R(), rest, land: [clamp(sx + vx * land, -V.falls * 1.05, V.falls * 1.05), z], still: false };
+      if (!fresh) { c.p = [c.land[0], 0, z]; settle(c); }
       chunks.push(c); writeChunk(c); if (fresh) send(c.at, CHUNK);
-      if (c.opens) c.R = R() * 1e9;
     }
     // the hanging points along the top of the hole are where icicles start
     const tips = front.filter(([x, y], i) => y > big * 0.35 && front[(i + 1) % front.length][1] === y).sort((a, b) => a[0] - b[0]);
@@ -816,17 +825,12 @@
   }
   function writeTooth(c, y = c.y) {
     const n = TOOTH / 4;
-    for (let i = 0; i < TOOTH; i++) { const t = Math.min(1, (Math.floor(i / 4) + (i % 4) * 0.27) / (n - 1)), q = [-1, -0.35, 0.35, 1][i % 4], w = c.wide * (0.35 + 0.65 * smooth(0, 0.4, c.long)) * Math.pow(1 - t, 0.75); bits.set([c.x + w * q, y - t * c.long, 0.2, KIND.bit, q < 0 ? INK.snow : q < 0.5 ? INK.mid : INK.foam, t > 0.95 ? 1.5 : 1.25, c.long < 0.03 ? 0 : (q === -1 ? 0.85 : q === 1 ? 0.45 : 0.25) * (0.7 + 0.5 * t), 0, 0, 2], (c.at + i) * 10); }
-  }
-  // A heavy slab goes through the ice of the pool and leaves a small round hole. There is room for three.
-  function openPool(c, R) {
-    const x = clamp(c.land[0] * 0.8 + (R() - 0.5) * 0.8, -V.falls * 0.72, V.falls * 0.72), z = mix(3.1, 4.6, R()), size = mix(1.05, 0.8, V.tall) + 0.2 * R();
-    if (holes.length < HOLES && !holes.some((h) => Math.hypot(h[0] - x, h[1] - z) < 2.1)) holes.push([x, z, size, 0]);
+    for (let i = 0; i < TOOTH; i++) { const t = Math.min(1, (Math.floor(i / 4) + (i % 4) * 0.27) / (n - 1)), q = [-1, -0.35, 0.35, 1][i % 4], w = c.wide * (0.35 + 0.65 * smooth(0, 0.4, c.long)) * Math.pow(1 - t, 0.75); bits.set([c.x + w * q, y - t * c.long, c.z || 0.2, KIND.bit, q < 0 ? INK.snow : q < 0.5 ? INK.mid : INK.foam, t > 0.95 ? 1.5 : 1.25, c.long < 0.03 ? 0 : (q === -1 ? 0.85 : q === 1 ? 0.45 : 0.25) * (0.7 + 0.5 * t), 0, 0, 2], (c.at + i) * 10); }
   }
   function stepPieces(dt) {
     for (const c of chunks) if (!c.still) {
       c.v[1] -= 3.4 * dt; for (let i = 0; i < 3; i++) c.p[i] += c.v[i] * dt; c.p[0] = clamp(c.p[0], -V.falls * 1.05, V.falls * 1.05); c.tilt += c.spin * dt;
-      if (c.p[1] < pile[spotOf(c.p[0], c.p[2])] + 0.05) { settle(c); if (c.opens) openPool(c, rng(c.R)); }
+      if (c.p[1] < pile[spotOf(c.p[0], c.p[2])] + 0.05) { settle(c); }
       writeChunk(c); send(c.at, CHUNK);
     }
     for (const c of teeth) {
@@ -837,16 +841,31 @@
         send(c.at, TOOTH);
       } else if ((c.wait -= dt) < 0 && c.long < c.max && (c.due -= dt) < 0) { c.due = 0.2; c.long = Math.min(c.max, c.long + c.rate * 0.2 * (1.3 - c.long / c.max)); writeTooth(c); send(c.at, TOOTH); }
     }
-    holes.forEach((h, i) => { if (h[3] < 1) { h[3] = Math.min(1, h[3] + dt * 1.6); writeRim(h, i); } });
   }
-  // the edge of a hole in the pool: a pale uneven ring, higher on the far side, with a few loose splinters
-  function writeRim([x, z, size, open], i) {
-    const at = BREAKS * PER + i * RIM, R = rng(i + 41);
-    for (let k = 0; k < RIM; k++) {
-      const row = k % 5, a = (k / RIM) * TAU, l = size * open * (1 + 0.16 * Math.sin(a * 3 + x * 5) + 0.09 * Math.sin(a * 7 + z * 9)) + (row < 4 ? 0.035 * row : 0.1 + 0.3 * R()), up = 0.5 - 0.5 * Math.sin(a);
-      bits.set([x + Math.cos(a) * l, row < 4 ? 0.02 - 0.05 * (row === 0 ? 1 : 0) : 0.03, z + Math.sin(a) * l, KIND.bit, row < 3 ? INK.snow : INK.foam, 1.5, open * (row < 4 ? (0.3 + 0.6 * up) * (row === 0 ? 0.45 : 1) : 0.5 * R()), 0, 0, 1], (at + k) * 10);
+  /* the icicles on the cliffs: a tap knocks one off, it cracks the pool and its splinters stay there until the season turns */
+  let loose = [], looseAt = 0;
+  function icicleAt(x, y) {
+    if (freeze < 0.9 || shown !== "winter") return null;
+    let best = null, near = 0.17;
+    for (const h of still.hanging) if (!h.gone) { const k = D / (D - h.z), hx = V.eye[0] + (h.x - V.eye[0]) * k, top = V.eye[1] + (h.y - V.eye[1]) * k, d = Math.abs(hx - x); if (d < near && y < top + 0.12 && y > top - h.long * k - 0.12) { near = d; best = h; } }
+    return best;
+  }
+  // takes an icicle's dots out of the still picture (a light below zero is not drawn), or puts them back
+  function hush(points, h, gone) { h.gone = gone; for (let i = h.at * 10 + 6; i < (h.at + h.n) * 10; i += 10) points[i] = Math.abs(points[i]) * (gone ? -1 : 1); }
+  function knock(h) {
+    hush(still, h, true); knocked.push(still.hanging.indexOf(h)); keep();
+    gl.bindBuffer(gl.ARRAY_BUFFER, G.points.buf); gl.bufferSubData(gl.ARRAY_BUFFER, h.at * 40, still, h.at * 10, h.n * 10);
+    const slot = looseAt++ % LOOSE; loose = loose.filter((c) => c.slot !== slot);
+    const land = Math.max(h.z, 1.1) + 0.9 * chance(), fall = Math.sqrt((2 * Math.max(0.3, h.y - h.long)) / 4.5);
+    loose.push({ slot, at: BREAKS * PER + slot * TOOTH, x: h.x, y: h.y, z: h.z, long: h.long, wide: h.wide, v: 0, vz: (land - h.z) / fall, vx: (clamp(h.x, -V.half * 0.84, V.half * 0.84) - h.x) / fall });
+  }
+  function stepLoose(dt) {
+    for (const c of loose) if (!c.down) {
+      c.v -= 4.5 * dt; c.y += c.v * dt; c.x += c.vx * dt; c.z += c.vz * dt;
+      if (c.y - c.long > 0.02) { writeTooth(c); for (let i = c.at * 10; i < (c.at + TOOTH) * 10; i += 10) { bits[i + 5] *= 1.4; bits[i + 6] *= 1.7; } }   // bright enough to follow down
+      else { c.down = true; crack(c.x, c.z); for (let i = 0; i < TOOTH; i++) { const a = chance() * TAU, l = 0.42 * chance() * chance() + 0.02, q = (c.at + i) * 10; bits.set([c.x + Math.cos(a) * l, 0.02 + 0.1 * chance() * (1 - l), c.z + Math.sin(a) * l], q); bits[q + 5] = 1.2 + 1.2 * chance(); bits[q + 6] = 0.25 + 0.5 * chance(); bits[q + 9] = 1; } }
+      send(c.at, TOOTH);
     }
-    send(at, RIM);
   }
   const snap = (c) => { if (!c.fall) c.fall = { y: c.y, v: 0 }; };
   let taps = breaks.length;
@@ -861,10 +880,17 @@
   }
   function stepIce(dt) {
     freeze = clamp(freeze + (season === "winter" ? 0.45 : -0.6) * dt, 0, 1);
-    if (freeze > 0) stepPieces(dt);
-    if ((dayTick += dt) > 30) { dayTick = 0; if (today() !== day) { day = today(); breaks = []; taps = 0; keep(); gl.bindBuffer(gl.ARRAY_BUFFER, G.edges.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(BREAKS * (BREAK + BURST) * 10)); again(); } }
+    if (freeze > 0) { stepPieces(dt); stepLoose(dt); }
+    if ((dayTick += dt) > 30) { dayTick = 0; if (today() !== day) { day = today(); mend(); } }
+    // once winter is over the ice is gone, and the next one starts whole
+    if (season !== "winter") thawed = true;
+    if (thawed && (freeze === 0 || season === "winter")) { thawed = false; if (breaks.length || knocked.length) mend(); }
   }
-  let dayTick = 0;
+  let dayTick = 0, thawed = false;
+  function mend() {
+    const w = grown.winter && grown.winter.points; if (w) { for (const h of w.hanging) if (h.gone) hush(w, h, false); if (still === w) uploadStill(); }
+    knocked = []; breaks = []; taps = 0; keep(); gl.bindBuffer(gl.ARRAY_BUFFER, G.edges.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(BREAKS * (BREAK + BURST) * 10)); again();
+  }
   // a tap cracks the pool's ice into a star, which heals by itself
   let crackAt = 0;
   function crack(x, z) {
@@ -898,27 +924,27 @@
   let kois = [], turnOf = 0, tries = 0, next = 3;
   function newKoi(i, away) {
     const side = chance() < 0.5 ? -1 : 1, x = away ? side * Math.min(V.falls * 1.5, V.half * 1.3) : (chance() * 2 - 1) * V.falls * 0.9, z = away ? 5 + 2 * chance() : 1.6 + 4.6 * chance();
-    const k = { i, kind: turnOf++ % KINDS.length, seed: chance(), size: V.koi * (0.8 + 0.3 * chance()), p: [x, -0.16, z], a: chance() * TAU, state: "swim", to: null, wait: 0, phase: chance() * 9, beat: 1, power: 1, light: away ? 0 : 0.6, nodes: [], ups: [], v: [0, 0, 0] };
+    const k = { i, kind: turnOf++ % KINDS.length, seed: chance(), size: V.koi * (0.8 + 0.3 * chance()), p: [x, -0.16, z], a: chance() * TAU, state: "swim", to: null, wait: 0, phase: chance() * 9, beat: 1, power: 1, ice: 0, wet: 0, light: away ? 0 : 0.6, nodes: [], ups: [], v: [0, 0, 0] };
     for (let n = 0; n < NODES; n++) { k.nodes.push([x - Math.cos(k.a) * k.size * n / (NODES - 1), -0.16, z - Math.sin(k.a) * k.size * n / (NODES - 1)]); k.ups.push([0, 1, 0]); }
     return k;
   }
   function stepKoi(k, dt, now) {
     let up = [0, 1, 1.2], want = 0.75; const p = k.p;
+    // In winter it is caught in the ice as it was, once it is properly in the pool, and goes on from there in spring.
+    k.wet = k.state === "swim" && Math.abs(p[0]) < Math.min(V.falls * 1.1, V.half * 0.85) ? k.wet + dt : 0;
+    k.ice = clamp(k.ice + (k.wet > 2 && freeze > 0.3 && season === "winter" ? 0.7 : -0.7) * dt, 0, 1);
+    if (k.ice === 1) { k.light = mix(k.light, 0.3, 1 - Math.exp(-dt * 2)); return; }
+    dt *= 1 - k.ice;
     if (k.state === "gone") { if ((k.wait -= dt) < 0) kois[k.i] = newKoi(k.i, true); k.light = 0; return; }
     if (k.state === "swim" || k.state === "go") {
       if (k.state === "swim") {
         if (!k.to || (k.wait -= dt) < 0 || Math.hypot(k.to[0] - p[0], k.to[2] - p[2]) < 0.6) { k.to = [(chance() * 2 - 1) * Math.min(V.falls * 1.05, V.half * 0.8), 0, 1.5 + 5.2 * chance()]; k.wait = 7;
         }
       }
-      // where the pool is open they gather and circle slowly underneath, spaced out, and now and then one touches the surface
-      if (freeze > 0.5 && k.i < holes.length * 4) {   // four to a hole at most
-        const h = holes[k.i % holes.length], many = Math.ceil((Math.min(KOI, holes.length * 4) - (k.i % holes.length)) / holes.length), a = (Math.floor(k.i / holes.length) / many) * TAU + now * 0.3, l = h[2] * (0.72 + 0.3 * k.seed);
-        k.to = [h[0] + Math.cos(a) * l, 0, h[1] + Math.sin(a) * l]; k.wait = 5; if (h[3] === 1 && (k.nose = (k.nose || 4 + 9 * k.seed) - dt) < 0) { k.nose = 7 + 8 * chance(); if (Math.hypot(p[0] - h[0], p[2] - h[1]) < h[2]) ring(p[0], p[2], 0.4); }
-      }
       const d = Math.hypot(k.to[0] - p[0], k.to[2] - p[2]);
       let da = Math.atan2(k.to[2] - p[2], k.to[0] - p[0]) - k.a; da = Math.atan2(Math.sin(da), Math.cos(da));
-      const go = (k.state === "go" ? 1.5 : 0.55) * (1 - 0.5 * freeze); k.a += clamp(da, -1, 1) * dt * (k.state === "go" ? 3.2 : 1.25); k.beat = mix(k.beat, go * 1.3 + Math.abs(da) * 0.5, dt * 2);
-      const sp = go * (Math.abs(da) > 1.2 ? 0.5 : 1); k.v = [Math.cos(k.a) * sp, 0, Math.sin(k.a) * sp]; p[1] = mix(p[1], -0.16, dt * 3); want = k.state === "go" ? 0.6 : 0.36 - 0.1 * freeze; if (freeze > 0.5 && holes.some((h) => Math.hypot(p[0] - h[0], p[2] - h[1]) < h[2] + 0.1)) want = 0.5;
+      const go = (k.state === "go" ? 1.5 : 0.55); k.a += clamp(da, -1, 1) * dt * (k.state === "go" ? 3.2 : 1.25); k.beat = mix(k.beat, go * 1.3 + Math.abs(da) * 0.5, dt * 2);
+      const sp = go * (Math.abs(da) > 1.2 ? 0.5 : 1); k.v = [Math.cos(k.a) * sp, 0, Math.sin(k.a) * sp]; p[1] = mix(p[1], -0.16, dt * 3); want = k.state === "go" ? 0.6 : 0.36;
       if (k.state === "go" && freeze > 0.3) { k.state = "swim"; k.to = null; k.brave = false; }
       if (k.state === "go" && d < 0.5) { k.state = "climb"; k.power = k.brave ? 9 : 0.62 + 0.3 * chance(); ring(p[0], p[2], 0.8); }
     } else if (k.state === "climb") {
@@ -974,7 +1000,7 @@
     // the falls part around a climbing koi as well
     let s = 2; for (const k of kois) if (k.state === "climb" && s < STONES) { stones.set([k.p[0], k.p[1] - 0.1, 0.27 * k.size / 1.6, 0], s * 4); pushes.set([0, 0], s * 2); s++; }
     for (; s < STONES; s++) stones[s * 4 + 2] = 0;
-    for (const k of kois) if (k.state === "gone") hide(k.i); else { const c = KINDS[k.kind]; put(k.i, k.nodes, k.ups, [[k.phase, 0.34, k.size, k.seed], [k.light, 0, 0, 0], ...c.map((v) => [...v, 1])]); }
+    for (const k of kois) if (k.state === "gone") hide(k.i); else { const c = KINDS[k.kind]; put(k.i, k.nodes, k.ups, [[k.phase, 0.34, k.size, k.seed], [k.light, k.ice, 0, 0], ...c.map((v) => [...v, 1])]); }
     for (let i = 0; i < RINGS; i++) if (rings[i * 4 + 2] >= 0 && (rings[i * 4 + 2] += dt) > 5) rings[i * 4 + 2] = -1;
   }
 
@@ -1020,7 +1046,6 @@
     const n = 1, f = 60, k = n / D, e = V.eye, l = (-V.half - e[0]) * k, r = (V.half - e[0]) * k, b = (V.bottom - e[1]) * k, t = (V.top - e[1]) * k;
     proj.set([2 * n / (r - l), 0, 0, 0, 0, 2 * n / (t - b), 0, 0, (r + l) / (r - l), (t + b) / (t - b), -(f + n) / (f - n), -1, 0, 0, -2 * f * n / (f - n), 0]);
   }
-  const pools = new Float32Array(HOLES * 3);
   let time = 0, frames = 0, flip = 0, share = 1;
   function use({ p, u }) {
     gl.useProgram(p); if (u.uProj) gl.uniformMatrix4fv(u.uProj, false, proj); if (u.uEye) gl.uniform3fv(u.uEye, V.eye); if (u.uTime) gl.uniform1f(u.uTime, time);
@@ -1055,10 +1080,9 @@
     beings(1);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
     u = use(G.still); gl.uniform4fv(u.uRing, rings); gl.uniform1f(u.uStars, INKS[14]); gl.uniform1f(u.uPx, V.px);
-    for (let i = 0; i < HOLES; i++) { const q = holes[i]; pools.set(q ? [q[0], q[1], q[2] * q[3] * freeze] : [0, 0, 0], i * 3); } gl.uniform3fv(u.uHole, pools);
     gl.uniform2f(u.uHand, h.x, h.gap); gl.uniform1f(u.uBright, h.open ? h.r / V.hand : 0); gl.uniform1f(u.uReach, V.hand);
     gl.uniform1f(u.uFade, fade); gl.bindVertexArray(G.points.vao); gl.drawArrays(gl.POINTS, 0, G.points.n);
-    if (freeze > 0) { gl.uniform1f(u.uFade, freeze); gl.bindVertexArray(G.cracks.vao); gl.drawArrays(gl.POINTS, 0, G.cracks.n); if (breaks.length) { gl.bindVertexArray(G.edges.vao); gl.drawArrays(gl.POINTS, 0, breaks.length * (BREAK + BURST)); gl.bindVertexArray(G.bits.vao); gl.drawArrays(gl.POINTS, 0, breaks.length * PER); if (holes.length) gl.drawArrays(gl.POINTS, BREAKS * PER, holes.length * RIM); } }
+    if (freeze > 0) { gl.uniform1f(u.uFade, freeze); gl.bindVertexArray(G.cracks.vao); gl.drawArrays(gl.POINTS, 0, G.cracks.n); if (breaks.length) { gl.bindVertexArray(G.edges.vao); gl.drawArrays(gl.POINTS, 0, breaks.length * (BREAK + BURST)); gl.bindVertexArray(G.bits.vao); gl.drawArrays(gl.POINTS, 0, breaks.length * PER); } if (loose.length) { gl.bindVertexArray(G.bits.vao); gl.drawArrays(gl.POINTS, BREAKS * PER, LOOSE * TOOTH); } }
     u = use(G.drop); gl.uniform2f(u.uView, canvas.width / 2, canvas.height / 2); gl.uniform2f(u.uHand, h.x, h.gap); gl.uniform1f(u.uBright, h.open ? h.r / V.hand : 0);
     gl.bindVertexArray(G.water[flip].draw); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.round(V.drops * share));
     beings(0);
@@ -1182,10 +1206,23 @@
     if (DPR > 1) { DPR = Math.max(1, DPR * 0.8); fit(); makeTargets(); } else share = Math.max(0.4, share * 0.8);
   }
   function fit() { canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR); }
+  let wide = 0;
+  function stock() {
+    const cold = freeze; let far = 0;
+    for (let k = 0; k < 30 && far < 0.7; k++) {
+      kois = Array.from({ length: KOI }, (_, i) => newKoi(i, false)); if (cold < 1) return;
+      // let them swim for a while, so that winter catches them mid-turn, and not on top of each other
+      freeze = 0; for (let t = 0; t < 6; t += 1 / 20) for (const q of kois) stepKoi(q, 1 / 20, t); freeze = cold;
+      far = Math.min(...kois.flatMap((a, i) => kois.slice(i + 1).map((b) => dist(a.nodes[NODES / 2], b.nodes[NODES / 2])))); if (kois.some((q) => Math.abs(q.nodes[0][0] - q.nodes[NODES - 1][0]) < q.size * 0.5)) far = 0;   // nor head-on, where a still koi is hard to make out for (const q of kois) q.ice = 1;
+    }
+  }
   function resize() {
     DPR = Math.min(2, window.devicePixelRatio || 1); W = window.innerWidth; H = window.innerHeight; fit();
     V = layout(); buildWall(); for (const k in grown) delete grown[k]; still = grow(shown);
-    kois = Array.from({ length: KOI }, (_, i) => newKoi(i, false));
+    if (shown === "winter") for (const i of knocked) if (still.hanging[i]) hush(still, still.hanging[i], true);
+    // the ones already caught in the ice stay as they are when only the height changes, as it does when a phone hides its bars
+    if (!kois.length || W !== wide || freeze < 1) stock();
+    wide = W;
     hues(); upload(); makeTargets();
   }
   setupGL(); resize();
@@ -1203,8 +1240,8 @@
   function reach(e, want) { const h = handOf(e); if (!h) return; h.id = e.pointerId; [h.tx, h.ty] = toWorld(e.clientX, e.clientY); h.want = want; }
   let lastRing = 0;
   function stir(e, strength) { const p = toPool(e.clientX, e.clientY); if (!p) return; const now = performance.now(); if (strength < 1 && now - lastRing < 260) return; lastRing = now; if (freeze < 0.5) ring(p[0], p[2], strength); else if (strength > 1) crack(p[0], p[2]); }
-  canvas.addEventListener("pointerdown", (e) => { reach(e, e.pointerType === "mouse" ? 1.35 : 1); stir(e, 1.3); if (freeze > 0.9) { const [x, y] = toWorld(e.clientX, e.clientY); if (Math.abs(x) < V.falls && y > 0.1 && y < V.lip) smash(x, y); } });
-  canvas.addEventListener("pointermove", (e) => { const down = e.buttons > 0; if (e.pointerType !== "mouse" && !down) return; reach(e, e.pointerType === "mouse" ? (down ? 1.35 : 0.9) : 1); stir(e, 0.4); });
+  canvas.addEventListener("pointerdown", (e) => { reach(e, e.pointerType === "mouse" ? 1.35 : 1); stir(e, 1.3); if (freeze > 0.9) { const [x, y] = toWorld(e.clientX, e.clientY), h = icicleAt(x, y); if (h) knock(h); else if (Math.abs(x) < V.falls && y > 0.1 && y < V.lip) smash(x, y); } });
+  canvas.addEventListener("pointermove", (e) => { const down = e.buttons > 0; if (e.pointerType !== "mouse" && !down) return; reach(e, e.pointerType === "mouse" ? (down ? 1.35 : 0.9) : 1); stir(e, 0.4); if (e.pointerType === "mouse") canvas.style.cursor = icicleAt(...toWorld(e.clientX, e.clientY)) ? "pointer" : ""; });
   const letGo = (e) => { const h = hands.find((q) => q.id === e.pointerId); if (!h) return; if (e.type === "pointerup" && e.pointerType === "mouse") { h.want = 0.9; return; } h.want = 0; h.id = null; };
   for (const type of ["pointerup", "pointercancel", "pointerleave"]) canvas.addEventListener(type, letGo);
 
